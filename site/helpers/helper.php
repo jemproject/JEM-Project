@@ -1675,6 +1675,26 @@ class JemHelper
     }
 
     /**
+     * Resolve a calendar's first weekday, preserving explicit menu choices.
+     *
+     * Missing, inherited or invalid menu values use JEM's global setting.
+     * An absent or invalid global value falls back to the installation default.
+     *
+     * @param object|null $params Menu/view parameters, or null for global settings.
+     * @return int 0 for Sunday, 1 for Monday.
+     */
+    public static function firstWeekDay($params = null): int
+    {
+        $value = is_object($params) && method_exists($params, 'get') ? $params->get('firstweekday') : null;
+
+        if (!in_array($value, array(0, 1, '0', '1'), true)) {
+            $value = self::config()->weekdaystart ?? 1;
+        }
+
+        return in_array($value, array(0, '0'), true) ? 0 : 1;
+    }
+
+    /**
      * Returns the configured calendar special day types.
      *
      * @return  array
@@ -3432,7 +3452,12 @@ class JemHelper
                 $timelist[] = HTMLHelper::_('select.option', $value, ($format ? date($format, strtotime("$value:00:00")) : $value));
             }
         } else if ($name=='startminutes' || $name=='endminutes'){
-            $block = $settings->get('global_editevent_minutes_block');
+            $block = $settings->get('global_editevent_minutes_block', 5);
+            $block = is_int($block) || is_string($block) ? filter_var($block, FILTER_VALIDATE_INT) : false;
+            // Match the settings choices and always advance the minute loop.
+            if (!in_array($block, [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60], true)) {
+                $block = 5;
+            }
             for ($value = 0; $value <=59; $value += $block) {
                 if ($value < 10) {
                     $value = '0'.$value;

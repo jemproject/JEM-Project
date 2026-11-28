@@ -17,6 +17,7 @@
             <filename>plugin.php</filename>
             <filename>icon.png</filename>
             <filename>banner.png</filename>
+            <folder>language</folder>
         </files>
     </fileset>
 </extension>

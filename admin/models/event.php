@@ -526,7 +526,7 @@ class JemModelEvent extends JemModelAdmin
         $table->title = htmlspecialchars_decode($table->title, ENT_QUOTES);
 
         // Increment version number.
-        $table->version ++;
+        $table->version = (int) ($table->version ?? 0) + 1;
 
         //get time-values from time selectlist and combine them accordingly
         $starthours   = $jinput->get('starthours','','cmd');

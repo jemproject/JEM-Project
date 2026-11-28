@@ -37,6 +37,9 @@ final class CalendarMonthOffsetFactory
 /** Preserve native date handling while isolating dependencies unrelated to month offsets. */
 final class CalendarMonthOffsetHelper
 {
+    /** @return int Default weekday; this fixture isolates month offsets. */
+    public static function firstWeekDay(): int { return 1; }
+
     public static function getJoomlaTimeZoneName(): string { return 'Europe/Madrid'; }
 }
 

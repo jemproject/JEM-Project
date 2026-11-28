@@ -411,7 +411,7 @@ class JemModelAttendee extends BaseDatabaseModel
             $db->transactionStart();
             if ($status === 1) {
                 $query = $db->getQuery(true)
-                    ->select('event_status')
+                    ->select(array('event_status', 'maxplaces', 'reservedplaces'))
                     ->from($db->quoteName('#__jem_events'))
                     ->where('id = ' . (int) $eventId);
                 $event = $db->setQuery((string) $query . ' FOR UPDATE')->loadObject();
@@ -431,6 +431,29 @@ class JemModelAttendee extends BaseDatabaseModel
                                 'COM_JEM_EVENT_REGISTRATION_EVENT_MESSAGE', (int) $eventId, Text::_($statusMessage)
                             ));
                         }
+                    }
+                }
+
+                if ($waiting === 0 && $event && (int) $event->maxplaces > 0) {
+                    $query = $db->getQuery(true)
+                        ->select('COALESCE(SUM(GREATEST(places, 1)), 0)')
+                        ->from($db->quoteName('#__jem_register'))
+                        ->where('event = ' . (int) $eventId)
+                        ->where('status = 1')
+                        ->where('waiting = 0');
+                    $usedPlaces = max(0, (int) $event->reservedplaces) + (int) $db->setQuery($query)->loadResult();
+
+                    // Count additional confirmations only; already attending rows must not be counted twice.
+                    $query = $db->getQuery(true)
+                        ->select('COALESCE(SUM(GREATEST(places, 1)), 0)')
+                        ->from($db->quoteName('#__jem_register'))
+                        ->where('event = ' . (int) $eventId)
+                        ->where('id IN (' . implode(',', $pks) . ')')
+                        ->where('(status <> 1 OR waiting <> 0)');
+                    $requestedPlaces = (int) $db->setQuery($query)->loadResult();
+
+                    if ($requestedPlaces > 0 && $usedPlaces + $requestedPlaces > (int) $event->maxplaces) {
+                        throw new RuntimeException(Text::_('COM_JEM_ATTENDEES_SETATTENDING_CAPACITY_EXCEEDED'));
                     }
                 }
             }

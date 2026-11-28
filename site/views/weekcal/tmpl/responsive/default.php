@@ -52,7 +52,7 @@ require_once JPATH_SITE . '/components/com_jem/helpers/calendardaylink.php';
             'weekcal',
             $firstDate,
             $nrWeeks * 7,
-            (int) $this->params->get('firstweekday', 1) === 0
+            JemHelper::firstWeekDay($this->params) === 0
         );
         $lastDate = $this->calendarPeriod['end']->format('Y-m-d');
         $displayLegend = (int) $this->params->get('displayLegend', 1);
@@ -81,7 +81,7 @@ require_once JPATH_SITE . '/components/com_jem/helpers/calendardaylink.php';
             'weekcal',
             $agendaStartDate,
             $agendaNrWeeks * 7,
-            (int) $this->params->get('firstweekday', 1) === 0,
+            JemHelper::firstWeekDay($this->params) === 0,
             'agenda'
         );
         $agendaEndDate = $this->calendarPeriod['end']->format('Y-m-d');

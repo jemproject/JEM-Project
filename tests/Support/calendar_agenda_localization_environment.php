@@ -2,9 +2,13 @@
 
 declare(strict_types=1);
 
+require_once JEM_TEST_ROOT . '/tests/Support/calendar_weekday_fixture.php';
+
 /** Isolates unrelated configuration and special-day services from calendar rendering. */
 final class JemHelper
 {
+    use \JemProject\Tests\Support\CalendarWeekdayFixture;
+
     /** @param mixed $date Civil date. @return bool Valid date. */
     public static function isValidDate($date): bool
     {

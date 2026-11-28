@@ -57,7 +57,7 @@ final class WaitingListOwnerEligibilityTest extends TestCase
         $this->sql('INSERT INTO #__users (id) VALUES (100),(101)');
         $event = (object) ['id' => 1, 'title' => 'Owner test', 'introtext' => '', 'fulltext' => '',
             'maxplaces' => 1, 'waitinglist' => 1, 'maxbookeduser' => 10, 'metadata' => '{}', 'attribs' => '{}',
-            'created_by_alias' => ''];
+            'created_by_alias' => '', 'published' => 1, 'registra' => 1];
         $this->db->insertObject('#__jem_events', $event);
     }
 

@@ -184,7 +184,7 @@ final class JemCalendarNavigation
             $uri->setVar('id', $target->format('Ymd'));
         } elseif ($model === 'weekcal') {
             // Sunday belongs to the following displayed week when Sunday is its first day.
-            if ((int) $app->getParams()->get('firstweekday', 1) === 0) {
+            if (JemHelper::firstWeekDay($app->getParams()) === 0) {
                 $target = $target->modify('+1 day');
             }
             $uri->setVar('yearID', $target->format('o'));

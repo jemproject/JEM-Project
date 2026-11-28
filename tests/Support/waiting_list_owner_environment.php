@@ -98,6 +98,9 @@ namespace {
     /** Provide only the promotion settings used by the production service. */
     final class JemHelper
     {
+        /** @param object $event Open-date fixture. @return string Unrestricted window for owner-only tests. */
+        public static function getEventRegistrationWindowState(object $event): string { return 'open'; }
+
         public static string $strategy = 'strict';
 
         /** @param mixed ...$args Failure context. @return void Do not write installed site logs. */
@@ -109,7 +112,7 @@ namespace {
          */
         public static function config(): object
         {
-            return (object) ['waitinglist_strategy' => self::$strategy, 'waitinglist_automatic' => 1];
+            return (object) ['showfroregistra' => 1, 'waitinglist_strategy' => self::$strategy, 'waitinglist_automatic' => 1];
         }
     }
 

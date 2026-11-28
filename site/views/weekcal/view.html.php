@@ -164,7 +164,7 @@ class JemViewWeekcal extends JemView
         // init calendar
         $cal = new activeCalendarWeek($year,1,1);
         $cal->enableWeekNum(Text::_('COM_JEM_WKCAL_WEEK'),null,''); // enables week number column with linkable week numbers
-        $cal->setFirstWeekDay($params->get('firstweekday', 1));
+        $cal->setFirstWeekDay(JemHelper::firstWeekDay($params));
         $cal->enableDayLinks(JemCalendarDayLink::build('index.php?option=com_jem&view=day' . $this->param_topcat . $partItemid . $partArchive, (int) $itemid, $task));
         // Navigation stays within the range around the events (#2538); '' renders a link without href.
         $periodDays = 7 * $nrweeks - 1;

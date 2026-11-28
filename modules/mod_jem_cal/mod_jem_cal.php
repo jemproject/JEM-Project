@@ -40,7 +40,10 @@ JemHelper::addFileLogger();
 # Parameters
 $app                 = Factory::getApplication();
 $day_name_length     = $params->get('day_name_length', '2');
-$first_day           = $params->get('first_day', '1');
+$first_day           = $params->get('first_day', '');
+// The module supports all seven days; an inherited/invalid value follows JEM settings.
+$first_day = (is_int($first_day) || is_string($first_day)) && preg_match('/^[0-6]$/D', (string) $first_day)
+    ? (int) $first_day : JemHelper::firstWeekDay();
 $Year_length         = $params->get('Year_length', '1');
 $Month_length        = $params->get('Month_length', '0');
 // Parse whole months without truncating fractions or accepting numeric prefixes.

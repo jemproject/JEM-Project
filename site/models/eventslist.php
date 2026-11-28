@@ -31,6 +31,9 @@ class JemModelEventslist extends ListModel
 {
     protected $show_archived_events = 0;
 
+    /** Keep AJAX offsets exact while fetching the additional has-more row. */
+    private bool $loadingMore = false;
+
     /**
      * Constructor.
      */
@@ -227,6 +230,8 @@ class JemModelEventslist extends ListModel
         // Keep current filters and sorting.
         $currentStart = $this->getState('list.start', 0);
         $currentLimit = $this->getState('list.limit', 10);
+        $previousLoadingMore = $this->loadingMore;
+        $this->loadingMore = true;
 
         // Fetch one additional row instead of executing a separate COUNT query.
         $this->setState('list.start', $offset);
@@ -235,6 +240,7 @@ class JemModelEventslist extends ListModel
         try {
             $items = (array) $this->getItems();
         } finally {
+            $this->loadingMore = $previousLoadingMore;
             $this->setState('list.start', $currentStart);
             $this->setState('list.limit', $currentLimit);
         }
@@ -256,6 +262,16 @@ class JemModelEventslist extends ListModel
             'hasMore' => $hasMore,
             'nextOffset' => $hasMore ? $nextOffset : null,
         ];
+    }
+
+    /**
+     * Preserve the exact incremental offset instead of clamping it to a numbered page.
+     *
+     * @return int Row offset; normal page navigation retains Joomla's behaviour.
+     */
+    public function getStart()
+    {
+        return $this->loadingMore ? (int) $this->getState('list.start', 0) : parent::getStart();
     }
 
     /**
@@ -567,6 +583,7 @@ class JemModelEventslist extends ListModel
         $id .= ':' . serialize($this->getState('filter.unpublished.events.on_groups'));
         $id .= ':' . $this->getState('filter.unpublished.venues');
         $id .= ':' . $this->getState('filter.unpublished.on_user');
+        $id .= ':' . (int) $this->loadingMore;
         $id .= ':' . serialize($this->getState('filter.access_levels'));
         $id .= ':' . (int) $this->getState('filter.strict_access', false);
         $id .= ':' . serialize($this->getState('list.select'));

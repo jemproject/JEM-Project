@@ -21,6 +21,7 @@ final class LayoutDependencyJoomlaTest extends JoomlaTestCase
         self::bootJoomlaSite();
         self::$previousSession = Factory::getApplication()->getSession();
         Factory::getApplication()->setSession(Factory::getContainer()->get('session.cli'));
+        Factory::getApplication()->loadLanguage(\Joomla\CMS\Language\Language::getInstance('en-GB'));
         Factory::getApplication()->loadDocument();
     }
 

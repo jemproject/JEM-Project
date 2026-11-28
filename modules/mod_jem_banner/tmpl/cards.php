@@ -168,12 +168,14 @@ $wa->addInlineStyle($css);
                         </h3>
 
                         <div class="event-date-container">
+                            <?php if ($showcalendar && $datemethod === 1) : ?>
                             <div class="date-box" style="--event-specific-color: <?php echo (isset($item->color) ? $item->color : $item->colorclass); ?>;">
                                 <div class="date-day"><?php echo $item->startdate['day']; ?></div>
                                 <div class="date-month"><?php echo substr($item->startdate['month'], 0, 3); ?></div>
                             </div>
+                            <?php endif; ?>
                             <div class="date-time">
-                                <div class="date-weekday"><?php echo $item->startdate['weekday']; ?></div>
+                                <div class="date-weekday"><?php echo $showcalendar && $datemethod === 1 ? $item->startdate['weekday'] : $item->date; ?></div>
                                 <div class="date-hours"><?php echo $item->time ?: Text::_('MOD_JEM_BANNER_ALL_DAY'); ?></div>
                             </div>
                         </div>

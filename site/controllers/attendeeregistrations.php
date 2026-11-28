@@ -20,7 +20,17 @@ use Joomla\CMS\Uri\Uri;
  */
 class JemControllerAttendeeregistrations extends BaseController
 {
-    private function triggerRegistrationStatusMail($dispatcher, $attendee, int $registrationId, ?int $status = null, bool $userOnly = false): void
+    /**
+     * Resend the current status to a selected attendee without changing the reservation.
+     *
+     * @param object $dispatcher Plugin dispatcher.
+     * @param object $attendee Reservation to notify.
+     * @param int $registrationId Selected reservation ID.
+     * @param int|null $status Optional logical status.
+     * @param bool $userOnly Notify only the selected attendee.
+     * @return bool Whether the mail handler accepted the resend.
+     */
+    private function triggerRegistrationStatusMail($dispatcher, $attendee, int $registrationId, ?int $status = null, bool $userOnly = false): bool
     {
         $status = $status ?? JemRegistrationTransition::logicalStatus($attendee);
         $after = clone $attendee;
@@ -32,7 +42,7 @@ class JemControllerAttendeeregistrations extends BaseController
             'site.attendeeregistrations.renotify'
         );
 
-        JemRegistrationTransition::dispatchStatusMail($dispatcher, $after, $transition, $userOnly, true);
+        return JemRegistrationTransition::dispatchStatusMail($dispatcher, $after, $transition, $userOnly, true, true);
     }
 
     private function assertCanManageAttendeeRegistrations()
@@ -171,6 +181,8 @@ class JemControllerAttendeeregistrations extends BaseController
         PluginHelper::importPlugin('jem');
         $dispatcher = JemFactory::getDispatcher();
         $sent = 0;
+        $failed = 0;
+        $mailerEnabled = PluginHelper::isEnabled('jem', 'mailer');
         $attendees = array();
 
         foreach ($ids as $id) {
@@ -185,11 +197,17 @@ class JemControllerAttendeeregistrations extends BaseController
         }
 
         foreach ($attendees as $id => $attendee) {
-            $this->triggerRegistrationStatusMail($dispatcher, $attendee, $id, null, true);
-            ++$sent;
+            if (!$mailerEnabled) {
+                continue;
+            }
+            if ($this->triggerRegistrationStatusMail($dispatcher, $attendee, $id, null, true)) {
+                ++$sent;
+            } else {
+                ++$failed;
+            }
         }
 
-        if (!PluginHelper::isEnabled('jem', 'mailer')) {
+        if (!$mailerEnabled) {
             $app->enqueueMessage(Text::_('COM_JEM_GLOBAL_MAILERPLUGIN_DISABLED'), 'notice');
         }
 
@@ -199,7 +217,11 @@ class JemControllerAttendeeregistrations extends BaseController
             $url .= '&Itemid=' . $itemId;
         }
 
-        $this->setRedirect(Route::_($url, false), Text::plural('COM_JEM_ATTENDEE_REGISTRATION_RENOTIFIED_N', $sent));
+        $message = Text::plural('COM_JEM_ATTENDEE_REGISTRATION_RENOTIFIED_N', $sent);
+        if ($failed > 0) {
+            $message .= ' ' . Text::plural('COM_JEM_ATTENDEE_REGISTRATION_RENOTIFY_FAILED_N', $failed);
+        }
+        $this->setRedirect(Route::_($url, false), $message, $failed > 0 || $sent === 0 ? 'warning' : 'message');
     }
 
     public function batch()

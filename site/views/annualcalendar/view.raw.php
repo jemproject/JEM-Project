@@ -275,7 +275,7 @@ class JemViewAnnualcalendar extends HtmlView
         string $monthMatrix,
         string $verticalAlign
     ): string {
-        $firstWeekDay = (int) $params->get('firstweekday', 1);
+        $firstWeekDay = JemHelper::firstWeekDay($params);
         $markerLimit = $showEventTitles
             ? max(1, min(12, $eventLimit))
             : max(1, (int) $params->get('annual_marker_limit', $eventLimit));

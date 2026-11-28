@@ -300,6 +300,17 @@ final class RegistrationCommentFixture
             . $code);
     }
 
+    /** @return string Execute the actual mail location formatter used by registration notifications. */
+    private function _formatEventMailBody(string $key, int $venueIndex, ...$arguments): string
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/maillocation.class.php';
+        $source = file_get_contents(JEM_TEST_ROOT . '/plugins/plg_jem_mailer/mailer.php');
+        if (!preg_match('/private function _formatEventMailBody[^\n]+\s*\{(.*?)^    }/ms', $source, $match)) {
+            throw new RuntimeException('Missing mail formatter');
+        }
+        return eval('use Joomla\\CMS\\Language\\Text;' . $match[1]);
+    }
+
     /** @param string $message Validation error. @return void */
     public function setError($message): void
     {

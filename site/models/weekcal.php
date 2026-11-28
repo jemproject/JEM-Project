@@ -41,7 +41,7 @@ class JemModelWeekcal extends JemModelEventslist
             $year = (int) $app->input->getInt('yearID', (int) $now->format('o'));
             $week = (int) $app->input->getInt('weekID', (int) $now->format('W'));
             $weeks = max(1, (int) $params->get('nrweeks', 1));
-            $firstWeekday = (int) $params->get('firstweekday', 1) === 0 ? 0 : 1;
+            $firstWeekday = JemHelper::firstWeekDay($params);
             if ($year < 1 || $year > 9999 || $week < -520000 || $week > 520000) {
                 $year = (int) $now->format('o');
                 $week = (int) $now->format('W');

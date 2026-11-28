@@ -174,7 +174,7 @@ class JemViewCategory extends JemView
                 $cal->enableYearNav($navigationBase);
             }
             $cal->enableMonthNav($navigationBase);
-            $cal->setFirstWeekDay($params->get('firstweekday', 1));
+            $cal->setFirstWeekDay(JemHelper::firstWeekDay($params));
             $cal->enableDayLinks(JemCalendarDayLink::build('index.php?option=com_jem&view=day&catid=' . $catid . $partItemid . $partArchive, (int) $itemid, $task));
 
             $this->rows          = $rows;

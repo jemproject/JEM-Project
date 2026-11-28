@@ -38,7 +38,8 @@ final class WeeklyCalendarPeriodTest extends TestCase
         require_once JEM_TEST_ROOT . '/tests/Support/annual_calendar_environment.php';
         require_once JEM_TEST_ROOT . '/tests/Support/weekly_calendar_environment.php';
         $helper = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
-        $methods = self::method($helper, 'getJoomlaTimeZoneName') . self::method($helper, 'getJoomlaDate');
+        $methods = self::method($helper, 'getJoomlaTimeZoneName') . self::method($helper, 'getJoomlaDate')
+            . self::method($helper, 'firstWeekDay');
         $methods = str_replace('new \\DateTimeImmutable(', 'new \\JemProject\\Tests\\AnnualCalendar\\FrozenDateTime(', $methods);
         eval('namespace ' . self::NS . '; class JemHelper extends \\JemProject\\Tests\\AnnualCalendar\\HelperBoundary {'
             . $methods . ' public static function calendarSpecialDays($start, $end): array { return []; } }');

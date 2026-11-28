@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Log\Log;
+
 /**
  * Central policy for attendee registration status transitions.
  *
@@ -117,8 +119,16 @@ final class JemRegistrationTransition
      *
      * Status -1 means that the registration remains stored as Not Attending.
      * onEventUserUnregistered is therefore reserved for actual row deletion.
+     *
+     * @param object $dispatcher JEM plugin dispatcher.
+     * @param object $registration Current reservation.
+     * @param object $transition Status transition and actor.
+     * @param bool $userOnly Notify only the reservation owner.
+     * @param bool $force Dispatch even when the logical status is unchanged.
+     * @param bool $resend Explicit resend, requiring a successful mail handler result.
+     * @return bool Dispatched, or accepted by the mail handler for an explicit resend.
      */
-    public static function dispatchStatusMail($dispatcher, $registration, $transition, $userOnly = false, $force = false)
+    public static function dispatchStatusMail($dispatcher, $registration, $transition, $userOnly = false, $force = false, $resend = false)
     {
         if (!is_object($registration) || !is_object($transition)) {
             return false;
@@ -136,17 +146,36 @@ final class JemRegistrationTransition
         }
 
         if ($status === self::WAITING_LIST || (int) ($transition->oldStatus ?? 0) === self::WAITING_LIST) {
-            $dispatcher->triggerEvent('onUserOnOffWaitinglist', array($registrationId));
+            $eventName = 'onUserOnOffWaitinglist';
+            $arguments = array($registrationId);
+            if ($userOnly || $resend) {
+                $arguments[] = (bool) $userOnly;
+            }
         } else {
-            $dispatcher->triggerEvent(
-                'onEventUserRegistered',
-                array($registrationId, (int) ($registration->places ?? 0), (bool) $userOnly)
-            );
+            $eventName = 'onEventUserRegistered';
+            $arguments = array($registrationId, (int) ($registration->places ?? 0), (bool) $userOnly);
+        }
+
+        try {
+            $results = $dispatcher->triggerEvent($eventName, $arguments);
+        } catch (Throwable $error) {
+            if (!$resend) {
+                throw $error;
+            }
+            if (method_exists('JemHelper', 'addLogEntry')) {
+                JemHelper::addLogEntry(
+                    'Could not resend the status notification for registration #' . $registrationId . ': ' . $error->getMessage(),
+                    __METHOD__,
+                    Log::WARNING
+                );
+            }
+            return false;
         }
 
         $transition->notificationRequested = true;
 
-        return true;
+        // A dispatched event is not proof of delivery. Explicit resends require a positive handler result.
+        return !$resend || (is_array($results) && in_array(true, $results, true) && !in_array(false, $results, true));
     }
 
     public static function dispatchDeletionMail($dispatcher, $registration)

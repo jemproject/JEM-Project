@@ -5,6 +5,12 @@ declare(strict_types=1);
 /** Unrelated flag configuration for the actual Basic module template. */
 final class JemHelper
 {
+    /** @return string No linked article exists in these placeholder fixtures. */
+    public static function getMoreInformationDisplay($params): string
+    {
+        return '';
+    }
+
     /** @return object Flag path used by the template setup. */
     public static function config(): object
     {

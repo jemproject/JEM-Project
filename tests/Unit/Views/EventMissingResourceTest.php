@@ -94,7 +94,13 @@ final class EventMissingResourceTest extends TestCase
             return;
         }
 
-        self::assertNull($error);
+        if (str_starts_with($state, 'disabled_')) {
+            self::assertNotNull($error);
+            self::assertSame(404, $error->getCode());
+            self::assertSame('COM_JEM_ICAL_EXPORT_DISABLED', $error->getMessage());
+        } else {
+            self::assertNull($error);
+        }
         self::assertSame($state === 'pdf_unavailable', $app->closed);
         self::assertSame($state === 'valid' && $path !== 'ical', $view->pdfReached);
         self::assertSame($state === 'valid' && $path === 'ical' ? ['event7.ics'] : [], JemHelper::$calendars);

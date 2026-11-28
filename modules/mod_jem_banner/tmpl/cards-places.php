@@ -11,9 +11,10 @@ defined('_JEXEC') or die;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
+$showFlyer = (int) $params->get('showflyer', 1) === 1;
 $flyer_link_type = (int) $params->get('flyer_link_type', 0);
 $modal = $flyer_link_type === 1 ? 'lightbox' : '';
-if ($flyer_link_type === 1) {
+if ($showFlyer && $flyer_link_type === 1) {
     echo JemOutput::lightbox();
 }
 
@@ -39,9 +40,10 @@ Factory::getApplication()->getDocument()->getWebAssetManager()->addInlineStyle('
                 <?php
                 $location = trim(implode(', ', array_filter(array($item->venue, $item->city))));
                 $hasPlaces = ((int) $item->registra > 0) && ((int) $item->maxplaces > 0);
-                $hasEventImage = !empty($item->eventimageorig);
+                $hasEventImage = $showFlyer && !empty($item->eventimageorig);
                 ?>
                 <article class="jem-banner-card-place event_id<?php echo (int) $item->eventid; ?>" itemscope itemtype="https://schema.org/Event">
+                    <?php if ($showFlyer) : ?>
                     <div class="jem-banner-card-image<?php echo $hasEventImage ? ' jem-module-event-status-image' : ''; ?>"<?php echo $hasEventImage && $item->eventimagecontainerstyle !== '' ? ' style="'.$item->eventimagecontainerstyle.'"' : ''; ?>>
                         <?php if (!empty($item->flyerlink)) : ?>
                             <a class="jem-banner-card-image-link" href="<?php echo htmlspecialchars($item->flyerlink, ENT_QUOTES, 'UTF-8', false); ?>" rel="<?php echo $modal; ?>" data-title="<?php echo $item->fulltitle; ?>" aria-label="<?php echo $item->fulltitle; ?>">
@@ -65,6 +67,8 @@ Factory::getApplication()->getDocument()->getWebAssetManager()->addInlineStyle('
                             <?php echo JemOutput::moduleEventStatusRibbon($item); ?>
                         <?php endif; ?>
                     </div>
+
+                    <?php endif; ?>
 
                     <section class="jem-banner-card-panel jem-banner-card-main">
                         <div class="jem-banner-card-title-row">
@@ -95,7 +99,13 @@ Factory::getApplication()->getDocument()->getWebAssetManager()->addInlineStyle('
                             <?php if ($showVenue && $location !== '') : ?>
                                 <div itemprop="location" itemscope itemtype="https://schema.org/Place">
                                     <dt><i class="fas fa-map-marker-alt" aria-hidden="true"></i><span class="visually-hidden"><?php echo Text::_('COM_JEM_VENUE'); ?></span></dt>
-                                    <dd itemprop="name"><?php echo $location; ?></dd>
+                                    <dd itemprop="name">
+                                        <?php if (!empty($item->venuelink)) : ?>
+                                            <a href="<?php echo htmlspecialchars($item->venuelink, ENT_QUOTES, 'UTF-8', false); ?>"><?php echo $location; ?></a>
+                                        <?php else : ?>
+                                            <?php echo $location; ?>
+                                        <?php endif; ?>
+                                    </dd>
                                 </div>
                             <?php endif; ?>
                             <?php if ($showCategory && !empty($item->catname)) : ?>
@@ -104,7 +114,40 @@ Factory::getApplication()->getDocument()->getWebAssetManager()->addInlineStyle('
                                     <dd><?php echo $item->catname; ?></dd>
                                 </div>
                             <?php endif; ?>
+                            <?php if ((int) $params->get('showtype', 1) === 1 && !empty($item->typename)) : ?>
+                                <div>
+                                    <dt><i class="fas fa-tag" aria-hidden="true"></i><span class="visually-hidden"><?php echo Text::_('COM_JEM_TYPE'); ?></span></dt>
+                                    <dd>
+                                        <?php if (!empty($item->typelink)) : ?>
+                                            <a href="<?php echo htmlspecialchars($item->typelink, ENT_QUOTES, 'UTF-8', false); ?>"><?php echo $item->typename; ?></a>
+                                        <?php else : ?>
+                                            <?php echo $item->typename; ?>
+                                        <?php endif; ?>
+                                    </dd>
+                                </div>
+                            <?php endif; ?>
                         </dl>
+
+                        <?php if ((int) $params->get('showdesc', 1) === 1) : ?>
+                            <div class="event-description"><?php echo $item->eventdescription; ?></div>
+                        <?php endif; ?>
+
+                        <div class="event-actions">
+                            <?php $readmoreDisplay = JemHelper::getMoreInformationDisplay($params->get('readmore', 1)); ?>
+                            <?php if (!empty($item->link) && $item->readmore != 0 && $readmoreDisplay !== '') : ?>
+                                <a id="<?php echo JemHelper::getModuleActionId('mod-jem-banner', 'readmore', $item->eventid, $module->id ?? 0); ?>"
+                                   href="<?php echo htmlspecialchars($item->link, ENT_QUOTES, 'UTF-8'); ?>"
+                                   class="<?php echo JemHelper::getMoreInformationClass($readmoreDisplay, 'jem-readmore-link mod-jem-banner__readmore'); ?>"><i class="far fa-calendar-plus"></i><?php echo Text::_('MOD_JEM_BANNER_READMORE'); ?></a>
+                            <?php endif; ?>
+                            <?php $moreInformationDisplay = JemHelper::getMoreInformationDisplay($params->get('show_more_information', 'link')); ?>
+                            <?php if ($moreInformationDisplay !== '' && !empty($item->articlelink)) : ?>
+                                <a id="<?php echo JemHelper::getModuleActionId('mod-jem-banner', 'more-information', $item->eventid, $module->id ?? 0); ?>"
+                                   href="<?php echo htmlspecialchars($item->articlelink, ENT_QUOTES, 'UTF-8'); ?>"
+                                   class="<?php echo JemHelper::getMoreInformationClass($moreInformationDisplay, 'jem-more-information-link mod-jem-banner__more-information'); ?>">
+                                    <?php echo Text::_('MOD_JEM_BANNER_MORE_INFORMATION'); ?><?php echo ((int)$params->get('show_more_information_title', 0) && !empty($item->articletitle)) ? ': ' . $item->articletitle : ''; ?>
+                                </a>
+                            <?php endif; ?>
+                        </div>
 
                         <?php echo $item->dateschema; ?>
                     </section>

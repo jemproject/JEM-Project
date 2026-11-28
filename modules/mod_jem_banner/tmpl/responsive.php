@@ -207,6 +207,16 @@ $wa->addInlineStyle($css);
                                         <?php echo $item->catname; ?>
                                     </div>
                                 <?php endif; ?>
+
+                                <?php if ((int) $params->get('showtype', 1) === 1 && !empty($item->typename)) : ?>
+                                    <div class="event-type">
+                                        <?php if (!empty($item->typelink)) : ?>
+                                            <a href="<?php echo htmlspecialchars($item->typelink, ENT_QUOTES, 'UTF-8', false); ?>"><?php echo $item->typename; ?></a>
+                                        <?php else : ?>
+                                            <?php echo $item->typename; ?>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
                                 <div itemprop="location" itemscope itemtype="https://schema.org/Place" style="display:none;">
                                     <meta itemprop="name" content="<?php echo $item->venue; ?>" />
                                     <div itemprop="address" itemscope itemtype="https://schema.org/PostalAddress" style="display:none;">

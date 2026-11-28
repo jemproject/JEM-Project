@@ -58,6 +58,7 @@ final class EventRegistrationStatusTest extends TestCase
         $this->sql('INSERT INTO #__users (id) VALUES (100),(101)');
         $this->sql("INSERT INTO #__jem_config (keyname,value) VALUES ('registration_schema_ready','1')");
         $event = (object) ['id' => 1, 'title' => 'Owner test', 'introtext' => '', 'fulltext' => '',
+            'published' => 1, 'registra' => 1, 'unregistra' => 1,
             'maxplaces' => 1, 'waitinglist' => 1, 'maxbookeduser' => 10, 'metadata' => '{}', 'attribs' => '{}',
             'created_by_alias' => ''];
         $this->db->insertObject('#__jem_events', $event);

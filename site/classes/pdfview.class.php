@@ -2884,15 +2884,7 @@ class JemPdfView
 
     private static function getCalendarFirstWeekday($params): int
     {
-        if ($params && method_exists($params, 'get')) {
-            $value = (int) $params->get('firstweekday', $params->get('weekdaystart', 1));
-
-            return $value === 0 ? 0 : 1;
-        }
-
-        $settings = JemHelper::config();
-
-        return (int) ($settings->weekdaystart ?? 1) === 0 ? 0 : 1;
+        return JemHelper::firstWeekDay($params);
     }
 
     private static function getCalendarPdfLayout($params): string

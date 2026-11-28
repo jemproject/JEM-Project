@@ -154,6 +154,13 @@ class plgJemMailer extends CMSPlugin
 
         $waiting = $event->waiting ? '_WAITING' : '';
 
+        // A selected-user resend cannot succeed without a valid recipient.
+        if ($userOnly && !$this->_normaliseEmailList((array) ($recipients['user'] ?? array()))) {
+            return false;
+        }
+
+        $deliveryResult = true;
+
         #####################
         ## SENDMAIL - USER ##
         #####################
@@ -208,7 +215,7 @@ class plgJemMailer extends CMSPlugin
                 }
             }
             $data->receivers = $recipients['user'];
-            $this->_mailer($data);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
         #############################
@@ -265,10 +272,10 @@ class plgJemMailer extends CMSPlugin
                 }
             }
             $data->recipients = $recipients['all'];
-            $this->_mailer($data);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
-        return true;
+        return $deliveryResult;
     }
 
     /**
@@ -276,22 +283,25 @@ class plgJemMailer extends CMSPlugin
      *
      * @access public
      * @param  int  $register_id  Integer Registration record identifier
+     * @param  bool $userOnly Notify only the selected reservation owner.
      * @return boolean
      *
      */
-    public function onUserOnOffWaitinglist($register_id)
+    public function onUserOnOffWaitinglist($register_id, $userOnly = false)
     {
         ####################
         ## DEFINING ARRAY ##
         ####################
 
-        $send_to = array(
-            'user'     => $this->params->get('reg_mail_user_onoff', '1'),
-            'admin'    => $this->params->get('reg_mail_admin_onoff', '1'),
-            'creator'  => $this->params->get('reg_mail_creator_onoff', '0'),
-            'category' => $this->params->get('reg_mail_category_onoff', '0'),
-            'group'    => $this->params->get('reg_mail_group_onoff', '0'),
-        );
+        $send_to = $userOnly
+            ? array('user' => 1, 'admin' => 0, 'creator' => 0, 'category' => 0, 'group' => 0)
+            : array(
+                'user'     => $this->params->get('reg_mail_user_onoff', '1'),
+                'admin'    => $this->params->get('reg_mail_admin_onoff', '1'),
+                'creator'  => $this->params->get('reg_mail_creator_onoff', '0'),
+                'category' => $this->params->get('reg_mail_category_onoff', '0'),
+                'group'    => $this->params->get('reg_mail_group_onoff', '0'),
+            );
 
         // skip if processing not needed
         if (!array_filter($send_to)) {
@@ -339,6 +349,13 @@ class plgJemMailer extends CMSPlugin
 
         $recipients = $this->_getRecipients($send_to, array('user'), $event->id, $event->created_by, $attendee->get('id'));
 
+        // A selected-user resend cannot succeed without a valid recipient.
+        if ($userOnly && !$this->_normaliseEmailList((array) ($recipients['user'] ?? array()))) {
+            return false;
+        }
+
+        $deliveryResult = true;
+
         #####################
         ## SENDMAIL - USER ##
         #####################
@@ -350,7 +367,7 @@ class plgJemMailer extends CMSPlugin
             $txt_body        = $event->waiting ? 'PLG_JEM_MAILER_USER_REG_ON_WAITING_BODY_9' : 'PLG_JEM_MAILER_USER_REG_ON_ATTENDING_BODY_9';
             $data->body      = $this->_formatEventMailBody($txt_body, 4, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, $event->places, $text_description, $link, $this->_SiteName);
             $data->receivers = $recipients['user'];
-            $this->_mailer($data);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
         #############################
@@ -364,10 +381,10 @@ class plgJemMailer extends CMSPlugin
             $txt_body         = $event->waiting ? 'PLG_JEM_MAILER_ADMIN_REG_ON_WAITING_BODY_8' : 'PLG_JEM_MAILER_ADMIN_REG_ON_ATTENDING_BODY_8';
             $data->body       = $this->_formatEventMailBody($txt_body, 4, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, $event->places, $link, $this->_SiteName);
             $data->recipients = $recipients['all'];
-            $this->_mailer($data);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
-        return true;
+        return $deliveryResult;
     }
 
     /**
@@ -1248,7 +1265,7 @@ class plgJemMailer extends CMSPlugin
                 }
             }
 
-            return true;
+            return empty($sent['failed']);
         }
         # $data->recipients contains email addresses as array keys with cause(s) as value
         elseif (isset($data->recipients) && is_array($data->recipients)) {
@@ -1294,7 +1311,7 @@ class plgJemMailer extends CMSPlugin
                 $app->enqueueMessage(Text::sprintf('PLG_JEM_MAILER_MAILS_NOT_SENT_1', $sent['failed']), 'notice');
             }
 
-            return true;
+            return empty($sent['failed']);
         }
         else {
             return false;
