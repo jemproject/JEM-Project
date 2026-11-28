@@ -46,7 +46,7 @@ final class InstallerSchemaParityTest extends TestCase
         (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
         $this->db->setQuery("SET SESSION sql_mode='STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'")->execute();
         foreach (Joomla\Database\DatabaseDriver::splitSql(file_get_contents(JEM_TEST_ROOT . '/admin/sql/install.mysql.utf8.sql')) as $sql) {
-            if (preg_match('/CREATE TABLE IF NOT EXISTS .#__jem_(categories|types|special_days|attachments|config)./', $sql)) {
+            if (preg_match('/CREATE TABLE IF NOT EXISTS .#__jem_(categories|types|venues|special_days|attachments|config)./', $sql)) {
                 $this->db->setQuery($sql)->execute();
             }
         }
@@ -94,6 +94,62 @@ final class InstallerSchemaParityTest extends TestCase
                 }
             }
         }
+    }
+
+    /**
+     * Supply all combinations of the two missing legacy columns.
+     *
+     * @return array<string, array{bool, bool}>
+     */
+    public static function legacyVenueAndTypeColumns(): array
+    {
+        return [
+            'both present' => [false, false],
+            'venue attributes missing' => [true, false],
+            'type translations missing' => [false, true],
+            'both missing' => [true, true],
+        ];
+    }
+
+    /**
+     * Restore the clean-install column definitions and preserve stored data on repeated updates.
+     *
+     * @param bool $missingAttributes Whether the old venue table lacks its attributes column.
+     * @param bool $missingTranslations Whether the old type table lacks its translations column.
+     * @return void
+     */
+    #[DataProvider('legacyVenueAndTypeColumns')]
+    public function testPreflightRepairsLegacyVenueAndTypeColumns(bool $missingAttributes, bool $missingTranslations): void
+    {
+        $attributes = '{"show_map":1}';
+        $translations = '{"de-DE":"Konzert"}';
+        $venueColumn = $this->db->getTableColumns('#__jem_venues', false)['attribs'];
+        $typeColumn = $this->db->getTableColumns('#__jem_types', false)['translations'];
+        $type = (object) ['id' => 1, 'name' => 'Concert', 'translations' => $translations];
+        $venue = (object) ['id' => 1, 'venue' => 'Main hall', 'type_id' => 1, 'attribs' => $attributes];
+        $this->db->insertObject('#__jem_types', $type);
+        $this->db->insertObject('#__jem_venues', $venue);
+
+        if ($missingAttributes) {
+            $this->db->setQuery('ALTER TABLE #__jem_venues DROP COLUMN attribs')->execute();
+        }
+        if ($missingTranslations) {
+            $this->db->setQuery('ALTER TABLE #__jem_types DROP COLUMN translations')->execute();
+        }
+
+        $installer = new com_jemInstallerScript();
+        $check = new ReflectionMethod($installer, 'checkColumnsIntoDatabase');
+        $read = 'SELECT l.venue, l.attribs, jt.translations FROM #__jem_venues AS l'
+            . ' INNER JOIN #__jem_types AS jt ON jt.id = l.type_id WHERE l.id = 1';
+        $expected = ['Main hall', $missingAttributes ? null : $attributes, $missingTranslations ? null : $translations];
+
+        $check->invoke($installer);
+        self::assertSame($expected, $this->db->setQuery($read)->loadRow());
+        self::assertEquals($venueColumn, $this->db->getTableColumns('#__jem_venues', false)['attribs']);
+        self::assertEquals($typeColumn, $this->db->getTableColumns('#__jem_types', false)['translations']);
+
+        $check->invoke($installer);
+        self::assertSame($expected, $this->db->setQuery($read)->loadRow());
     }
 
     /** Return old release and same-schema reinstall scenarios. */

@@ -2032,6 +2032,8 @@ class com_jemInstallerScript
 
         // Array the columns to check
         $columnsToCheck = [
+            ['table' => '#__jem_venues',     'column' => 'attribs',       'definition' => 'VARCHAR(5120) DEFAULT NULL'],
+            ['table' => '#__jem_types',      'column' => 'translations',  'definition' => 'MEDIUMTEXT DEFAULT NULL'],
             ['table' => '#__jem_categories', 'column' => 'emailacljl',    'definition' => "TINYINT NOT NULL DEFAULT '0' AFTER `email`"],
             ['table' => '#__jem_register',   'column' => 'places',        'definition' => "INT NOT NULL DEFAULT '1' AFTER `uid`"],
             ['table' => '#__jem_events',     'column' => 'requestanswer', 'definition' => "TINYINT(1) NOT NULL DEFAULT '0' AFTER `waitinglist`"],
