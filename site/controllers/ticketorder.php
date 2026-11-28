@@ -75,7 +75,7 @@ class JemControllerTicketorder extends BaseController
                     'seats' => $review['seating']['after'] ?? []];
             } else {
                 $review = $app->getSession()->get($sessionKey, []);
-                if (!isset($review['key']) || !hash_equals($review['key'], $app->input->post->getString('review_key'))) {
+                if (!isset($review['key']) || !hash_equals($review['key'], $app->input->post->getString('review_key', ''))) {
                     throw new DomainException('COM_JEM_ORDER_REVIEW_CHANGED');
                 }
                 if (empty($review['completed'])) {

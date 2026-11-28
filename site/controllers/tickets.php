@@ -87,7 +87,7 @@ class JemControllerTickets extends BaseController
         try {
             $this->requirePost();
             $service = new JemTicketService(Factory::getContainer()->get('DatabaseDriver'));
-            $ticket = $service->document(strtoupper(trim($app->input->post->getString('reference'))),
+            $ticket = $service->document(strtoupper(trim($app->input->post->getString('reference', ''))),
                 $app->input->post->getInt('event_id'), $app->getIdentity());
         } catch (DomainException $error) {
             throw new RuntimeException(Text::_($error->getMessage()),

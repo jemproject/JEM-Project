@@ -14,6 +14,26 @@ final class JemConfigTest extends JoomlaTestCase
         self::bootJoomlaSite();
     }
 
+    /** @return void Saving the All log level validates the configured locator letter with Joomla's form rules. */
+    public function testAllLogLevelWithReservationLocatorLetter(): void
+    {
+        $form = new \Joomla\CMS\Form\Form('jem.settings');
+        $form->loadFile(
+            JEM_TEST_ROOT . '/admin/models/forms/settings.xml',
+            true,
+            '//field[@name="registration_reference_prefix" or @name="loglevel"]'
+        );
+        self::assertSame('regex', $form->getFieldAttribute('registration_reference_prefix', 'validate'));
+        self::assertSame('list', $form->getFieldAttribute('loglevel', 'type'));
+
+        $values = ['loglevel' => '5', 'registration_reference_prefix' => 'R'];
+        self::assertTrue($form->validate($values));
+        $values['registration_reference_prefix'] = 'x';
+        self::assertTrue($form->validate($values));
+        $values['registration_reference_prefix'] = '12';
+        self::assertFalse($form->validate($values));
+    }
+
     public function testJemHelperLoadsConfigurationFromJoomlaDatabase(): void
     {
         $this->loadJemRuntime();

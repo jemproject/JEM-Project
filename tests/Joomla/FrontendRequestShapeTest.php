@@ -78,6 +78,30 @@ final class FrontendRequestShapeTest extends TestCase
         return $run->call($model, $variables);
     }
 
+    /** @return void An ordinary event link dispatches without PHP warnings during an ACL migration. */
+    public function testDefaultEventTaskWhilePermissionMigrationIsPending(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/aclmigrationstatus.class.php';
+        (new ReflectionProperty(JemAclMigrationStatus::class, 'state'))->setValue(null, ['complete' => false]);
+        $controller = new class {
+            public ?string $task = null;
+
+            /** @param string $task Task passed by the component. @return void */
+            public function execute(string $task): void
+            {
+                $this->task = $task;
+            }
+        };
+
+        try {
+            $code = $this->block('site/jem.php', '$task = $input', 'JemHelper::loadFrontendUserCss();');
+            $this->execute($code, ['input' => new Input(['view' => 'event', 'id' => 1]), 'controller' => $controller]);
+            self::assertSame('', $controller->task);
+        } finally {
+            JemAclMigrationStatus::reset();
+        }
+    }
+
     /** @param string $channel Request source. @return void Blog keeps menu size and valid offsets. */
     #[DataProvider('channels')]
     public function testBlogOffsets(string $channel): void

@@ -640,7 +640,7 @@
     <fieldset name="usercontrolregistration"
               label="COM_JEM_REGISTRATION"
     >
-        <field name="registration_reference_prefix" type="text" default="R" maxlength="1" filter="string" validate="regex" regex="^[A-Za-z]$"
+        <field name="registration_reference_prefix" type="text" default="R" maxlength="1" filter="string" validate="regex" validate_regex="^[A-Za-z]$"
             label="COM_JEM_REFERENCE_PREFIX" description="COM_JEM_REFERENCE_PREFIX_DESC" />
         <field name="showfroregistra" type="list"
             label="COM_JEM_SUBMIT_REGISTER"

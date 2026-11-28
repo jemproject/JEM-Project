@@ -83,7 +83,7 @@ class JemControllerAttendee extends BaseController
             } else {
                 $saved = $session->get($key);
                 if (!is_array($saved) || $saved['expires'] < time() || $saved['actor'] !== (int) $actor->id
-                    || !hash_equals($saved['token'], $app->input->post->getString('relocation_token'))) {
+                    || !hash_equals($saved['token'], $app->input->post->getString('relocation_token', ''))) {
                     throw new DomainException('COM_JEM_RELOCATION_REVIEW_EXPIRED');
                 }
                 $result = $service->confirm($id, $saved['input'], $actor, $saved['review']['fingerprint'], $saved['operation']);

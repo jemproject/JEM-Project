@@ -55,13 +55,13 @@ $controller = BaseController::getInstance('Jem');
 
 // Perform the Request task
 $input = Factory::getApplication()->input;
-$task = $input->getCmd('task');
+$task = $input->getCmd('task', '');
 if (JemAclMigrationStatus::pending()
     && in_array(strtolower(strtok($task, '.') ?: ''), ['event', 'venue', 'category', 'myevents', 'myvenues'], true)
     && !str_ends_with($task, '.cancel')) {
     throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 503);
 }
-$controller->execute($input->getCmd('task'));
+$controller->execute($task);
 JemHelper::loadFrontendUserCss();
 
 // Redirect if set by the controller
