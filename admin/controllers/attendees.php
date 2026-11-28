@@ -324,6 +324,7 @@ class JemControllerAttendees extends BaseController
         $values  = array('setWaitinglist' => 2, 'setAttending' => 1, 'setInvited' => 0, 'setNotAttending' => -1);
         $task    = $this->getTask();
         $value   = array_key_exists($task, $values) ? (int) $values[$task] : null;
+        $messageType = 'message';
 
         if ($value === null || !JemRegistrationTransition::isValidStatus($value)) {
             throw new Exception(Text::_('COM_JEM_ATTENDEES_STATUS_UNKNOWN'), 400);
@@ -331,7 +332,7 @@ class JemControllerAttendees extends BaseController
 
         if (empty($ids)) {
             $message = Text::_('JERROR_NO_ITEMS_SELECTED');
-            Factory::getApplication()->enqueueMessage($message, 'warning');
+            $messageType = 'warning';
         } else {
             ArrayHelper::toInteger($ids);
             $ids = array_filter($ids);
@@ -413,9 +414,9 @@ class JemControllerAttendees extends BaseController
 
             // Publish the items.
             if ($changedIds && !$model->setStatus($changedIds, $value, $eventid)) {
-                $message = $model->getError();
+                $message = Text::_($model->getError());
                 JemHelper::addLogEntry($message, __METHOD__, Log::ERROR);
-                Factory::getApplication()->enqueueMessage($message, 'warning');
+                $messageType = 'warning';
             } else {
                 PluginHelper::importPlugin('jem');
                 PluginHelper::importPlugin('actionlog', 'jem');
@@ -463,7 +464,7 @@ class JemControllerAttendees extends BaseController
             }
         }
 
-        $this->setRedirect(Route::_('index.php?option=com_jem&view=attendees&eventid=' . $eventid, false), $message);
+        $this->setRedirect(Route::_('index.php?option=com_jem&view=attendees&eventid=' . $eventid, false), $message, $messageType);
     }
 
     public function renotify()
@@ -480,18 +481,20 @@ class JemControllerAttendees extends BaseController
             $type = 'warning';
         } else {
             ArrayHelper::toInteger($ids);
-            $ids = array_filter($ids);
+            $ids = array_unique(array_filter($ids));
 
             PluginHelper::importPlugin('jem');
             $dispatcher = JemFactory::getDispatcher();
             $model = $this->getModel('attendee');
             $sent = 0;
+            $failed = 0;
+            $mailerEnabled = PluginHelper::isEnabled('jem', 'mailer');
 
             foreach ($ids as $id) {
                 $model->setId($id);
                 $attendee = $model->getData();
 
-                if (empty($attendee->id) || (int) $attendee->event !== (int) $eventid) {
+                if (empty($attendee->id) || (int) $attendee->event !== (int) $eventid || !$mailerEnabled) {
                     continue;
                 }
 
@@ -507,18 +510,24 @@ class JemControllerAttendees extends BaseController
                     $attendee,
                     $transition,
                     true,
+                    true,
                     true
                 )) {
                     ++$sent;
+                } else {
+                    ++$failed;
                 }
             }
 
-            if (!PluginHelper::isEnabled('jem', 'mailer')) {
+            if (!$mailerEnabled) {
                 $app->enqueueMessage(Text::_('COM_JEM_GLOBAL_MAILERPLUGIN_DISABLED'), 'notice');
             }
 
             $message = Text::plural('COM_JEM_ATTENDEE_REGISTRATION_RENOTIFIED_N', $sent);
-            $type = 'message';
+            if ($failed > 0) {
+                $message .= ' ' . Text::plural('COM_JEM_ATTENDEE_REGISTRATION_RENOTIFY_FAILED_N', $failed);
+            }
+            $type = $failed > 0 || $sent === 0 ? 'warning' : 'message';
         }
 
         $this->setRedirect(Route::_('index.php?option=com_jem&view=attendees&eventid=' . $eventid, false), $message, $type);
@@ -573,6 +582,7 @@ class JemControllerAttendees extends BaseController
     private static function promotionErrorMessage($reason)
     {
         $keys = array(
+            'invalid_capacity_configuration' => 'COM_JEM_EVENT_PRICING_ERROR_EXACT_CAPACITY',
             'capacity_exceeded' => 'COM_JEM_WAITINGLIST_PROMOTION_CAPACITY_EXCEEDED',
             'selection_not_waiting' => 'COM_JEM_WAITINGLIST_PROMOTION_SELECTION_INVALID',
             'selected_user_missing' => 'COM_JEM_WAITINGLIST_PROMOTION_USER_MISSING',

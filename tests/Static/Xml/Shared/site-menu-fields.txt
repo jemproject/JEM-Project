@@ -641,3 +641,6 @@ site/views/weekcal/tmpl/default.xml|timeline_filter_types
 site/views/weekcal/tmpl/default.xml|timeline_filter_venues
 site/views/weekcal/tmpl/default.xml|top_category
 site/views/weekcal/tmpl/default.xml|usefeaturedborder
+site/views/eventslist/tmpl/default.xml|event_series_mode
+site/views/eventslist/tmpl/default.xml|show_event_tree_filter
+site/views/eventslist/tmpl/default.xml|show_event_series_filter

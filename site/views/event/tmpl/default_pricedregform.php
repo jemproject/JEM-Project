@@ -20,11 +20,28 @@ $pricedReservation = $registration && in_array(
 );
 $hasReservation = $registration && in_array($status, array(0, 1, 2), true) && $places > 0;
 $canCancel = $hasReservation && ($status === 0 || $this->allowAnnulation);
+$canRebook = !$registration || ($status === -1 && empty($registration->invitation_key));
+$maximum = (int) $this->item->maxbookeduser;
+$atMaximum = $hasReservation && $maximum > 0 && $places >= $maximum;
+$canExtend = $status === 1 && empty($registration->waiting) && empty($registration->invitation_key)
+    && !$atMaximum && !in_array((string) ($registration->payment_state ?? ''), ['paid', 'refund_pending'], true);
+
 $canDecline = !$registration && !empty($this->item->requestanswer) && $this->allowRegistration;
 ?>
-<p class="alert alert-info"><?php echo Text::_('COM_JEM_PRICED_REGISTRATION_REQUIRES_ORDER'); ?></p>
+<?php if (($canRebook || $canExtend) && $this->allowRegistration) : ?>
+    <?php if (!empty($this->item->seriesbooking) && empty($this->item->singlebooking)) : ?>
+        <p class="alert alert-info"><?php echo Text::_('COM_JEM_ORDER_SERIES_REQUIRED'); ?></p>
+    <?php else : ?>
+        <?php if ($canExtend) : ?><p class="alert alert-info"><?php echo Text::_('COM_JEM_ORDER_EXTEND_HELP'); ?></p><?php endif; ?>
+        <?php echo $this->loadTemplate('order'); ?>
+    <?php endif; ?>
+<?php elseif ($atMaximum) : ?>
+    <p class="alert alert-info"><?php echo Text::sprintf('COM_JEM_ORDER_MAXIMUM', $maximum); ?></p>
+<?php elseif ($registration && !$canRebook) : ?>
+    <p class="alert alert-info"><?php echo Text::_('COM_JEM_ORDER_EXISTING'); ?></p>
+<?php endif; ?>
 <?php if ($status === -1) : ?>
-    <p><?php echo Text::_('COM_JEM_YOU_ARE_NOT_ATTENDING'); ?></p>
+    <p><?php echo Text::_(!empty($this->hasCancellationHistory) ? 'COM_JEM_RESERVATION_CANCELLED' : 'COM_JEM_YOU_ARE_NOT_ATTENDING'); ?></p>
 <?php elseif ($hasReservation) : ?>
     <p><?php echo Text::sprintf('COM_JEM_PRICED_RESERVATION_PLACES', $places); ?></p>
 <?php endif; ?>
@@ -40,17 +57,17 @@ $canDecline = !$registration && !empty($this->item->requestanswer) && $this->all
     <p>
         <label for="jem_unregister_event">
             <input id="jem_unregister_event" type="radio" name="reg_check" value="-1" checked>
-            <?php echo Text::_($canCancel ? ($pricedReservation ? 'COM_JEM_PRICED_CANCELLATION_ACTION' : 'COM_JEM_CANCELLATION_ACTION') : 'COM_JEM_I_WILL_NOT_GO'); ?>
+            <?php echo Text::_($canCancel ? 'COM_JEM_CANCELLATION_ACTION' : 'COM_JEM_I_WILL_NOT_GO'); ?>
         </label>
-        <?php if ($canCancel && !$pricedReservation) : ?>
-            <input id="cancelplaces" type="number" name="cancelplaces" value="<?php echo $places; ?>"
+        <?php if ($canCancel) : ?>
+            <input id="cancelplaces" type="<?php echo $pricedReservation ? 'text' : 'number'; ?>"<?php echo $pricedReservation ? ' readonly size="3"' : ''; ?> name="cancelplaces" value="<?php echo $places; ?>"
                 min="1" max="<?php echo $places; ?>" aria-label="<?php echo $this->escape(Text::_('COM_JEM_PLACES')); ?>">
         <?php else : ?>
             <input id="cancelplaces" type="hidden" name="cancelplaces" value="<?php echo $canCancel ? $places : 0; ?>">
         <?php endif; ?>
     </p>
     <?php if ($canCancel && $pricedReservation) : ?>
-        <p><?php echo Text::sprintf('COM_JEM_PRICED_CANCELLATION_HELP', $places); ?></p>
+        <p><?php echo Text::_('COM_JEM_PRICED_CANCELLATION_PARTIAL_HELP'); ?></p>
     <?php endif; ?>
     <?php if (!empty($this->item->seriesbooking)) : ?>
         <?php if (!empty($this->item->singlebooking)) : ?>
@@ -62,6 +79,7 @@ $canDecline = !$registration && !empty($this->item->requestanswer) && $this->all
             <p><?php echo Text::_('COM_JEM_I_WILL_NOT_GO_SERIES_3'); ?></p>
         <?php endif; ?>
     <?php endif; ?>
+    <?php if ($canCancel && $pricedReservation) { echo $this->loadTemplate('pricedcancellation'); } ?>
     <?php echo $this->loadTemplate('cancellationdeadline'); ?>
     </div>
     <?php if (!empty($this->jemsettings->regallowcomments)) : ?>
@@ -72,7 +90,7 @@ $canDecline = !$registration && !empty($this->item->requestanswer) && $this->all
     <?php endif; ?>
     <?php echo $this->loadTemplate('cancellation'); ?>
     <p><button class="btn btn-sm btn-primary" type="submit" id="jem_send_attend" name="jem_send_attend">
-        <?php echo Text::_($canCancel ? ($pricedReservation ? 'COM_JEM_PRICED_CANCELLATION_ACTION' : 'COM_JEM_CANCELLATION_ACTION') : 'COM_JEM_SEND_REGISTER'); ?>
+        <?php echo Text::_($canCancel ? 'COM_JEM_PRICED_CANCELLATION_REVIEW_ACTION' : 'COM_JEM_SEND_REGISTER'); ?>
     </button></p>
     <input type="hidden" name="rdid" value="<?php echo (int) $this->item->did; ?>">
     <input type="hidden" name="regid" value="<?php echo (int) ($registration->id ?? 0); ?>">

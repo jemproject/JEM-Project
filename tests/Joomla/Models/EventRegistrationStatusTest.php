@@ -30,7 +30,10 @@ final class EventRegistrationStatusTest extends TestCase
         require_once $root . '/libraries/vendor/autoload.php';
         require_once $root . '/configuration.php';
         require_once JEM_TEST_ROOT . '/tests/Support/waiting_list_owner_environment.php';
-        define('JPATH_SITE', sys_get_temp_dir() . '/jem-wait-owner-unused');
+        require_once JEM_TEST_ROOT . '/tests/Support/recurrence_source_stream.php';
+        stream_wrapper_register('jemrecurrence', RecurrenceSourceStream::class);
+        RecurrenceSourceStream::$excludedPaths = ['jemrecurrence://site/components/com_jem/factory.php'];
+        define('JPATH_SITE', 'jemrecurrence://site');
         $config = new JConfig();
         self::assertContains($config->host, ['localhost', '127.0.0.1'], 'Local SQL server required.');
         $this->server = new mysqli($config->host, $config->user, $config->password);
@@ -43,7 +46,7 @@ final class EventRegistrationStatusTest extends TestCase
         $tables = ['jem_events', 'jem_register', 'jem_config'];
         if ($this->priced) {
             $tables = array_merge($tables, ['jem_register_history', 'jem_register_items',
-                'jem_register_capacity_allocations', 'jem_event_prices', 'jem_capacity_pools']);
+                'jem_register_capacity_allocations', 'jem_event_prices', 'jem_capacity_pools', 'jem_ticket_operations']);
             require_once JEM_TEST_ROOT . '/site/classes/pricedregistration.class.php';
         }
         require_once JEM_TEST_ROOT . '/site/classes/registrationtransition.class.php';
@@ -58,6 +61,7 @@ final class EventRegistrationStatusTest extends TestCase
         $this->sql('INSERT INTO #__users (id) VALUES (100),(101)');
         $this->sql("INSERT INTO #__jem_config (keyname,value) VALUES ('registration_schema_ready','1')");
         $event = (object) ['id' => 1, 'title' => 'Owner test', 'introtext' => '', 'fulltext' => '',
+            'published' => 1, 'registra' => 1, 'unregistra' => 1,
             'maxplaces' => 1, 'waitinglist' => 1, 'maxbookeduser' => 10, 'metadata' => '{}', 'attribs' => '{}',
             'created_by_alias' => ''];
         $this->db->insertObject('#__jem_events', $event);

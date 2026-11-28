@@ -82,9 +82,6 @@ final class JemRegistrationCancellation
             $places = (int) $registration->places;
             $allocations = $currentAreas;
         }
-        if ($remaining > 0 && $isPriced) {
-            throw new InvalidArgumentException('COM_JEM_PRICED_CANCELLATION_FULL_ONLY');
-        }
         ksort($allocations);
         ksort($cancelledAreas);
         return array(

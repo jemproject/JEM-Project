@@ -79,7 +79,7 @@ final class AdminZeroSearchTest extends TestCase
             'jem_attachments' => 'file TEXT, name TEXT, description TEXT, object TEXT,
                 access INTEGER DEFAULT 1, created_by INTEGER, frontend INTEGER DEFAULT 1, created TEXT',
             'jem_cats_event_relations' => 'itemid INTEGER, catid INTEGER',
-            'jem_register' => 'uid INTEGER, event INTEGER DEFAULT 1, status INTEGER DEFAULT 1, waiting INTEGER DEFAULT 0',
+            'jem_register' => 'uid INTEGER, event INTEGER DEFAULT 1, status INTEGER DEFAULT 1, waiting INTEGER DEFAULT 0, guest_name TEXT, guest_email TEXT',
         ];
         foreach ($tables as $name => $columns) {
             $this->db->setQuery('CREATE TABLE t_' . $name . ' (id INTEGER PRIMARY KEY, ' . $columns . ')')->execute();

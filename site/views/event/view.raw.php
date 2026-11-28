@@ -86,7 +86,11 @@ class JemViewEvent extends HtmlView
 
                 // generate and redirect output to user browser
                 JemHelper::sendCalendar($vcal, $filename);
+            } else {
+                throw new \Exception(Text::_('COM_JEM_ICAL_EXPORT_DISABLED'), 404);
             }
+        } else {
+            throw new \Exception(Text::_('COM_JEM_ICAL_EXPORT_DISABLED'), 404);
         }
     }
 

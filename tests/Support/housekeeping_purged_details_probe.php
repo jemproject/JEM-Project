@@ -38,19 +38,25 @@ try {
     $container->set('DatabaseDriver', $db, true);
     $container->alias(Joomla\Database\DatabaseInterface::class, 'DatabaseDriver');
     (new ReflectionProperty(Joomla\CMS\Factory::class, 'container'))->setValue(null, $container);
+    Joomla\CMS\Factory::$config = new Joomla\Registry\Registry(['offset' => 'UTC']);
     Joomla\CMS\Factory::$language = new Joomla\CMS\Language\Language('en-GB');
     $strings = parse_ini_file($source . '/admin/language/en-GB/com_jem.ini', false, INI_SCANNER_RAW);
     (new ReflectionProperty(Joomla\CMS\Factory::$language, 'strings'))->setValue(Joomla\CMS\Factory::$language, $strings);
     Joomla\CMS\Factory::$application = new class {
         public $input;
+        /** @return Joomla\Registry\Registry Timezone configuration for the real cancellation policy. */
+        public function getConfig(): Joomla\Registry\Registry { return Joomla\CMS\Factory::$config; }
         public function bootComponent($option): object { return new stdClass(); }
         public function getInput(): object { return $this->input ??= new Joomla\Input\Input(); }
         public function get($key, $default = null): mixed { return $key === "secret" ? "2478-test" : false; }
         public function enqueueMessage($message, $type): void { throw new RuntimeException($message); }
     };
 
+    define('JEM_TEST_ROOT', $source);
+    require $source . '/tests/Support/cancellation_window_methods.php';
+    eval('final class JemHelper { use JemCancellationWindowFixtureMethods; }');
     $install = file_get_contents($source . '/admin/sql/install.mysql.utf8.sql');
-    foreach (['events', 'register', 'register_items', 'register_capacity_allocations', 'register_history', 'config'] as $table) {
+    foreach (['events', 'register', 'register_items', 'register_capacity_allocations', 'register_history', 'ticket_operations', 'config'] as $table) {
         if (!preg_match('/CREATE TABLE IF NOT EXISTS `#__jem_' . $table . '`.*?ENGINE=InnoDB;/s', $install, $match)) {
             throw new RuntimeException('Fixture schema missing: ' . $table);
         }
@@ -101,7 +107,7 @@ try {
         foreach (['events', 'register', 'register_items', 'register_capacity_allocations', 'register_history'] as $table) {
             $db->setQuery('TRUNCATE TABLE #__jem_' . $table)->execute();
         }
-        $event = (object) ['id' => 11, 'title' => 'Retained event title', 'introtext' => '', 'fulltext' => '',
+        $event = (object) ['dates' => '2099-12-01', 'unregistra' => 1, 'id' => 11, 'title' => 'Retained event title', 'introtext' => '', 'fulltext' => '',
             'created_by_alias' => '', 'metadata' => ''];
         $db->insertObject('#__jem_events', $event);
         $cancelledStatus = null;

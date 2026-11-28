@@ -49,7 +49,7 @@ class JemControllerTickets extends BaseController
         try {
             $this->requirePost();
             $input = [];
-            foreach (['reference', 'version', 'operation', 'quantity', 'pool', 'amount', 'currency', 'method', 'receipt'] as $name) {
+            foreach (['reference', 'version', 'operation', 'quantity', 'pool', 'amount', 'currency', 'method', 'receipt', 'seats'] as $name) {
                 $input[$name] = $app->input->post->getString($name, '');
             }
             $input['reference'] = strtoupper(trim($input['reference']));
@@ -94,12 +94,26 @@ class JemControllerTickets extends BaseController
                 $error->getMessage() === 'JERROR_ALERTNOAUTHOR' ? 403 : 404);
         }
         require_once JPATH_SITE . '/components/com_jem/classes/ticketpdf.class.php';
-        $bytes = JemTicketPdf::render($ticket);
+        if ($app->input->post->getCmd('document') === 'print') {
+            $bytes = JemTicketPdf::printDocument($ticket, $app->input->post->getString('paper', '80'));
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+            $app->setHeader('Cache-Control', 'no-store, private', true);
+            $app->sendHeaders();
+            echo $bytes;
+            $app->close();
+            return;
+        }
+        $kind = $app->input->post->getCmd('document') === 'order' ? 'order' : 'admission';
+        $bytes = $kind === 'order'
+            ? JemTicketPdf::renderOrder($ticket) : JemTicketPdf::render($ticket);
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
         $app->setHeader('Content-Type', 'application/pdf', true);
-        $app->setHeader('Content-Disposition', 'attachment; filename="reservation-' . $ticket['reference'] . '.pdf"', true);
+        $app->setHeader('Content-Disposition', 'attachment; filename="' . $kind . '-' . $ticket['reference'] . '.pdf"', true);
         $app->setHeader('Cache-Control', 'no-store, private', true);
         $app->sendHeaders();
         echo $bytes;

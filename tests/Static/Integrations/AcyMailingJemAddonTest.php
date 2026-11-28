@@ -26,8 +26,8 @@ final class AcyMailingJemAddonTest extends TestCase
 
     public function testEditorTileUsesTheShortJemEventsLabel(): void
     {
-        self::assertStringContainsString("\$this->pluginDescription->name = 'JEM Events';", $this->addon);
-        self::assertStringContainsString("'name' => 'JEM - Events for AcyMailing'", $this->addon);
+        self::assertStringContainsString("\$this->pluginDescription->name = acym_translation('PLG_ACYM_JEM_EVENTS');", $this->addon);
+        self::assertStringContainsString("'name' => acym_translation('PLG_ACYM_JEM_NAME')", $this->addon);
     }
 
     public function testAddonDoesNotUseAcyMailing5Api(): void
@@ -68,12 +68,12 @@ final class AcyMailingJemAddonTest extends TestCase
         self::assertStringContainsString("published = 1 AND type = '.acym_escapeDB('component')", $this->addon);
         self::assertStringContainsString("'%option=com_jem%'", $this->addon);
         self::assertStringContainsString('private function validateJemMenuItemId(', $this->addon);
-        self::assertStringContainsString("'label' => 'JEM menu item'", $this->addon);
+        self::assertStringContainsString("'label' => acym_translation('PLG_ACYM_JEM_MENU_ITEM')", $this->addon);
         self::assertStringContainsString("'type' => 'select'", $this->addon);
-        self::assertStringContainsString('does not render a JEM module', $this->addon);
-        self::assertStringContainsString("'title' => 'Generated event link'", $this->addon);
+        self::assertStringContainsString("PLG_ACYM_JEM_MENU_INFO", $this->addon);
+        self::assertStringContainsString("'title' => acym_translation('PLG_ACYM_JEM_LINK_PREVIEW')", $this->addon);
         self::assertStringContainsString('jem-event-link-preview-', $this->addon);
-        self::assertStringContainsString('before Joomla applies SEF routing', $this->addon);
+        self::assertStringContainsString("PLG_ACYM_JEM_LINK_PREVIEW_DESC", $this->addon);
         self::assertStringNotContainsString("'text' => 'Itemid'", $this->addon);
     }
 
@@ -164,7 +164,7 @@ final class AcyMailingJemAddonTest extends TestCase
 
         self::assertStringContainsString("private const FOLDER_NAME = 'jem';", $script);
         self::assertStringContainsString("private const ADDON_VERSION = '5.0.1';", $script);
-        self::assertStringContainsString("'title' => 'JEM - Events for AcyMailing'", $script);
+        self::assertStringContainsString("'title' => Text::_('PLG_ACYM_JEM_NAME')", $script);
         self::assertStringContainsString("'type' => 'ADDON'", $script);
         self::assertStringContainsString("'active'", $script);
         self::assertStringContainsString("if (\$existingId > 0)", $script);

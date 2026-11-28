@@ -15,7 +15,7 @@ use Joomla\CMS\Router\Route;
 require_once JPATH_SITE . '/components/com_jem/helpers/calendardaylink.php';
 
 $displayLegend = (int) $this->params->get('displayLegend', 1);
-$firstWeekDay = (int) $this->params->get('firstweekday', 1);
+$firstWeekDay = JemHelper::firstWeekDay($this->params);
 $markerLimit = max(1, (int) $this->params->get('annual_marker_limit', 4));
 $showDayEventCount = (bool) $this->params->get('annual_show_day_event_count', 0);
 $eventUseCategoryBackground = !empty($this->params->get('eventbg_usecatcolor', 0));

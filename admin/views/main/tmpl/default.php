@@ -112,6 +112,13 @@ $profileLabel = Text::_('COM_JEM_OPERATING_PROFILE_' . strtoupper($featurePolicy
                 $this->quickiconButton('index.php?option=com_jem&amp;view=specialdays', 'icon-48-specialdays.svg', Text::_('COM_JEM_SPECIAL_DAYS'), 0, 'index.php?option=com_jem&amp;task=specialday.add', Text::_('COM_JEM_ADD_SPECIAL_DAYS'));
                 $this->quickiconButton('index.php?option=com_jem&amp;view=attachments', 'icon-48-attachments.svg', Text::_('COM_JEM_ATTACHMENTS'));
 
+            ?>
+            </div>
+
+            <?php if ($canManageJoomlaFields || ($canAccessVenues && $featurePolicy->allows(JemFeaturePolicy::FEATURE_VENUE_CAPACITY))) : ?>
+                <h3 class="jem-wei-group-title"><?php echo Text::_('COM_JEM_MAIN_GROUP_STRUCTURE'); ?></h3>
+                <div class="jem-wei-group">
+                    <?php
                 if ($canManageJoomlaFields) {
                     $addFieldLink = $canCreateJoomlaFields
                         ? 'index.php?option=com_fields&amp;task=field.add&amp;context=com_jem.event'
@@ -137,8 +144,13 @@ $profileLabel = Text::_('COM_JEM_OPERATING_PROFILE_' . strtoupper($featurePolicy
                         Text::_('COM_JEM_MAIN_ADD_JOOMLA_FIELD_GROUP')
                     );
                 }
-            ?>
-            </div>
+                    ?>
+                    <?php if ($canAccessVenues && $featurePolicy->allows(JemFeaturePolicy::FEATURE_VENUE_CAPACITY)) : ?>
+                    <?php $this->quickiconButton('index.php?option=com_jem&amp;view=venueprofiles', 'icon-48-venueprofiles.svg', Text::_('COM_JEM_VENUE_PROFILES_TITLE')); ?>
+                    <?php $this->quickiconButton('index.php?option=com_jem&amp;view=seatplans', 'icon-48-seatplans.svg', Text::_('COM_JEM_SEATPLAN_TITLE')); ?>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
 
             <h3 class="jem-wei-group-title"><?php echo Text::_('COM_JEM_MAIN_GROUP_SYSTEM'); ?></h3>
             <div class="jem-wei-group">

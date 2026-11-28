@@ -354,7 +354,9 @@ class JemViewEventslist extends JemView
         $customFields = $this->getEnabledEventCustomFields();
         $context = JemHelper::getJoomlaContactFilterContext($categoryId, $contactIds);
         $visibleRows = array();
-        $hasEditable = false;
+        $showEventTree = (int) $params->get('show_event_tree_filter', 0) === 1;
+        $showEventSeries = (int) $params->get('show_event_series_filter', 0) === 1;
+        $hasEditable = $showEventTree || $showEventSeries;
         $needsCategoryOptions = false;
         $needsContactOptions = false;
         $includeChildren = true;
@@ -400,7 +402,15 @@ class JemViewEventslist extends JemView
 
         return array(
             'rows' => $visibleRows,
-            'has_visible' => !empty($visibleRows),
+            'has_visible' => $showEventTree || $showEventSeries || !empty($visibleRows),
+            'show_event_series' => $showEventSeries,
+            'event_series' => $model->getState('filter.event_series', 'all'),
+            'event_series_default' => JemEventRelationshipFilter::normaliseSeries($params->get('event_series_mode', 'all')),
+            'event_series_options' => JemEventRelationshipFilter::seriesOptions(),
+            'show_event_tree' => $showEventTree,
+            'event_tree' => $model->getState('filter.event_tree', 'calendar'),
+            'event_tree_default' => JemEventslistMenuPolicy::normaliseEventTree($params->get('event_tree_mode', 'calendar')),
+            'event_tree_options' => JemEventslistMenuPolicy::eventTreeOptions(),
             'has_editable' => $hasEditable,
             'category_options' => $needsCategoryOptions
                 ? JemHelper::getJoomlaContactCategoryOptions()

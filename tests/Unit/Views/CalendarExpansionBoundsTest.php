@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace JemProject\Tests\CalendarExpansion;
 
+require_once JEM_TEST_ROOT . '/tests/Support/calendar_weekday_fixture.php';
+
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -431,6 +433,8 @@ class Factory
 
 class JemHelper
 {
+    use \JemProject\Tests\Support\CalendarWeekdayFixture;
+
     /** @return string Stable site-local date. */
     public static function getJoomlaDate(): string
     {

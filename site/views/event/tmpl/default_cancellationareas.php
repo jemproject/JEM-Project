@@ -5,11 +5,26 @@
  * @license https://www.gnu.org/licenses/gpl-3.0 GNU/GPL
  */
 defined('_JEXEC') or die;
+
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
 $bookedAreas = array_filter((array) $this->capacityRegistration->options, static function ($area) {
     return (int) $area['current_quantity'] > 0;
 });
+$cancellationSnapshot = json_decode((string) ($this->item->venue_snapshot ?? ''), true);
+if (($cancellationSnapshot['seating']['schema'] ?? '') === 'jem-event-seating/v1'
+    && (int) ($this->user->id ?? 0) > 0
+    && (int) ($this->registration->uid ?? 0) === (int) $this->user->id
+    && !in_array((string) ($this->registration->pricing_mode ?? 'classic'), ['single', 'multiple', 'priced'], true)) {
+    require_once JPATH_SITE . '/components/com_jem/classes/eventseating.class.php';
+    $cancellationSeats = (new JemEventSeating(Factory::getContainer()->get('DatabaseDriver')))
+        ->ownedSeats((int) $this->item->id, $cancellationSnapshot, (int) $this->registration->id);
+    if ($cancellationSeats) {
+        require JPATH_SITE . '/components/com_jem/common/views/tmpl/seat-cancellation.php';
+        return;
+    }
+}
 ?>
 <?php if (count($bookedAreas) > 1
     && !in_array((string) ($this->registration->pricing_mode ?? 'classic'), array('single', 'multiple', 'priced'), true)) : ?>

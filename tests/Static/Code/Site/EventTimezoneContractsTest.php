@@ -245,7 +245,7 @@ final class EventTimezoneContractsTest extends TestCase
             $eventForm = $this->read($path);
             self::assertStringContainsString('name="event_show_timezone" type="list"', $eventForm, $path);
             self::assertMatchesRegularExpression(
-                '/name="event_show_timezone" type="list".*?<option value="">JGLOBAL_USE_GLOBAL<\/option>.*?<option value="1">JSHOW<\/option>.*?<option value="0">JHIDE<\/option>/s',
+                '/name="event_show_timezone" type="list".*?<option value="">JGLOBAL_USE_GLOBAL<\/option>.*?<option value="1">JYES<\/option>.*?<option value="0">JNO<\/option>/s',
                 $eventForm,
                 $path
             );

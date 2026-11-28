@@ -1,0 +1,93 @@
+.jem-seat-selection [hidden] { display: none !important; }
+.jem-seat-selection-scroll { max-width: 100%; max-height: 42rem; overflow: auto; border: 1px solid #bbc5cf; background: #fff; }
+.jem-seat-selection svg { display: block; width: 100%; height: 22rem; max-width: none; max-height: none; }
+.jem-seat-selection svg [data-state] :is(rect, .jem-seat-symbol) { fill: var(--seat-fill, #fff); stroke: var(--seat-stroke, #265b83); stroke-width: 2; }
+.jem-seat-selection svg text { fill: #142b3e; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.jem-seat-selection svg [data-state="available"] { cursor: pointer; }
+
+.jem-seat-selection svg rect.jem-seat-hitbox { fill: transparent; stroke: none; }
+.jem-seat-selection svg .jem-plan-object-hitbox { fill: transparent; stroke: none; }
+
+/* Availability colours are shared by the map and its legend, independent of template styling. */
+.jem-seat-selection [data-state="available"] { --state-fill: #d9f1e5; --state-stroke: #18714e; }
+.jem-seat-selection [data-state="occupied"] { --state-fill: #f3cbd0; --state-stroke: #a83142; }
+.jem-seat-selection [data-state="reserved"] { --state-fill: #ffe1a0; --state-stroke: #976000; }
+.jem-seat-selection [data-state="blocked"], .jem-seat-selection [data-state="unavailable"] { --state-fill: #dce0e5; --state-stroke: #636c79; }
+.jem-seat-selection [data-state="owned"] { --state-fill: #e4d8f7; --state-stroke: #6c4097; }
+.jem-seat-selection [data-state="selected"], .jem-seat-selection .is-selected:not([data-state="owned"]) { --state-fill: #b9d4ff; --state-stroke: #1558b0; }
+.jem-seat-selection svg [data-state] :is(rect, .jem-seat-symbol) { fill: var(--state-fill); stroke: var(--state-stroke); }
+.jem-seat-selection svg [data-state="blocked"] :is(rect, .jem-seat-symbol) { stroke-dasharray: 3 2; }
+.jem-seat-selection svg [data-state][aria-disabled="true"] { cursor: not-allowed; }
+.jem-seat-selection svg [data-state][aria-disabled="false"] { cursor: pointer; }
+.jem-seat-selection svg [data-state] text { font-weight: 600; fill: #172e45; }
+.jem-seat-selection svg rect.jem-seat-hitbox { fill: transparent; stroke: none; }
+.jem-seat-selection svg g:focus-visible :is(rect, .jem-seat-symbol) { stroke: #111827; stroke-width: 3; }
+.jem-seat-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem 1rem; list-style: none; padding: .75rem 0 !important; margin: 0 !important; font-size: .875rem; }
+.jem-seat-legend li { display: inline-flex; align-items: center; gap: .4rem; }
+.jem-seat-swatch { width: 1rem; height: 1rem; border: 2px solid var(--state-stroke); border-radius: .2rem; background: var(--state-fill); display: inline-block; }
+.jem-seat-swatch[data-state="blocked"] { border-style: dashed; }
+.jem-seat-summary { margin-block: 1rem; padding: .8rem; border: 1px solid #bbc5cf; border-radius: .5rem; background: #fff; color: #172e45; font-size: .875rem; overflow-wrap: anywhere; text-align: left; }
+.jem-seat-summary h4 { font-size: 1rem; font-weight: 600; margin: 0 0 .65rem; }
+.jem-seat-summary-group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); border-top: 1px solid #dce3eb; }
+.jem-seat-summary-location { display: flex; flex-direction: column; gap: .3rem; padding: .75rem; background: #edf3fa; }
+.jem-seat-summary-seats { columns: 12rem 2; list-style: none; padding: .6rem .85rem !important; margin: 0 !important; align-self: center; }
+.jem-seat-summary-seats li { break-inside: avoid; padding: .15rem 0; }
+@media (max-width: 40rem) {
+    .jem-seat-summary-group { grid-template-columns: minmax(0, 1fr); }
+}
+.jem-seat-selection-scroll { border-radius: .5rem; background: #fafbfc; }
+.jem-seat-selection [data-seat-area] { max-width: 100%; }
+
+.jem-seat-selection [data-seat-zoom] { --bs-btn-color: #183f67; --bs-btn-hover-color: #fff; --bs-btn-active-color: #fff; color: #183f67; background: #fff; border-color: #8598ad; min-width: 2.75rem; min-height: 2.5rem; font-size: 1rem; }
+.jem-seat-selection [data-seat-zoom]:hover, .jem-seat-selection [data-seat-zoom]:focus-visible { color: #fff; background: #183f67; }
+.jem-seat-selection svg [data-state] text { paint-order: stroke; stroke: var(--state-fill); stroke-width: 1; }
+
+/* Progressive graphical navigation, with usable text targets for unplaced/overlapping areas. */
+.jem-seat-navigation { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; margin-block: 1rem; text-align: left; }
+.jem-seat-map-step { min-width: 0; padding: .85rem; border: 1px solid #bbc5cf; border-radius: .5rem; background: #fff; color: #172e45; }
+.jem-seat-map-step h4, .jem-seat-selection [data-seat-detail-caption] { font-size: 1rem; font-weight: 600; margin: 0 0 .5rem; }
+.jem-seat-map-step .small { margin-bottom: .5rem; }
+.jem-seat-map-caption { font-size: .85rem; margin: .35rem 0; }
+.jem-seat-selection .jem-seat-map-step svg { height: auto; max-height: 23rem; background: #f5f7fa; border-radius: .35rem; }
+.jem-seat-map-target { cursor: pointer; }
+.jem-seat-map-outline { fill: var(--map-colour); fill-opacity: .65; stroke: #50657a; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.jem-seat-map-target:hover .jem-seat-map-outline, .jem-seat-map-target:focus-visible .jem-seat-map-outline, .jem-seat-map-target[aria-pressed="true"] .jem-seat-map-outline { fill-opacity: .95; stroke: #164f9f; stroke-width: 3; }
+.jem-seat-map-marker { fill: #fff; stroke: #50657a; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.jem-seat-map-target[aria-pressed="true"] .jem-seat-map-marker { fill: #164f9f; }
+.jem-seat-map-target[aria-pressed="true"] text { fill: #fff; }
+.jem-seat-zone-boundary { fill: #edf1f6; fill-opacity: .25; stroke: #74869a; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.jem-seat-map-choices { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
+.jem-seat-map-choice { border: 1px solid #788b9f; border-left: .4rem solid var(--map-colour); background: #fff; color: #172e45; border-radius: .25rem; padding: .45rem .65rem; font-size: .85rem; line-height: 1.3; min-height: 2.5rem; text-align: left; }
+.jem-seat-map-choice:hover, .jem-seat-map-choice:focus-visible, .jem-seat-map-choice[aria-pressed="true"] { background: #e5eefb; outline: 2px solid #164f9f; outline-offset: -2px; }
+.jem-seat-selection [data-seat-detail] { margin-top: 1rem; }
+
+/* A complete clickable label makes manual seating visible without changing native keyboard behaviour. */
+.jem-seat-selection .jem-seat-manual-choice { padding: .7rem 1rem; border: 1px solid #8096ac; border-radius: .4rem; background: #f3f6fa; color: #172e45; cursor: pointer; min-height: 44px; }
+.jem-seat-selection .jem-seat-manual-choice:has(input:checked) { border-color: #174b83; background: #e9f1fb; box-shadow: inset 3px 0 #174b83; }
+.jem-seat-selection .jem-seat-manual-choice:focus-within { outline: 2px solid #174b83; outline-offset: 2px; }
+
+/* State belongs to the complete seat tile; the optional glyph is only a contrasting outline. */
+.jem-seat-selection svg [data-state] .jem-seat-symbol { fill: var(--state-fill); stroke: var(--state-stroke); stroke-width: 1; }
+
+.jem-seat-order-group { grid-template-columns: 1fr; }
+.jem-seat-order-table { width: 100%; border-collapse: collapse; text-align: left; }
+.jem-seat-order-table th, .jem-seat-order-table td { padding: .65rem; border-bottom: 1px solid #dce3eb; }
+.jem-seat-order-table th:last-child, .jem-seat-order-table td:last-child { text-align: right; white-space: nowrap; }
+.jem-seat-order-table select { min-width: 9rem; width: 100%; }
+.jem-seat-order-total { margin: .8rem 0 0; padding: .85rem; background: #edf3fa; font-size: 1.1rem; font-weight: 700; text-align: right; }
+@media(max-width: 36rem) {
+ .jem-seat-order-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+ .jem-seat-order-table, .jem-seat-order-table tbody, .jem-seat-order-table tr { display: block; }
+ .jem-seat-order-table tr { padding: .4rem 0; border-bottom: 1px solid #bbc5cf; }
+ .jem-seat-order-table td { display: grid; grid-template-columns: 6rem minmax(0,1fr); gap: .5rem; align-items: center; border: 0; text-align: left!important; }
+ .jem-seat-order-table td::before { content: attr(data-label); font-weight: 600; }
+}
+
+.jem-seat-selection svg [data-state] rect.jem-seat-hitbox { fill: transparent; stroke: none; }
+
+/* Blank canvas can be dragged without making seats themselves draggable. */
+.jem-seat-selection-scroll.is-pannable [data-seat-canvas] { cursor: grab; }
+.jem-seat-selection-scroll.is-panning { user-select: none; }
+.jem-seat-selection-scroll.is-panning [data-seat-canvas],
+.jem-seat-selection-scroll.is-panning [data-seat-canvas] * { cursor: grabbing !important; }
+.jem-seat-detail-zone { fill: var(--map-colour); fill-opacity: .3; stroke: var(--map-colour); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }

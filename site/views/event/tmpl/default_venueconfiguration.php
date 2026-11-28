@@ -1,6 +1,8 @@
 <?php
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Uri\Uri;
+
 use Joomla\CMS\Language\Text;
 
 if (empty($this->venueConfiguration)) {
@@ -27,10 +29,10 @@ if (empty($this->venueConfiguration)) {
     </ul>
     <?php if (!empty($this->venuePlans)) : ?>
         <details class="jem-event-plans my-3">
-            <summary class="btn btn-outline-secondary"><?php echo Text::_('COM_JEM_EVENT_VIEW_PLAN'); ?></summary>
+            <summary class="btn btn-outline-dark"><?php echo Text::_('COM_JEM_EVENT_VIEW_PLAN'); ?></summary>
             <p class="text-muted mt-2"><?php echo Text::_('COM_JEM_EVENT_PLAN_INFORMATION'); ?></p>
             <?php foreach ($this->venuePlans as $plan) : ?>
-                <?php $planUrl = \Joomla\CMS\Uri\Uri::root() . implode('/', array_map('rawurlencode', explode('/', $plan['path']))); ?>
+                <?php $planUrl = Uri::root() . implode('/', array_map('rawurlencode', explode('/', $plan['path']))); ?>
                 <figure class="my-3">
                     <figcaption class="mb-2"><strong><?php echo $this->escape($plan['space'] . ' — ' . $plan['layout']); ?></strong></figcaption>
                     <a href="<?php echo $this->escape($planUrl); ?>" target="_blank" rel="noopener">

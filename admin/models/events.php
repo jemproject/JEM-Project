@@ -14,6 +14,8 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\QueryInterface;
 
+require_once JPATH_SITE . '/components/com_jem/classes/eventrelationshipfilter.class.php';
+
 /**
  * Model-Events
  **/
@@ -47,7 +49,7 @@ class JemModelEvents extends ListModel
                     'access', 'a.access', 'access_level',
                     'search', 'published', 'search_type',
                     'category_id', 'event_type_id', 'venue_id',
-                    'begin', 'end', 'date_match',
+                    'begin', 'end', 'date_match', 'event_tree', 'event_series',
             );
         }
 
@@ -107,6 +109,12 @@ class JemModelEvents extends ListModel
         $this->setState('filter_access', $access);
         $this->setState('filter.access', $access);
 
+        foreach (array('event_tree', 'event_series') as $name) {
+            $value = $this->getUserStateFromRequest($this->context . '.filter_' . $name, 'filter_' . $name, 'all', 'string');
+            $this->setState('filter_' . $name, $value);
+            $this->setState('filter.' . $name, $value);
+        }
+
         // Load the parameters.
         $params = ComponentHelper::getParams('com_jem');
         $this->setState('params', $params);
@@ -127,6 +135,18 @@ class JemModelEvents extends ListModel
         parent::populateState($defaultOrdering, $defaultDirection);
 
         $this->syncLegacyFilterState($app);
+
+        // Search Tools submits nested raw values; validate before SQL and cache keys.
+        foreach (array('event_tree', 'event_series') as $name) {
+            $value = $this->state->get('filter.' . $name, 'all');
+            $value = $name === 'event_tree'
+                ? JemEventRelationshipFilter::normaliseTree($value, 'all')
+                : JemEventRelationshipFilter::normaliseSeries($value);
+            $this->setState('filter_' . $name, $value);
+            $this->setState('filter.' . $name, $value);
+            $app->setUserState($this->context . '.filter_' . $name, $value);
+            $app->setUserState($this->context . '.filter.' . $name, $value);
+        }
 
         // Search Tools input can bypass the legacy string filter.
         foreach (array('begin', 'end', 'date_match') as $name) {
@@ -165,6 +185,8 @@ class JemModelEvents extends ListModel
         $id .= ':' . $this->getState('filter_begin');
         $id .= ':' . $this->getState('filter_end');
         $id .= ':' . $this->getState('filter_date_match');
+        $id .= ':' . $this->getState('filter.event_tree', 'all');
+        $id .= ':' . $this->getState('filter.event_series', 'all');
         $id .= ':' . $this->getState('filter_featured');
         $id .= ':' . $this->getState('filter.access');
 
@@ -256,6 +278,8 @@ class JemModelEvents extends ListModel
             $query->where('a.locid = ' . $venueId);
         }
 
+        JemEventRelationshipFilter::applyTree($query, $this->getState('filter.event_tree', 'all'));
+        JemEventRelationshipFilter::applySeries($query, $this->getState('filter.event_series', 'all'));
         $this->applyDateFilter($query, $db);
 
         // Filter by search in title
@@ -435,6 +459,8 @@ class JemModelEvents extends ListModel
             'begin'         => array('filter_begin', 'filter_begin', ''),
             'end'           => array('filter_end', 'filter_end', ''),
             'date_match'    => array('filter_date_match', 'filter_date_match', ''),
+            'event_tree'    => array('filter_event_tree', 'filter_event_tree', 'all'),
+            'event_series'  => array('filter_event_series', 'filter_event_series', 'all'),
             'featured'      => array('filter_featured', 'filter_featured', ''),
             'access'        => array('filter_access', 'filter_access', 0),
         );

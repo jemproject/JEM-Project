@@ -15,7 +15,7 @@ final class AreaCancellationJoomlaIntegrationTest extends JoomlaTestCase
         if (getenv('JEM_TEST_WRITABLE') !== '1') self::markTestSkipped('Requires an authorised disposable Joomla site.');
         self::bootJoomlaSite();
         foreach (['registrationidentity', 'registrationtransition', 'registrationservice', 'registrationcancellation'] as $name) {
-            require_once JEM_TEST_ROOT . '/site/classes/' . $name . '.class.php';
+            require_once JPATH_SITE . '/components/com_jem/classes/' . $name . '.class.php';
         }
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $userId = (int) $db->setQuery("SELECT MIN(id) FROM #__users WHERE block=0 AND (activation='' OR activation='0')")->loadResult();
@@ -35,7 +35,7 @@ final class AreaCancellationJoomlaIntegrationTest extends JoomlaTestCase
                     'introtext' => '', 'fulltext' => '', 'metadata' => '{}', 'attribs' => '{}', 'created_by_alias' => '',
                     'created' => gmdate('Y-m-d H:i:s'), 'capacity_mode' => 'areas',
                     'venue_snapshot' => json_encode($snapshot), 'maxplaces' => 40, 'waitinglist' => 1,
-                    'minbookeduser' => 1, 'maxbookeduser' => 10];
+                    'dates' => '2099-12-01', 'unregistra' => 1, 'minbookeduser' => 1, 'maxbookeduser' => 10];
                 $db->insertObject('#__jem_events', $event, 'id');
                 $events[(int) $event->id] = $event;
                 $stored = $service->save((object) ['event' => $event->id, 'uid' => $userId, 'places' => $perArea * 2, 'status' => 1], [

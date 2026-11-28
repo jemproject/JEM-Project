@@ -123,7 +123,7 @@ final class AttendeeDenialRoutingTest extends TestCase
             'Native Joomla reproduces why the old bare-index redirect cannot escape.');
         foreach (range(0, 15) as $mask) {
             Guard\JemFactory::$user->mask = $mask;
-            $allowed = (bool) (($mask & 1) || (($mask & 14) === 14));
+            $allowed = (bool) (($mask & 1) || ($mask & 8));
             foreach ([Guard\HtmlView::class => ['display', 'document'],
                 Guard\PdfView::class => ['display', 'params'],
                 Guard\Controller::class => ['assertCanManageAttendeeRegistrations', null]] as $class => [$method, $boundary]) {
@@ -169,7 +169,7 @@ final class AttendeeDenialRoutingTest extends TestCase
             $error = $this->invoke(new Guard\Controller(), $task);
             self::assertSame(1, Guard\Session::$checks, 'Task still checks CSRF before authorization.');
             self::assertNull(Factory::$application->redirect);
-            if (($mask & 1) || (($mask & 14) === 14)) {
+            if (($mask & 1) || ($mask & 8)) {
                 self::assertInstanceOf(Guard\ReachedBoundary::class, $error);
                 self::assertSame('model', $error->getMessage());
             } else {

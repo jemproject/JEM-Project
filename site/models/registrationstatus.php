@@ -7,6 +7,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/attendeeeditoraccess.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
@@ -41,17 +43,16 @@ class JemModelRegistrationstatus extends BaseDatabaseModel
         $events = $this->metadata();
         $ticketEvents = [];
         foreach ($events as $id => $event) {
-            $event->canManageBookings = $backend ? JemHelperBackend::canManage('jem.attendees.manage')
-                : $user->can('edit', 'event', $id, (int) $event->created_by, $event->categories);
+            $event->canManageBookings = JemAttendeeEditorAccess::canManage($user);
             $canTicket = JemTicketService::can($user, 'pay', $event->categories)
                 || JemTicketService::can($user, 'admit', $event->categories);
             if (!$event->canManageBookings && !$canTicket) {
                 unset($events[$id]);
             } elseif ($canTicket) {
-                $ticketEvents[$id] = $event->title . ' (' . ($event->dates ?? '') . ')';
+                $ticketEvents[$id] = JemHelper::getEventDisplayTitle($event, null, (int) $user->id) . ' (' . ($event->dates ?? '') . ')';
             }
         }
-        if ($backend && !JemHelperBackend::canManage('jem.attendees.manage') && !$ticketEvents
+        if (!JemAttendeeEditorAccess::canManage($user) && !$ticketEvents
             && !JemTicketService::can($user, 'pay') && !JemTicketService::can($user, 'admit')) {
             throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
@@ -93,7 +94,7 @@ class JemModelRegistrationstatus extends BaseDatabaseModel
     {
         $db = $this->getDatabase();
         $query = $db->getQuery(true)->select([
-            'e.id', 'e.title', 'e.created_by', 'e.parent_event_id', 'e.dates', 'e.enddates', 'e.times',
+            'e.id', 'e.title', 'e.article_id', 'e.attribs', 'e.created_by', 'e.parent_event_id', 'e.dates', 'e.enddates', 'e.times',
             'e.published', 'e.event_status', 'e.locid', 'e.maxplaces', 'e.reservedplaces', 'e.registra',
             'e.capacity_mode', 'e.pricing_mode', 'v.venue', 'v.country', 'v.region', 'v.state', 'v.city',
         ])->from($db->quoteName('#__jem_events', 'e'))

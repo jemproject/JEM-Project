@@ -577,6 +577,15 @@
             description="COM_JEM_EDITEVENT_FIELD_ENABLE_WAITINGLIST_DESC"
             checked="0"
         />
+        <field name="waitinglist_promotion" type="list"
+            label="COM_JEM_WAITINGLIST_EVENT_MODE"
+            description="COM_JEM_WAITINGLIST_EVENT_MODE_DESC"
+            default="automatic" filter="cmd"
+            showon="waitinglist:1"
+        >
+            <option value="automatic">COM_JEM_WAITINGLIST_EVENT_AUTOMATIC</option>
+            <option value="manual">COM_JEM_WAITINGLIST_EVENT_MANUAL</option>
+        </field>
         <field name="requestanswer" type="checkbox"
             class="inputbox"
             label="COM_JEM_EDITEVENT_FIELD_REQUEST_ANSWER_ASSISTENCE"
@@ -672,6 +681,14 @@
     </fieldset>
 
     <fields name="attribs">
+        <fieldset name="ticket_document_options">
+            <field name="ticket_qr_mode" type="list" default="reservation" validate="options"
+                label="COM_JEM_TK_QR_MODE" description="COM_JEM_TK_QR_MODE_DESC">
+                <option value="reservation">COM_JEM_TK_QR_RESERVATION</option>
+                <option value="seats">COM_JEM_TK_QR_SEATS</option>
+            </field>
+        </fieldset>
+
         <fieldset name="online_meeting_options">
             <field name="online_meeting_access" type="accesslevel" default="1" filter="integer"
                 label="COM_JEM_ONLINE_MEETING_ACCESS" description="COM_JEM_ONLINE_MEETING_ACCESS_DESC" />
@@ -692,8 +709,8 @@
                     default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="1">JSHOW</option>
-                <option value="0">JHIDE</option>
+                <option value="1">JYES</option>
+                <option value="0">JNO</option>
             </field>
         </fieldset>
         <fieldset name="article_content_options">

@@ -194,7 +194,7 @@ class JemModelAttendees extends ListModel
         $db = Factory::getContainer()->get('DatabaseDriver');
         $query = $db->getQuery(true);
         $query->select(array(
-            'id', 'title', 'dates', 'maxplaces', 'reservedplaces', 'waitinglist',
+            'id', 'title', 'dates', 'maxplaces', 'reservedplaces', 'waitinglist', 'attribs',
             'pricing_mode', 'pricing_revision', 'currency', 'prices_include_tax',
             'capacity_mode',
         ));

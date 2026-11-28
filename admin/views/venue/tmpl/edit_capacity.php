@@ -7,9 +7,12 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
-$configurationSubmitted = (int) $this->form->getValue('capacity_configuration_submitted') === 1;
+// The hidden submission flag is also populated for saved profiles. Only session data is an unsaved form.
+$restoredFormData = (array) Factory::getApplication()->getUserState('com_jem.edit.venue.data', array());
+$configurationSubmitted = !empty($restoredFormData['capacity_configuration_submitted']);
 $submittedConfiguration = null;
 if ($configurationSubmitted) {
     $submittedConfiguration = json_decode((string) $this->form->getValue('capacity_configuration_json'), true);
@@ -83,9 +86,10 @@ $initialConfiguration = json_encode(
     </section>
 
     <div data-role="profile-configuration"<?php echo $hasConfiguredProfile ? '' : ' hidden'; ?>>
-        <section class="adminform jem-capacity-venue-toolbar">
-            <div class="jem-capacity-profile-actions">
-            <label class="visually-hidden" for="jem-capacity-profile-selector"><?php echo Text::_('COM_JEM_VENUE_CAPACITY_PROFILE_SELECTOR'); ?></label>
+        <section class="adminform jem-capacity-venue-toolbar" aria-label="<?php echo Text::_('COM_JEM_VENUE_PROFILES_TAB'); ?>">
+            <p class="form-text jem-capacity-selector-help"><?php echo Text::_('COM_JEM_VENUE_CAPACITY_PROFILE_SELECTION_HELP'); ?></p>
+            <div class="jem-capacity-profile-actions jem-capacity-selector-actions">
+            <label class="jem-capacity-selector-label" for="jem-capacity-profile-selector"><?php echo Text::_('COM_JEM_VENUE_CAPACITY_PROFILE_SELECTOR'); ?></label>
             <select class="form-select" id="jem-capacity-profile-selector">
                 <?php if ($configurationSubmitted && !$selectedProfileAvailable) : ?>
                     <option value="<?php echo $selectedProfileId; ?>"
@@ -126,12 +130,24 @@ $initialConfiguration = json_encode(
                     ); ?></option>
                 <?php endforeach; ?>
             </select>
-            <span class="d-inline-block">
+            <span class="d-inline-block jem-capacity-add-profile">
                 <button type="button" class="btn btn-outline-primary" data-action="add-profile">
                     <span class="icon-plus" aria-hidden="true"></span>
                     <?php echo Text::_('COM_JEM_VENUE_CAPACITY_ADD_PROFILE'); ?>
                 </button>
             </span>
+            </div>
+        </section>
+
+        <section class="adminform jem-capacity-profile-card" aria-labelledby="jem-capacity-profile-title">
+        <header class="jem-capacity-profile-toolbar">
+            <div class="jem-capacity-profile-identity">
+                <span class="form-text"><?php echo Text::_('COM_JEM_VENUE_CAPACITY_PROFILE'); ?></span>
+                <h2 class="h4 mb-0" id="jem-capacity-profile-title" data-role="profile-title"><?php echo htmlspecialchars($profileName, ENT_QUOTES, 'UTF-8'); ?></h2>
+                <span class="badge bg-warning text-dark" data-role="profile-unsaved" hidden><?php echo Text::_('COM_JEM_VENUE_CAPACITY_PROFILE_UNSAVED'); ?></span>
+            </div>
+            <div class="jem-capacity-profile-actions jem-capacity-selected-actions">
+                <button type="button" class="btn btn-primary" data-action="save-profile"><span class="icon-save" aria-hidden="true"></span> <?php echo Text::_('COM_JEM_VENUE_PROFILE_SAVE'); ?></button>
             <span class="d-inline-block">
                 <button type="button" class="btn btn-outline-secondary" data-action="set-default"<?php echo $isDefaultProfile ? ' disabled' : ''; ?>>
                     <span class="icon-check" aria-hidden="true"></span>
@@ -143,10 +159,8 @@ $initialConfiguration = json_encode(
             <button type="button" class="btn btn-outline-secondary" data-action="move-profile-down"<?php echo $hasConfiguredProfile ? '' : ' disabled'; ?> title="<?php echo Text::_('COM_JEM_MOVE_DOWN'); ?>"><span class="icon-arrow-down" aria-hidden="true"></span></button>
             <button type="button" class="btn btn-outline-danger" data-action="archive-profile"<?php echo !$hasConfiguredProfile || $isDefaultProfile ? ' disabled' : ''; ?>><?php echo Text::_('COM_JEM_VENUE_CAPACITY_ARCHIVE_PROFILE'); ?></button>
             </div>
-        </section>
-
-        <section class="adminform jem-capacity-profile-card" aria-labelledby="jem-capacity-profile-title">
-        <h2 class="visually-hidden" id="jem-capacity-profile-title" data-role="profile-title"><?php echo htmlspecialchars($profileName, ENT_QUOTES, 'UTF-8'); ?></h2>
+        </header>
+        <p class="form-text mb-0"><?php echo Text::_('COM_JEM_VENUE_CAPACITY_PROFILE_SAVE_HELP'); ?></p>
         <div class="jem-capacity-profile-details">
             <div class="jem-capacity-profile-name">
                 <?php echo $this->form->getLabel('capacity_profile_name'); ?>
@@ -185,7 +199,6 @@ $initialConfiguration = json_encode(
             </div>
             <div class="jem-capacity-validation text-danger" data-role="capacity-validation" role="alert" hidden></div>
         </div>
-        </section>
 
         <div class="jem-capacity-spaces" data-role="spaces"></div>
         <div>
@@ -194,6 +207,7 @@ $initialConfiguration = json_encode(
                 <?php echo Text::_('COM_JEM_VENUE_CAPACITY_ADD_SPACE'); ?>
             </button>
         </div>
+        </section>
     </div>
 </div>
 
@@ -259,7 +273,13 @@ $initialConfiguration = json_encode(
                 </div>
             </div>
             <div class="jem-capacity-section jem-capacity-section-layout">
-                <h4 class="h6"><?php echo Text::_('COM_JEM_VENUE_CAPACITY_LAYOUT'); ?></h4>
+                <div class="jem-capacity-profile-toolbar">
+                    <h4 class="h6 mb-0"><?php echo Text::_('COM_JEM_VENUE_CAPACITY_LAYOUT'); ?></h4>
+                    <?php if ((int) ($this->item->id ?? 0) > 0 && JemHelperBackend::can('venue', 'edit', $this->item)) : ?>
+                        <a class="btn btn-outline-primary" data-role="layout-plan-link" aria-disabled="true"><?php echo Text::_('COM_JEM_SEATPLAN_VENUE_LINK'); ?></a>
+                    <?php endif; ?>
+                </div>
+                <p class="form-text" data-role="layout-plan-help"><?php echo Text::_('COM_JEM_SEATPLAN_VENUE_LINK_HELP'); ?></p>
                 <div class="jem-capacity-field-grid jem-capacity-layout-grid">
                     <label>
                         <span>
@@ -715,6 +735,9 @@ document.addEventListener('DOMContentLoaded', function () {
             ? labels.physicalLimit
             : (layoutsExceedProfile ? labels.profileLimit : '');
         const validationMessage = areaValidationMessage || profileValidationMessage;
+        const profileTitle = editor.querySelector('[data-role="profile-title"]');
+        profileTitle.textContent = profileNameInput.value.trim() || labels.profileMain;
+        editor.querySelector('[data-role="profile-unsaved"]').hidden = integer(profileIdInput.value) > 0;
         const profileOption = editor.querySelector('[data-role="profile-option"]');
         if (profileOption) {
             const configuredSpaceCount = spaces.filter(function (space) {
@@ -831,6 +854,22 @@ document.addEventListener('DOMContentLoaded', function () {
             connectInlineHelp(card, 'jem-capacity-space-' + spaceIndex);
 
             card.querySelector('[data-role="space-title"]').textContent = space.space_name || (labels.space + ' ' + (spaceIndex + 1));
+            const planLink = card.querySelector('[data-role="layout-plan-link"]');
+            if (planLink) {
+                const layoutId = integer(space.layout_id);
+                planLink.classList.toggle('disabled', layoutId === 0);
+                planLink.setAttribute('aria-disabled', layoutId === 0 ? 'true' : 'false');
+                if (layoutId > 0) {
+                    planLink.href = 'index.php?option=com_jem&view=seatplans&venue_id=<?php echo (int) ($this->item->id ?? 0); ?>&layout_id=' + layoutId;
+                }
+                planLink.addEventListener('click', function (event) {
+                    if (layoutId === 0 || (window.jemVenueEditState && window.jemVenueEditState.hasUnsavedChanges())) {
+                        event.preventDefault();
+                        card.querySelector('[data-role="layout-plan-help"]').classList.add('text-danger');
+                        editor.querySelector('[data-action="save-profile"]').focus();
+                    }
+                });
+            }
             const revision = integer(space.layout_revision);
             card.querySelector('[data-role="layout-revision"]').textContent = revision > 0
                 ? labels.layoutRevision.replace('%s', String(revision))
@@ -846,6 +885,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     editor.addEventListener('input', function (event) {
+        if (event.target === profileSelector) {
+            event.stopPropagation();
+            return;
+        }
         if (event.target.id === 'jform_capacity_profile_name') {
             const profileName = event.target.value.trim() || labels.profileMain;
             const profileTitle = editor.querySelector('[data-role="profile-title"]');
@@ -885,14 +928,46 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         const action = button.dataset.action;
+        if (['save-profile', 'set-default', 'duplicate-profile', 'move-profile-up', 'move-profile-down', 'archive-profile'].includes(action)) {
+            const form = document.getElementById('venue-form');
+            const url = new URL(form.action, window.location.href);
+            url.searchParams.set('active_tab', 'capacity');
+            form.action = url.toString();
+        }
         let spaces = readSpaces();
         const card = button.closest('.jem-capacity-space-card');
         const spaceIndex = card ? integer(card.dataset.spaceIndex) : -1;
         const areaRow = button.closest('.jem-capacity-area-row');
         const areaIndex = areaRow ? integer(areaRow.dataset.areaIndex) : -1;
 
+        if (action === 'save-profile') {
+            sync();
+            Joomla.submitbutton('venue.apply');
+            return;
+        }
         if (action === 'create-profile' || action === 'add-profile') {
+            if (window.jemVenueEditState && !window.jemVenueEditState.confirmNavigation()) {
+                return;
+            }
             setProfileConfigured(true);
+            editor.querySelectorAll('[data-role="profile-option"]').forEach(function (option) {
+                option.removeAttribute('data-role');
+            });
+            let newOption = profileSelector.querySelector('option[value="0"]');
+            if (!newOption) {
+                newOption = new Option(labels.newProfile, '0');
+                profileSelector.add(newOption);
+            }
+            newOption.dataset.role = 'profile-option';
+            newOption.dataset.isDefault = <?php echo $profiles ? "'0'" : "'1'"; ?>;
+            newOption.dataset.isPublished = '1';
+            profileSelector.value = '0';
+            editor.querySelectorAll('.jem-capacity-profile-default, .jem-capacity-profile-revision, .jem-capacity-profile-name > .badge').forEach(function (element) {
+                element.hidden = true;
+            });
+            ['archive-profile', 'duplicate-profile', 'move-profile-up', 'move-profile-down', 'set-default'].forEach(function (name) {
+                editor.querySelector('[data-action="' + name + '"]').disabled = true;
+            });
             if (profileIdInput) {
                 profileIdInput.value = '0';
             }
@@ -985,18 +1060,23 @@ document.addEventListener('DOMContentLoaded', function () {
         venueNameInput.addEventListener('input', sync);
     }
     if (profileSelector) {
-        profileSelector.addEventListener('change', function () {
-            if (!window.confirm(labels.confirmSwitch)) {
-                profileSelector.value = String(<?php echo $selectedProfileId; ?>);
+        profileSelector.addEventListener('change', function (event) {
+            // Selecting a profile is navigation, not a form edit.
+            event.stopPropagation();
+            if (window.jemVenueEditState && !window.jemVenueEditState.confirmNavigation()) {
+                profileSelector.value = profileIdInput.value;
                 return;
             }
             if (window.jemVenueEditState) {
                 window.jemVenueEditState.allowNavigation();
             }
             const url = new URL(window.location.href);
-            url.searchParams.set('task', 'venue.edit');
+            url.searchParams.delete('task');
+            url.searchParams.set('view', 'venue');
+            url.searchParams.set('layout', 'edit');
             url.searchParams.set('id', String(<?php echo (int) ($this->item->id ?? 0); ?>));
             url.searchParams.set('profile_id', profileSelector.value);
+            url.searchParams.set('active_tab', 'capacity');
             window.location.href = url.toString();
         });
     }

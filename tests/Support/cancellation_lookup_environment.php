@@ -99,6 +99,12 @@ namespace {
             return $this->values[$name] ?? $default;
         }
 
+        /** @param string $name Input key. @return bool Match Joomla input presence semantics. */
+        public function exists($name): bool
+        {
+            return array_key_exists($name, $this->values);
+        }
+
         public function getInt($name, $default = 0): int
         {
             return (int) $this->get($name, $default);
@@ -281,6 +287,10 @@ namespace {
 
         public function loadObjectList($key = ''): array
         {
+            // These model fixtures have no recorded payments or admissions. Run the real guard.
+            if (str_contains((string) $this->query, '#__jem_ticket_operations')) {
+                return [];
+            }
             if (str_contains((string) $this->query, 'event_age_minimum')) {
                 if ($this->failureStage === 'age_query') {
                     throw new RuntimeException('Sensitive age query details', 1054);

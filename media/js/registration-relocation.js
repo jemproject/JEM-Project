@@ -45,6 +45,12 @@ document.addEventListener('DOMContentLoaded', () => {
             [area.label, area.quantity, next].forEach(value => { row.insertCell().textContent = String(value); });
         });
         output.append(table);
+        if (review.seating) {
+            const seats = document.createElement('p');
+            const refs = positions => positions.map(seat => `${seat.area_code}: ${seat.zone ? seat.zone + ' / ' : ''}${seat.row_label} / ${seat.seat_label}`).join(', ');
+            seats.textContent = `${tr('BEFORE')}: ${refs(review.seating.before)} → ${tr('AFTER')}: ${refs(review.seating.after)}`;
+            output.append(seats);
+        }
         if (review.currency) {
             const list = document.createElement('dl'); list.className = 'row';
             ['old', 'quoted', 'difference', 'adjustment', 'total', 'paid', 'due', 'refund'].forEach(key => {

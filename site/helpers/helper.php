@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\User\UserFactoryInterface;
+
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Factory;
@@ -1580,6 +1582,30 @@ class JemHelper
     }
 
     /**
+     * Resolve a public title on a copy, without changing event or audit data.
+     *
+     * @param object $event Event with title, article_id and attribs (or params).
+     * @param string|null $language Display/recipient language; null uses the current language.
+     * @param int|null $userId Viewing identity; zero is a guest, null is the current user.
+     * @return string Title respecting article usage, access and configured fallbacks.
+     */
+    public static function getEventDisplayTitle(object $event, ?string $language = null, ?int $userId = null): string
+    {
+        if (empty($event->article_id)) {
+            return (string) $event->title;
+        }
+
+        $user = $userId === null ? JemFactory::getUser()
+            : Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($userId);
+        $levels = array_values(array_map('intval', $user->getAuthorisedViewLevels()));
+        $display = clone $event;
+        // An empty explicit ACL must not fall back to the operator's viewing levels.
+        self::applyAssociatedArticleEventContent($display, $levels ?: [0], $language);
+
+        return (string) $display->title;
+    }
+
+    /**
      * Apply associated Joomla article content to a list of events.
      *
      * @param   array        $events        Event objects.
@@ -2056,6 +2082,26 @@ class JemHelper
         }
 
         return $globalregistry;
+    }
+
+    /**
+     * Resolve a calendar's first weekday, preserving explicit menu choices.
+     *
+     * Missing, inherited or invalid menu values use JEM's global setting.
+     * An absent or invalid global value falls back to the installation default.
+     *
+     * @param object|null $params Menu/view parameters, or null for global settings.
+     * @return int 0 for Sunday, 1 for Monday.
+     */
+    public static function firstWeekDay($params = null): int
+    {
+        $value = is_object($params) && method_exists($params, 'get') ? $params->get('firstweekday') : null;
+
+        if (!in_array($value, array(0, 1, '0', '1'), true)) {
+            $value = self::config()->weekdaystart ?? 1;
+        }
+
+        return in_array($value, array(0, '0'), true) ? 0 : 1;
     }
 
     /**
@@ -3876,7 +3922,12 @@ class JemHelper
                 $timelist[] = HTMLHelper::_('select.option', $value, ($format ? date($format, strtotime("$value:00:00")) : $value));
             }
         } else if ($name=='startminutes' || $name=='endminutes'){
-            $block = $settings->get('global_editevent_minutes_block');
+            $block = $settings->get('global_editevent_minutes_block', 5);
+            $block = is_int($block) || is_string($block) ? filter_var($block, FILTER_VALIDATE_INT) : false;
+            // Match the settings choices and always advance the minute loop.
+            if (!in_array($block, [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60], true)) {
+                $block = 5;
+            }
             for ($value = 0; $value <=59; $value += $block) {
                 if ($value < 10) {
                     $value = '0'.$value;
@@ -4018,7 +4069,9 @@ class JemHelper
 
             if (JemFactory::getUser()->authorise('jem.attendees.manage', 'com_jem')) {
                 Factory::getApplication()->enqueueMessage(
-                    Text::_('COM_JEM_WAITINGLIST_PROMOTION_FAILED'),
+                    Text::_($result->reason === 'invalid_capacity_configuration'
+                        ? 'COM_JEM_EVENT_PRICING_ERROR_EXACT_CAPACITY'
+                        : 'COM_JEM_WAITINGLIST_PROMOTION_FAILED'),
                     'warning'
                 );
             }

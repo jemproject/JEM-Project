@@ -2,6 +2,14 @@
 
 declare(strict_types=1);
 
+if (!defined('JPATH_SITE')) {
+    require_once __DIR__ . '/recurrence_source_stream.php';
+    if (!in_array('jemrecurrence', stream_get_wrappers(), true)) {
+        stream_wrapper_register('jemrecurrence', RecurrenceSourceStream::class);
+    }
+    define('JPATH_SITE', 'jemrecurrence://site');
+}
+
 // Session, configuration, permissions and tree presentation are test doubles.
 // Input, ListModel, the JEM models and SQL queries use production code.
 final class AdminSearchApplication extends \Joomla\CMS\Application\CMSApplication

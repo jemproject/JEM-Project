@@ -419,6 +419,13 @@ class JemModelAttendee extends BaseDatabaseModel
      */
     public function store($data)
     {
+        // Financial terms, payment evidence and invitation/audit fields are server-owned.
+        // Both attendee editors must pass only the fields this form is allowed to change.
+        $data = array_intersect_key($data, array_flip([
+            'id', 'event', 'uid', 'places', 'status', 'comment', 'admissions',
+            'capacity_areas', 'seriesbooking', 'singlebooking', '_expected_revision',
+        ]));
+
         if (array_key_exists('comment', $data)) {
             require_once JPATH_SITE . '/components/com_jem/classes/registrationcomment.class.php';
             try {

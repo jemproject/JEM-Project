@@ -545,7 +545,23 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
 
         <div class="buttons jem-event-toolbar">
             <?php
-            $btn_params = array('slug' => $this->item->slug, 'print_link' => $this->print_link, 'pdf_link' => $this->pdf_link);
+            $btn_hide = array();
+            $eventButtons = array(
+                'print' => 'event_show_print_icon',
+                'mail' => 'event_show_email_icon',
+                'ical' => 'event_show_ical_icon',
+            );
+            foreach ($eventButtons as $button => $setting) {
+                if (!$this->item->params->get($setting, 1)) {
+                    $btn_hide[] = $button;
+                }
+            }
+            $btn_params = array(
+                'slug' => $this->item->slug,
+                'print_link' => $this->print_link,
+                'pdf_link' => $this->pdf_link,
+                'hide' => $btn_hide,
+            );
             echo JemOutput::createButtonBar($this->getName(), $this->permissions, $btn_params);
             ?>
             <a class="jem-layout-toggle" href="<?php echo $this->escape($layoutToggleUrl); ?>" title="<?php echo $this->escape($layoutToggleText); ?>" aria-label="<?php echo $this->escape($layoutToggleText); ?>" data-jem-layout-target="<?php echo $this->escape($layoutToggleTarget); ?>">

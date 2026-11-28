@@ -90,7 +90,7 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
         }
 
         $isGuest = (bool) $this->user->get('guest');
-        $canManageRegistration = !empty($this->permissions->canEditAttendees) || $this->user->authorise('core.manage', 'com_jem');
+        $canManageRegistration = !empty($this->permissions->canEditAttendees);
         $availableplaces = $maxplaces > 0 ? max(0, $maxplaces - $booked - $reservedplaces) : 0;
         $showRegistrationAction = $this->print == 0 && ($this->showRegistrationAction ?? true);
         ?>

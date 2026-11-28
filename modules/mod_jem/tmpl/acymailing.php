@@ -95,6 +95,17 @@ $showiconcountry    = (int) $params->get('showiconcountry');
                         break;
                 }
                 ?>
+                <?php $moreInformationDisplay = JemHelper::getMoreInformationDisplay($params->get('show_more_information', 'link')); ?>
+                <?php if ($moreInformationDisplay !== '' && !empty($item->articlelink)) : ?>
+                    <div class="jem-more-information" style="margin-top: 8px;">
+                        <a id="<?php echo JemHelper::getModuleActionId('mod-jem', 'more-information', $item->eventid, $module->id ?? 0); ?>"
+                           href="<?php echo htmlspecialchars($item->articlelink, ENT_QUOTES, 'UTF-8'); ?>"
+                           style="<?php echo $moreInformationDisplay === 'button' ? 'display: inline-block; padding: 6px 12px; border: 1px solid #007bff; border-radius: 4px; text-decoration: none;' : 'text-decoration: underline;'; ?> color: #007bff;"
+                           class="<?php echo JemHelper::getMoreInformationClass($moreInformationDisplay, 'jem-more-information-link mod-jem__more-information'); ?>">
+                            <?php echo Text::_('MOD_JEM_MORE_INFORMATION'); ?><?php echo ((int)$params->get('show_more_information_title', 0) && !empty($item->articletitle)) ? ': ' . $item->articletitle : ''; ?>
+                        </a>
+                    </div>
+                <?php endif; ?>
             </div>
 
         <?php endforeach; ?>

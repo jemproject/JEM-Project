@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/attendeeeditoraccess.class.php';
+
 require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
 
 require_once __DIR__ . '/../classes/listlimit.class.php';
@@ -129,7 +131,7 @@ class JemModelAttendees extends BaseDatabaseModel
         return is_object($event)
             && !empty($event->id)
             && !empty($user->get('id'))
-            && $user->can('edit', 'event', (int) $event->id, (int) $event->created_by);
+            && JemAttendeeEditorAccess::canManage($user);
     }
 
     /**
@@ -277,8 +279,6 @@ class JemModelAttendees extends BaseDatabaseModel
     {
         $app  = Factory::getApplication();
         $user = JemFactory::getUser();
-        // Support Joomla access levels instead of single group id
-        $levels = $user->getAuthorisedViewLevels();
         $canManage = $this->canManageAttendees($user);
 
         $filter         = JemFilterInput::state($app, 'com_jem.attendees.filter',        'filter',         0, 'int');
@@ -302,9 +302,7 @@ class JemModelAttendees extends BaseDatabaseModel
         if (!$canManage) {
             $where[] = '1 = 0';
         }
-        $where[] = ' c.published = 1';
-        $where[] = ' a.access  IN (' . implode(',', $levels) . ')';
-        $where[] = ' c.access  IN (' . implode(',', $levels) . ')';
+        // Global reservation managers also manage private and unpublished events.
 
         // then if the user is the owner of the event
         //commented out to let groupmember and admins too add attending users in frontend

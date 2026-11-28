@@ -44,8 +44,8 @@ final class Jem51SampleShowcaseTest extends TestCase
         }
 
         self::assertStringNotContainsString('sampledata-universities.json', $sql);
-        self::assertStringNotContainsString('INSERT INTO `#__jem_capacity_pools`', $sql);
-        self::assertStringNotContainsString('INSERT INTO `#__jem_event_prices`', $sql);
+        self::assertStringContainsString('INSERT INTO `#__jem_capacity_pools`', $sql);
+        self::assertStringContainsString('INSERT INTO `#__jem_event_prices`', $sql);
     }
 
     public function testEveryEventStartsWithTheColouredDemoMediaNotice(): void
@@ -217,7 +217,7 @@ final class Jem51SampleShowcaseTest extends TestCase
         $zip->close();
 
         self::assertSame(array(), $missing, "sampledata.zip is missing showcase assets:\n" . implode("\n", $missing));
-        self::assertSame(15, $structuredWebp, 'The archive must include only the compact showcase originals.');
+        self::assertSame(19, $structuredWebp, 'The archive must include only the compact showcase originals.');
         self::assertSame(array(), $packagedThumbnails, 'JEM must generate Sample Data thumbnails after import.');
     }
 

@@ -56,6 +56,25 @@ final class LoadMoreRequestPolicyTest extends TestCase
         self::assertSame('archive', $request['context']);
     }
 
+    /** @return iterable Zero is routing metadata, not an event selector. */
+    public static function emptyRouteIdProvider(): iterable
+    {
+        yield 'router integer' => [0];
+        yield 'query string' => ['0'];
+    }
+
+    /** @return void Adding the empty route ID does not change pagination or archive context. */
+    #[DataProvider('emptyRouteIdProvider')]
+    public function testAcceptsEmptyRouteIdWithoutChangingRequest($id): void
+    {
+        foreach (['', 'archive'] as $context) {
+            $plain = array_replace($this->validRequest(), ['offset' => 10, 'loadmore_context' => $context]);
+            $routed = JemLoadMoreRequestPolicy::normaliseParameters($plain + ['id' => $id]);
+            self::assertSame(JemLoadMoreRequestPolicy::normaliseParameters($plain), $routed);
+            self::assertArrayNotHasKey('id', $routed);
+        }
+    }
+
     #[DataProvider('invalidRequestProvider')]
     public function testRejectsUnexpectedMalformedOrUnboundedInput(array $changes): void
     {
@@ -67,6 +86,16 @@ final class LoadMoreRequestPolicyTest extends TestCase
     {
         return array(
             'unexpected parameter' => array(array('filter_search' => 'untrusted')),
+            'nonzero route id' => array(array('id' => '5')),
+            'negative route id' => array(array('id' => -1)),
+            'array route id' => array(array('id' => array('0'))),
+            'null route id' => array(array('id' => null)),
+            'empty route id' => array(array('id' => '')),
+            'malformed route id' => array(array('id' => '0xyz')),
+            'fractional route id' => array(array('id' => '0.0')),
+            'unexpected parameter with route id' => array(array('id' => 0, 'filter_search' => 'untrusted')),
+            'different view with route id' => array(array('id' => 0, 'view' => 'category')),
+            'excessive limit with route id' => array(array('id' => 0, 'limit' => 101)),
             'different component' => array(array('option' => 'com_content')),
             'different view' => array(array('view' => 'category')),
             'different task' => array(array('task' => 'display')),

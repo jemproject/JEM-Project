@@ -32,7 +32,7 @@ final class CancellationLookupTest extends TestCase
             ];
         }
         foreach ([15, 17] as $id) {
-            $this->database->registrations[$id] = (object) [
+            $this->database->registrations[$id] = (object) ['reference' => 'test-reservation-' . (string) ($id),
                 'id' => $id + 76, 'event' => $id, 'uid' => 42,
                 'places' => 2, 'status' => 1, 'waiting' => 0,
             ];

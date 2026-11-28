@@ -17,6 +17,28 @@ $selectedContacts = array_map('intval', $filterData['contact_ids'] ?? array());
 <?php if (!empty($filterData['has_visible'])) : ?>
     <div class="jem-event-filters" data-jem-event-filters role="group" aria-label="<?php echo $this->escape(Text::_('COM_JEM_EVENT_FILTERS_FRONTEND')); ?>">
         <div class="jem-event-filter-fields">
+            <?php if (!empty($filterData['show_event_tree'])) : ?>
+                <div class="jem-event-filter-field">
+                    <label for="filter_event_tree"><?php echo $this->escape(Text::_('COM_JEM_EVENT_TREE_MODE')); ?></label>
+                    <select name="filter_event_tree" id="filter_event_tree" class="form-select" data-jem-event-tree-filter
+                        data-default="<?php echo $this->escape($filterData['event_tree_default']); ?>">
+                        <?php foreach ($filterData['event_tree_options'] as $value => $label) : ?>
+                            <option value="<?php echo $this->escape($value); ?>"<?php echo $filterData['event_tree'] === $value ? ' selected' : ''; ?>><?php echo $this->escape(Text::_($label)); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            <?php endif; ?>
+            <?php if (!empty($filterData['show_event_series'])) : ?>
+                <div class="jem-event-filter-field">
+                    <label for="filter_event_series"><?php echo $this->escape(Text::_('COM_JEM_EVENT_SERIES_FILTER')); ?></label>
+                    <select name="filter_event_series" id="filter_event_series" class="form-select" data-jem-event-series-filter
+                        data-default="<?php echo $this->escape($filterData['event_series_default']); ?>">
+                        <?php foreach ($filterData['event_series_options'] as $value => $label) : ?>
+                            <option value="<?php echo $this->escape($value); ?>"<?php echo $filterData['event_series'] === $value ? ' selected' : ''; ?>><?php echo $this->escape(Text::_($label)); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            <?php endif; ?>
             <?php foreach ($rows as $row) : ?>
                 <?php
                 $isCategory = $row['key'] === JemEventFilterConfig::CONTACT_CATEGORY;

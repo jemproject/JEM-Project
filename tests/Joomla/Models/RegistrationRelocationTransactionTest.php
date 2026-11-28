@@ -36,7 +36,7 @@ final class RegistrationRelocationTransactionTest extends TestCase
             'prefix' => 'qmove_' . bin2hex(random_bytes(4)) . '_']);
         $schema = file_get_contents(JEM_TEST_ROOT . '/admin/sql/install.mysql.utf8.sql');
         foreach (['events', 'register', 'config', 'register_history', 'register_capacity_allocations',
-            'ticket_operations', 'register_items', 'event_prices', 'capacity_pools', 'tax_rates'] as $name) {
+            'ticket_operations', 'register_items', 'event_prices', 'capacity_pools', 'tax_rates', 'cats_event_relations'] as $name) {
             self::assertSame(1, preg_match('/CREATE TABLE IF NOT EXISTS `#__jem_' . $name . '`\s*\(.*?\)\s*ENGINE=[^;]+;/s', $schema, $matches));
             $this->db->setQuery(str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE', $matches[0]))->execute();
         }
@@ -80,6 +80,62 @@ final class RegistrationRelocationTransactionTest extends TestCase
         $property->setValue(null, $container);
     }
 
+    /** @return void Add a pinned drawing only for numbered-seat regression cases. */
+    private function numberedSeats(): void
+    {
+        foreach (explode(';', file_get_contents(JEM_TEST_ROOT . '/admin/sql/seatplans.mysql.utf8.sql')) as $sql) {
+            if (trim($sql) !== '') {
+                $this->db->setQuery(str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE', $sql))->execute();
+            }
+        }
+        $this->insert('seat_plans', ['id' => 1, 'venue_layout_id' => 1, 'revision' => 1, 'published' => 1,
+            'geometry' => '{}', 'created' => '2026-01-01 00:00:00', 'modified' => '2026-01-01 00:00:00', 'created_by' => 99, 'modified_by' => 99]);
+        foreach (range(1, 20) as $id) {
+            $this->insert('seat_plan_seats', ['id' => $id, 'plan_id' => 1, 'area_code' => $id <= 10 ? 'A' : 'B',
+                'seat_key' => str_pad(dechex($id), 32, '0', STR_PAD_LEFT), 'row_label' => '1', 'seat_label' => (string) $id,
+                'position_x' => $id * 30, 'position_y' => 50]);
+        }
+        $snapshot = json_decode($this->db->setQuery('SELECT venue_snapshot FROM #__jem_events WHERE id=7')->loadResult(), true);
+        $snapshot['seating'] = ['schema' => 'jem-event-seating/v1', 'plans' => [['layout_id' => 1, 'plan_id' => 1]], 'reserved' => []];
+        $this->db->setQuery('UPDATE #__jem_events SET venue_snapshot=' . $this->db->quote(json_encode($snapshot)) . ' WHERE id=7')->execute();
+        $this->insert('event_seats', ['event_id' => 7, 'seat_id' => 1, 'register_id' => 41, 'registration_revision' => 1]);
+    }
+
+    /** @return void Same-area moves require review and retain the locator and commercial totals. */
+    public function testNumberedSeatMoveIsReviewedAuditedAndIdempotent(): void
+    {
+        $this->numberedSeats();
+        $service = new JemRegistrationRelocation($this->db);
+        $input = ['areas' => ['area:1' => 1], 'seats' => '[2]', 'reason' => 'Holder requested the adjacent seat'];
+        $review = $service->preview(41, $input, $this->actor);
+        self::assertSame([2], $review['seating']['ids']);
+        $reference = $this->row()->reference;
+        $operation = JemRegistrationIdentity::generateOperationReference();
+        $result = $service->confirm(41, $input, $this->actor, $review['fingerprint'], $operation);
+        self::assertSame($reference, $result->after->reference);
+        self::assertSame(1, (int) $result->after->places);
+        self::assertSame([2], array_map('intval', $this->db->setQuery('SELECT seat_id FROM #__jem_event_seats')->loadColumn()));
+        $history = json_decode($this->db->setQuery('SELECT change_snapshot FROM #__jem_register_history')->loadResult(), true);
+        self::assertSame('1', $history['seating']['before'][0]['seat_label']);
+        self::assertSame('2', $history['seating']['after'][0]['seat_label']);
+        self::assertTrue($service->confirm(41, $input, $this->actor, $review['fingerprint'], $operation)->replayed);
+    }
+
+    /** @return void A destination occupied after preview must fail without freeing the original seat. */
+    public function testNumberedRelocationRejectsTakenDestination(): void
+    {
+        $this->numberedSeats();
+        $service = new JemRegistrationRelocation($this->db);
+        $input = ['areas' => ['area:1' => 1], 'seats' => '[2]', 'reason' => 'Reviewed seat move'];
+        $review = $service->preview(41, $input, $this->actor);
+        $this->insert('event_seats', ['event_id' => 7, 'seat_id' => 2, 'register_id' => 99, 'registration_revision' => 1]);
+        $this->rejected(fn () => $service->confirm(41, $input, $this->actor, $review['fingerprint'],
+            JemRegistrationIdentity::generateOperationReference()), 'COM_JEM_SEATING_UNAVAILABLE');
+        self::assertSame(1, (int) $this->db->setQuery('SELECT seat_id FROM #__jem_event_seats WHERE register_id=41')->loadResult());
+        self::assertSame(1, (int) $this->row()->revision);
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register_history')->loadResult());
+    }
+
     /** @return void Move and enlarge one free reservation without changing identity or inventing money. */
     public function testFreeMoveIsAtomicAuditedAndIdempotent(): void
     {
@@ -104,17 +160,17 @@ final class RegistrationRelocationTransactionTest extends TestCase
         self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_ticket_operations')->loadResult());
     }
 
-    /** @return void Frontend event editors can move only reservations in their own event scope. */
-    public function testFrontendEditorUsesEventScopeAndRecordsItsSource(): void
+    /** @return void Frontend reservation managers can relocate without event editing, with revocation checked at commit. */
+    public function testFrontendManagerUsesDedicatedPermissionAndRecordsItsSource(): void
     {
         $actor = new class {
             public int $id = 99;
             public bool $allowed = true;
-            public function authorise($permission, $asset): bool { return false; }
-            public function can($action, $type, $id, $owner): bool
+            public function authorise($permission, $asset): bool
             {
-                return $this->allowed && $action === 'edit' && $type === 'event' && $id === 7;
+                return $this->allowed && $permission === 'jem.attendees.manage' && $asset === 'com_jem';
             }
+            public function can($action, $type, $id, $owner): bool { return false; }
         };
         $service = new JemRegistrationRelocation($this->db, 'site.attendee.relocation');
         $input = ['areas' => ['area:2' => 1], 'reason' => 'Frontend holder request'];
@@ -203,6 +259,33 @@ final class RegistrationRelocationTransactionTest extends TestCase
         $this->actor->manage = true;
         $this->ledger('admission', null, 1);
         $this->rejected(fn () => $service->preview(41, $input, $this->actor), 'COM_JEM_RELOCATION_ALREADY_ENTERED');
+    }
+
+    /** @return void Category denials apply at preview and are rechecked before confirming an older review. */
+    public function testCategoryFinanceDenialAndPermissionChange(): void
+    {
+        $this->priced();
+        $this->insert('cats_event_relations', ['catid' => 2, 'itemid' => 7]);
+        $actor = new class {
+            public int $id = 99;
+            public bool $denied = true;
+            public function authorise($action, $asset): bool {
+                return !($action === 'jem.tickets.pay' && $asset === 'com_jem.category.2' && $this->denied);
+            }
+        };
+        $service = new JemRegistrationRelocation($this->db);
+        $input = ['admissions' => [2 => 1], 'reason' => 'Price adjustment'];
+        $this->rejected(fn () => $service->preview(41, $input, $actor), 'COM_JEM_RELOCATION_FINANCE_PERMISSION');
+        $actor->denied = false;
+        $review = $service->preview(41, $input, $actor);
+        $before = $this->row();
+        $actor->denied = true;
+        $this->rejected(fn () => $service->confirm(41, $input, $actor, $review['fingerprint'], JemRegistrationIdentity::generateOperationReference()), 'COM_JEM_RELOCATION_FINANCE_PERMISSION');
+        self::assertEquals($before, $this->row());
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register_history')->loadResult());
+        $actor->denied = false;
+        $saved = $service->confirm(41, $input, $actor, $review['fingerprint'], JemRegistrationIdentity::generateOperationReference());
+        self::assertSame('15.00', $saved->after->grand_total);
     }
 
     public function testPaidPromotionPreservesMoneyAndAdjustedTerms(): void

@@ -75,7 +75,7 @@ final class SeriesSuspendedBookingTest extends TestCase
     {
         $this->db->events[12]->event_status = 'cancelled';
         $this->db->events[14]->event_status = 'postponed';
-        $this->db->registrations[15] = (object) ['id' => 92, 'uid' => 42, 'event' => 15, 'places' => 1, 'status' => 1, 'waiting' => 1];
+        $this->db->registrations[15] = (object) ['reference' => 'test-reservation-' . (string) (15), 'id' => 92, 'uid' => 42, 'event' => 15, 'places' => 1, 'status' => 1, 'waiting' => 1];
         self::assertGreaterThan(0, $this->model->userregister(), $this->model->getError());
         self::assertCount(6, JemRegistrationService::$writes[0]);
         self::assertSame(1, $this->db->registrations[15]->places);
@@ -162,7 +162,7 @@ final class SeriesSuspendedBookingTest extends TestCase
             unset($event->params);
         }
         foreach ([10, 12, 14] as $id) {
-            $this->db->registrations[$id] = (object) ['id' => $id + 90, 'uid' => 42, 'event' => $id,
+            $this->db->registrations[$id] = (object) ['reference' => 'test-reservation-' . (string) ($id), 'id' => $id + 90, 'uid' => 42, 'event' => $id,
                 'places' => 1, 'status' => 1, 'waiting' => 0, 'revision' => 1];
         }
         $this->db->events[12]->event_status = 'cancelled';
@@ -237,7 +237,7 @@ final class SeriesSuspendedBookingTest extends TestCase
     public function testClickedDateStillAddsPlaces(int $waiting, bool $series): void
     {
         $this->input->values['reg_check_series'] = $series ? '1' : '0';
-        $this->db->registrations[10] = (object) ['id' => 91, 'event' => 10, 'uid' => 42,
+        $this->db->registrations[10] = (object) ['reference' => 'test-reservation-' . (string) (10), 'id' => 91, 'event' => 10, 'uid' => 42,
             'places' => 1, 'status' => 1, 'waiting' => $waiting];
         self::assertGreaterThan(0, $this->model->userregister(), $this->model->getError());
         self::assertSame(2, $this->db->registrations[10]->places);
@@ -249,7 +249,7 @@ final class SeriesSuspendedBookingTest extends TestCase
     public function testClickedDateAtMaximumStillRejectsBeforeWriting(): void
     {
         $this->db->events[10]->maxbookeduser = 1;
-        $this->db->registrations[10] = (object) ['id' => 91, 'event' => 10, 'uid' => 42,
+        $this->db->registrations[10] = (object) ['reference' => 'test-reservation-' . (string) (10), 'id' => 91, 'event' => 10, 'uid' => 42,
             'places' => 1, 'status' => 1, 'waiting' => 0];
         self::assertFalse($this->model->userregister());
         self::assertSame([], JemRegistrationService::$writes);
@@ -269,7 +269,7 @@ final class SeriesSuspendedBookingTest extends TestCase
     #[DataProvider('inactiveSeriesAnswers')]
     public function testInactiveSiblingAnswerCanBecomeAReservation(int $status): void
     {
-        $this->db->registrations[12] = (object) ['id' => 91, 'event' => 12, 'uid' => 42,
+        $this->db->registrations[12] = (object) ['reference' => 'test-reservation-' . (string) (12), 'id' => 91, 'event' => 12, 'uid' => 42,
             'places' => 0, 'status' => $status, 'waiting' => 0];
         self::assertGreaterThan(0, $this->model->userregister(), $this->model->getError());
         self::assertCount(9, JemRegistrationService::$writes[0]);

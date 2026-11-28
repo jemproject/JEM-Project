@@ -57,7 +57,7 @@ final class WaitingListOwnerEligibilityTest extends TestCase
         $this->sql('INSERT INTO #__users (id) VALUES (100),(101)');
         $event = (object) ['id' => 1, 'title' => 'Owner test', 'introtext' => '', 'fulltext' => '',
             'maxplaces' => 1, 'waitinglist' => 1, 'maxbookeduser' => 10, 'metadata' => '{}', 'attribs' => '{}',
-            'created_by_alias' => ''];
+            'created_by_alias' => '', 'published' => 1, 'registra' => 1];
         $this->db->insertObject('#__jem_events', $event);
     }
 
@@ -73,6 +73,41 @@ final class WaitingListOwnerEligibilityTest extends TestCase
         if ($this->server && preg_match('/^jem_wait_owner_[a-f0-9]{16}$/D', $this->database)) {
             $this->server->query('DROP DATABASE ' . $this->database);
             $this->server->close();
+        }
+    }
+
+    /** @return iterable<string, array{string, int, bool}> Explicit and legacy promotion modes. */
+    public static function eventModes(): iterable
+    {
+        yield 'event automatic overrides global manual' => ['automatic', 0, true];
+        yield 'event manual overrides global automatic' => ['manual', 1, false];
+        yield 'legacy global automatic' => ['', 1, true];
+        yield 'legacy global manual' => ['', 0, false];
+    }
+
+    /**
+     * @param string $mode Stored event override, empty for a legacy event.
+     * @param int $global Global automatic setting.
+     * @param bool $expected Whether the registration should be promoted.
+     * @return void Verify the writer uses the event mode read inside the transaction.
+     */
+    #[DataProvider('eventModes')]
+    public function testPerEventAutomaticMode(string $mode, int $global, bool $expected): void
+    {
+        JemHelper::$automatic = $global;
+        $attribs = $mode !== '' ? json_encode(['waitinglist_promotion' => $mode]) : '{}';
+        $this->sql('UPDATE #__jem_events SET attribs=' . $this->db->quote($attribs) . ' WHERE id=1');
+        $this->registration(1, 100);
+        $result = $this->promote(['notify' => false]);
+        self::assertTrue($result->success, $result->reason);
+        self::assertSame($expected ? [1] : [], $result->promotedIds);
+        self::assertSame($expected ? 0 : 1, $this->waiting(1));
+        if (!$expected) {
+            self::assertSame('automatic_disabled', $result->reason);
+            self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register_history')->loadResult());
+            $manual = $this->promote(['mode' => 'manual', 'registrationIds' => [1], 'notify' => false]);
+            self::assertTrue($manual->success, $manual->reason);
+            self::assertSame([1], $manual->promotedIds);
         }
     }
 

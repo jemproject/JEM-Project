@@ -32,11 +32,11 @@ final class OnlineMeetingJoomlaTest extends JoomlaTestCase
         $this->app->loadLanguage(new Language('en-GB'));
         Factory::$language = $this->app->getLanguage();
         $this->app->loadDocument();
-        require_once JEM_TEST_ROOT . '/site/helpers/helper.php';
-        require_once JEM_TEST_ROOT . '/site/helpers/route.php';
-        require_once JEM_TEST_ROOT . '/site/classes/attachment.class.php';
-        require_once JEM_TEST_ROOT . '/site/classes/output.class.php';
-        self::assertSame(realpath(JEM_TEST_ROOT . '/site/helpers/helper.php'), realpath((new ReflectionClass(JemHelper::class))->getFileName()));
+        require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
+        require_once JPATH_SITE . '/components/com_jem/helpers/route.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/attachment.class.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/output.class.php';
+        self::assertSame(hash_file('sha256', JEM_TEST_ROOT . '/site/helpers/helper.php'), hash_file('sha256', (new ReflectionClass(JemHelper::class))->getFileName()), 'Installed candidate must match the tested source.');
         JemHelper::globalattribs()->set('event_show_online_meeting', 1);
         $this->db = Factory::getContainer()->get('DatabaseDriver');
         $this->db->transactionStart();
@@ -68,7 +68,7 @@ final class OnlineMeetingJoomlaTest extends JoomlaTestCase
 
     private function item(): object
     {
-        require_once JEM_TEST_ROOT . '/site/models/event.php';
+        require_once JPATH_SITE . '/components/com_jem/models/event.php';
         $model = new JemModelEvent(['ignore_request' => true]);
         $item = $model->getItem($this->eventId);
         self::assertIsObject($item, (string) $model->getError());
@@ -123,7 +123,7 @@ final class OnlineMeetingJoomlaTest extends JoomlaTestCase
         $item = $this->item();
         self::assertStringNotContainsString('JEM2530PRIVATE', json_encode($item->event_links));
         self::assertSame(['url' => '', 'label' => ''], JemHelper::getOnlineMeetingEventLink($item));
-        require_once JEM_TEST_ROOT . '/site/classes/feed.class.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/feed.class.php';
         $item->slug = (string) $item->id;
         $item->datimage = '';
         $document = new \Joomla\CMS\Document\FeedDocument();
@@ -154,7 +154,7 @@ final class OnlineMeetingJoomlaTest extends JoomlaTestCase
 
     private function gateway(array $input): object
     {
-        require_once JEM_TEST_ROOT . '/site/controllers/onlinemeeting.php';
+        require_once JPATH_SITE . '/components/com_jem/controllers/onlinemeeting.php';
         foreach (array_replace(['id' => $this->eventId, 'registration_id' => 0, 'meeting_key' => '', 'link_id' => 0], $input) as $key => $value) {
             $this->app->input->set($key, $value);
         }
@@ -254,11 +254,11 @@ final class OnlineMeetingJoomlaTest extends JoomlaTestCase
         if (!defined('JPATH_COMPONENT_SITE')) {
             define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_jem');
         }
-        require_once JEM_TEST_ROOT . '/site/classes/pdf.class.php';
-        require_once JEM_TEST_ROOT . '/site/classes/image.class.php';
-        require_once JEM_TEST_ROOT . '/site/classes/pdfimagepolicy.class.php';
-        require_once JEM_TEST_ROOT . '/site/classes/pdfview.class.php';
-        require_once JEM_TEST_ROOT . '/site/views/event/view.raw.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/pdf.class.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/image.class.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/pdfimagepolicy.class.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/pdfview.class.php';
+        require_once JPATH_SITE . '/components/com_jem/views/event/view.raw.php';
         $view = new JemViewEvent(['base_path' => JPATH_COMPONENT_SITE]);
         $item = $this->item();
         $item->slug = (string) $item->id;

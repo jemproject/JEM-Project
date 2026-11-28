@@ -1,0 +1,9 @@
+.jem-seat-picker-canvas { border: 1px solid #c5ced6; max-height: 480px; overflow: auto; background: #f5f7fa; }
+.jem-seat-picker-canvas svg { display: block; width: 100%; max-height: 460px; min-height: 180px; }
+.jem-seat-picker-canvas rect { fill: #7295b1; stroke: #315e7c; stroke-width: 1; }
+.jem-seat-picker-canvas text { font: 8px sans-serif; text-anchor: middle; dominant-baseline: central; fill: #fff; pointer-events: none; }
+.jem-seat-picker-canvas [data-seat] { cursor: pointer; }
+.jem-seat-picker-canvas .is-selected rect { fill: #f99f00; stroke: #6c4300; }
+.jem-seat-picker-canvas .is-selected text { fill: #12202c; }
+.jem-seat-picker-canvas .is-unavailable { opacity: .4; cursor: not-allowed; }
+.jem-seat-picker-canvas [data-seat]:focus rect { stroke: #172d9b; stroke-width: 3; }

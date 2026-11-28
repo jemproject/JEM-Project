@@ -75,6 +75,11 @@ final class SampleDataSafetyIntegrationTest extends TestCase
                 $this->db->setQuery($sql)->execute();
             }
         }
+        $this->db->setQuery('CREATE TABLE #__usergroups (id INT AUTO_INCREMENT PRIMARY KEY, parent_id INT NOT NULL DEFAULT 0, lft INT NOT NULL DEFAULT 0, rgt INT NOT NULL DEFAULT 0, title VARCHAR(100) NOT NULL) ENGINE=InnoDB')->execute();
+        $this->db->setQuery("INSERT INTO #__usergroups(id,parent_id,lft,rgt,title) VALUES(1,0,1,4,'Public'),(2,1,2,3,'Registered')")->execute();
+        $this->db->setQuery('CREATE TABLE #__viewlevels (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(100) NOT NULL, ordering INT NOT NULL DEFAULT 0, rules TEXT NOT NULL) ENGINE=InnoDB')->execute();
+        $component = new \Joomla\CMS\Component\ComponentRecord(['option' => 'com_users', 'params' => '{"new_usertype":2}', 'enabled' => 1]);
+        (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, ['com_users' => $component]);
         $this->model = (new ReflectionClass(JemModelSampledata::class))->newInstanceWithoutConstructor();
         $this->model->setDatabase($this->db);
         (new ReflectionProperty(JemModelSampledata::class, 'sampleDataDir'))->setValue($this->model, JEM_TEST_ROOT . '/admin/assets/');
@@ -175,6 +180,43 @@ final class SampleDataSafetyIntegrationTest extends TestCase
         self::assertTrue($metadata['datimage']['footer']);
         self::assertEquals(12, $this->scalar('SELECT recurrence_first_id FROM #__jem_events WHERE id=16'));
         self::assertEquals(0, $this->scalar("SELECT COUNT(*) FROM #__jem_events WHERE id IN (12,15) AND image_metadata IS NOT NULL"));
+    }
+
+    /**
+     * Run the production loader and verify both numbered demos, their media and reused event types.
+     *
+     * @return void
+     */
+    public function testNumberedDemosImportPublishedPlansSeatsAndExistingTypes(): void
+    {
+        $this->db->setQuery("INSERT INTO #__jem_types (name,alias,entity,created_by,description)"
+            . " VALUES ('Existing cinema','cinema',1,62,'Preserve this type'), ('Music category','music',2,62,'Different entity')")->execute();
+        $cinemaId = (int) $this->scalar("SELECT id FROM #__jem_types WHERE alias='cinema' AND entity=1");
+        self::assertTrue($this->model->loadData(), implode('\n', JemHelper::$logs));
+        self::assertSame(2, (int) $this->scalar('SELECT COUNT(*) FROM #__jem_seat_plans WHERE published=1'));
+        self::assertSame(3126, (int) $this->scalar('SELECT COUNT(*) FROM #__jem_seat_plan_seats'));
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM #__jem_event_seats'));
+        self::assertSame(1, (int) $this->scalar("SELECT COUNT(*) FROM #__jem_types WHERE alias='cinema' AND entity=1"));
+        self::assertSame('Preserve this type', $this->scalar('SELECT description FROM #__jem_types WHERE id=' . $cinemaId));
+        self::assertSame($cinemaId, (int) $this->scalar('SELECT type_id FROM #__jem_events WHERE id=25'));
+        foreach ([25 => ['cinema', 40, 38, 1], 26 => ['music', 3086, 3085, 3]] as $id => [$type, $physical, $usable, $areas]) {
+            $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=' . $id)->loadObject();
+            self::assertSame($type, $this->scalar('SELECT alias FROM #__jem_types WHERE entity=1 AND id=' . (int) $event->type_id));
+            self::assertSame($usable, (int) $event->maxplaces);
+            $snapshot = json_decode($event->venue_snapshot, true, 512, JSON_THROW_ON_ERROR);
+            $reference = $snapshot['seating']['plans'][0];
+            $plan = $this->db->setQuery('SELECT * FROM #__jem_seat_plans WHERE id=' . (int) $reference['plan_id'])->loadObject();
+            self::assertSame((int) $reference['layout_id'], (int) $plan->venue_layout_id);
+            self::assertSame(1, (int) $plan->published);
+            self::assertSame(7, (int) $plan->created_by);
+            self::assertSame($physical, (int) $this->scalar('SELECT COUNT(*) FROM #__jem_seat_plan_seats WHERE plan_id=' . (int) $plan->id));
+            $geometry = json_decode($plan->geometry, true, 512, JSON_THROW_ON_ERROR);
+            self::assertCount($areas, $geometry['areas']);
+            foreach ($geometry['areas'] as $drawing) {
+                self::assertFileExists($this->directory . '/' . $drawing['background']);
+            }
+        }
+        self::assertSame('Music', $this->scalar('SELECT t.name FROM #__jem_types t INNER JOIN #__jem_events e ON e.type_id=t.id WHERE e.id=26'));
     }
 
     public function testConflictingMediaIsPreservedAndReported(): void

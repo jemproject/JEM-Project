@@ -204,7 +204,7 @@ final class SubmissionNotificationJoomlaIntegrationTest extends JoomlaTestCase
         self::assertFalse($model->getItem($id, 'en-GB')->customized);
         self::assertTrue($model->getItem($id, 'es-ES')->customized);
         self::assertSame('es-ES {event_title}', $model->getItem($id, 'es-ES')->subject);
-        self::assertSame(59, (int) $this->db->setQuery("SELECT COUNT(*) FROM #__mail_templates WHERE extension='plg_jem_mailer' AND language=''")->loadResult());
+        self::assertSame(count(JemNotificationTemplateCatalog::all()) + count(JemNotificationTemplateCatalog::sharedAll()), (int) $this->db->setQuery("SELECT COUNT(*) FROM #__mail_templates WHERE extension='plg_jem_mailer' AND language=''")->loadResult());
     }
 
     /** Each recipient gets their own template; an unavailable preferred language falls back. */

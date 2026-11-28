@@ -137,7 +137,7 @@ $wa->addInlineScript('
                 <?php endif; ?>
                 <?php if ($this->event->waitinglist || (int) $this->waitingListStatus->waitingBefore > 0) : ?>
                 <span>
-                    <?php if ($this->event->waitinglist && (int) ($this->jemsettings->waitinglist_automatic ?? 1)) : ?>
+                    <?php if ($this->event->waitinglist && JemWaitingListPromotion::eventMode($this->event, $this->jemsettings) === JemWaitingListPromotion::MODE_AUTOMATIC) : ?>
                         <?php echo ($this->jemsettings->waitinglist_strategy ?? 'strict') === 'fill'
                             ? Text::_('COM_JEM_WAITINGLIST_MODE_AUTOMATIC_FILL')
                             : Text::_('COM_JEM_WAITINGLIST_MODE_AUTOMATIC_STRICT'); ?>

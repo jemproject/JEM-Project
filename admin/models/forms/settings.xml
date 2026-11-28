@@ -152,7 +152,7 @@
             label="COM_JEM_SETTINGS_SELECTFIRSTWEEKDAY"
             description="COM_JEM_SETTINGS_SELECTFIRSTWEEKDAY_DESC"
             class="inputbox"
-            default="0"
+            default="1"
             required="false"
         >
             <option value="0">COM_JEM_SETTINGS_SUNDAY</option>
@@ -640,6 +640,8 @@
     <fieldset name="usercontrolregistration"
               label="COM_JEM_REGISTRATION"
     >
+        <field name="registration_reference_prefix" type="text" default="R" maxlength="1" filter="string" validate="regex" regex="^[A-Za-z]$"
+            label="COM_JEM_REFERENCE_PREFIX" description="COM_JEM_REFERENCE_PREFIX_DESC" />
         <field name="showfroregistra" type="list"
             label="COM_JEM_SUBMIT_REGISTER"
             description="COM_JEM_SUBMIT_REGISTER_DESC"
@@ -673,6 +675,9 @@
             <option value="1">JYES</option>
             <option value="0">JNO</option>
         </field>
+        <field name="desk_identity_fields" type="deskidentityfields" multiple="true"
+            label="COM_JEM_DESK_IDENTITY_FIELDS" description="COM_JEM_DESK_IDENTITY_FIELDS_DESC"
+            layout="joomla.form.field.list-fancy-select" />
         <field name="regallowcomments" type="radio"
             label="COM_JEM_ALLOW_REGISTER_COMMENTS"
             description="COM_JEM_ALLOW_REGISTER_COMMENTS_DESC"
@@ -2966,8 +2971,8 @@
                 default="1"
                 required="false"
             >
-                <option value="1">JSHOW</option>
-                <option value="0">JHIDE</option>
+                <option value="1">JYES</option>
+                <option value="0">JNO</option>
             </field>
             <field name="event_detail_image_layout" type="list"
                 label="COM_JEM_EVENT_DETAIL_IMAGE_LAYOUT"

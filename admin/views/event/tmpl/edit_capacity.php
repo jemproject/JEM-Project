@@ -33,8 +33,12 @@ $canOverrideConflict = Factory::getApplication()->getIdentity()->authorise('core
         <div class="jem-event-pricing-grid">
             <?php echo $this->form->renderField('venue_allocation_mode'); ?>
             <?php echo $this->form->renderField('capacity_mode'); ?>
+            <?php echo $this->form->renderField('seating_enabled'); ?>
+            <?php echo $this->form->renderField('ticket_qr_mode', 'attribs'); ?>
         </div>
     </fieldset>
+
+    <?php echo $this->form->renderField('seating_reserved_ids'); ?>
 
     <div class="jem-event-capacity-details" <?php echo $allocationMode === 'none' ? 'hidden' : ''; ?>>
         <div class="jem-event-pricing-readiness" aria-label="<?php echo htmlspecialchars(Text::_('COM_JEM_EVENT_VENUE_CAPACITY_TAB'), ENT_QUOTES, 'UTF-8'); ?>">

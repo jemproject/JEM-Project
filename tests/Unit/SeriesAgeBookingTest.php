@@ -248,7 +248,7 @@ final class SeriesAgeBookingTest extends TestCase
     {
         foreach ($this->db->events as $event) {
             unset($event->params);
-            $this->db->registrations[$event->id] = (object) ['id' => 100 + $event->id, 'event' => $event->id,
+            $this->db->registrations[$event->id] = (object) ['reference' => 'test-reservation-' . (string) ($event->id), 'id' => 100 + $event->id, 'event' => $event->id,
                 'uid' => 42, 'status' => 1, 'waiting' => 0, 'places' => 1, 'revision' => 1, 'comment' => ''];
         }
         $this->input->values = ['reg_check' => -1, 'cancelplaces' => 1, 'reg_check_series' => '1'];

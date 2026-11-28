@@ -49,6 +49,11 @@ class JemViewEvent extends JemAdminView
             return false;
         }
 
+        require_once JPATH_SITE . '/components/com_jem/classes/waitinglistpromotion.class.php';
+        if (!empty($this->item->id) && JemWaitingListPromotion::hasInvalidCapacityConfiguration($this->item)) {
+            Factory::getApplication()->enqueueMessage(Text::_('COM_JEM_EVENT_PRICING_ERROR_EXACT_CAPACITY'), 'warning');
+        }
+
         //initialise variables
         $jemsettings    = JemHelper::config();
         $app            = Factory::getApplication();

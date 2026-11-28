@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/attendeeeditoraccess.class.php';
+
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Router\Route;
@@ -433,7 +435,8 @@ $showAttendeeColumn = ((int) $this->params->get('displayattendeecolumn', 0) === 
                                 $count .= ', ? '.(int)$row->invited .' ';
                             }
 
-                            if (!empty($row->regTotal) || empty($row->finished)) {
+                            if (JemAttendeeEditorAccess::canManage(JemFactory::getUser())
+                                        && (!empty($row->regTotal) || empty($row->finished))) {
                             ?>
                             <a href="<?php echo $linkreg; ?>" title="<?php echo Text::_('COM_JEM_MYEVENT_MANAGEATTENDEES'); ?>">
                                 <?php echo $count; ?>

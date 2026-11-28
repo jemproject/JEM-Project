@@ -44,9 +44,9 @@ final class AttendeesStatusFilterTest extends TestCase
         (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
         foreach ([
             'jem_events' => 'id INTEGER PRIMARY KEY, waitinglist INTEGER, created_by INTEGER,
-                access INTEGER DEFAULT 1, published INTEGER DEFAULT 1',
+                access INTEGER DEFAULT 1, published INTEGER DEFAULT 1, attribs TEXT',
             'jem_register' => 'id INTEGER PRIMARY KEY, event INTEGER, uid INTEGER, status INTEGER DEFAULT 1,
-                waiting INTEGER NOT NULL DEFAULT 0, places INTEGER DEFAULT 1, uregdate TEXT',
+                waiting INTEGER NOT NULL DEFAULT 0, places INTEGER DEFAULT 1, uregdate TEXT, guest_name TEXT, guest_email TEXT',
             'users' => 'id INTEGER PRIMARY KEY, name TEXT, username TEXT, email TEXT',
             'jem_categories' => 'id INTEGER, catname TEXT, published INTEGER DEFAULT 1, access INTEGER DEFAULT 1',
             'jem_cats_event_relations' => 'itemid INTEGER, catid INTEGER',
@@ -208,7 +208,7 @@ final class AttendeesStatusFilterTest extends TestCase
         }
     }
 
-    public function testFrontendPermissionAndViewAccessFiltersRemainEffective(): void
+    public function testGlobalManagerIncludesPrivateEventsButStillRequiresManagementPermission(): void
     {
         $model = $this->model('site', 1, 2);
         self::assertCount(1, $model->getAllItems());
@@ -217,15 +217,15 @@ final class AttendeesStatusFilterTest extends TestCase
         self::assertSame([], $this->ids('site', $model));
         self::assertSame(0, $model->getTotal());
         $this->db->setQuery('UPDATE t_jem_events SET access = 99 WHERE id = 1')->execute();
-        self::assertSame([], $this->ids('site', $this->model('site', 1, 2)));
-        self::assertSame([], $this->model('site', 1, 2)->getAllItems());
+        self::assertSame([12], $this->ids('site', $this->model('site', 1, 2)));
+        self::assertCount(1, $this->model('site', 1, 2)->getAllItems());
         $this->db->setQuery('UPDATE t_jem_events SET access = 1 WHERE id = 1')->execute();
         $this->db->setQuery('UPDATE t_jem_categories SET published = 0 WHERE id = 1')->execute();
-        self::assertSame([], $this->ids('site', $this->model('site', 1, 2)));
-        self::assertSame([], $this->model('site', 1, 2)->getAllItems());
+        self::assertSame([12], $this->ids('site', $this->model('site', 1, 2)));
+        self::assertCount(1, $this->model('site', 1, 2)->getAllItems());
         $this->db->setQuery('UPDATE t_jem_categories SET published = 1, access = 99 WHERE id = 1')->execute();
-        self::assertSame([], $this->ids('site', $this->model('site', 1, 2)));
-        self::assertSame([], $this->model('site', 1, 2)->getAllItems());
+        self::assertSame([12], $this->ids('site', $this->model('site', 1, 2)));
+        self::assertCount(1, $this->model('site', 1, 2)->getAllItems());
     }
 
     public function testFrontendCategoryJoinsDoNotDuplicateFilteredAttendees(): void

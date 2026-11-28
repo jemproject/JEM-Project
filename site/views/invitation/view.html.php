@@ -79,8 +79,9 @@ class JemViewInvitation extends JemView
                     $this->invitationRows[] = ['registration' => $row, 'event' => null];
                     continue;
                 }
-                $event = $db->setQuery('SELECT id,title,dates,times,event_status,attribs,online_meeting_url FROM #__jem_events WHERE id=' . (int) $row->event)->loadObject();
+                $event = $db->setQuery('SELECT id,title,article_id,dates,times,event_status,attribs,online_meeting_url FROM #__jem_events WHERE id=' . (int) $row->event)->loadObject();
                 if ($event) {
+                    $event->title = JemHelper::getEventDisplayTitle($event, null, (int) $row->uid);
                     $this->invitationRows[] = ['registration' => $row, 'event' => $event];
                 }
             }

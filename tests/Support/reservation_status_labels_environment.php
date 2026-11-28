@@ -49,6 +49,28 @@ final class Route
     }
 }
 
+/** Application boundary for the ticket-download language; no database or session. */
+final class Factory
+{
+    /** @return object Application fixture exposing the active language. */
+    public static function getApplication(): object
+    {
+        return new class {
+            /** @return object Current language fixture. */
+            public function getLanguage(): object
+            {
+                return new class {
+                    /** @return string Active language tag. */
+                    public function getTag(): string
+                    {
+                        return 'en-GB';
+                    }
+                };
+            }
+        };
+    }
+}
+
 final class Uri
 {
     /** @param bool $pathOnly Whether only the path is requested. @return string Fixture site base. */
@@ -136,7 +158,7 @@ final class View
     {
         $path = $backend ? '/admin/views/notificationhistory/tmpl/default.php' : '/site/views/registration/tmpl/default.php';
         $code = file_get_contents(JEM_TEST_ROOT . $path);
-        foreach (['HTML\\HTMLHelper', 'Language\\Text', 'Router\\Route', 'Uri\\Uri'] as $class) {
+        foreach (['Factory', 'HTML\\HTMLHelper', 'Language\\Text', 'Router\\Route', 'Uri\\Uri'] as $class) {
             $code = str_replace('use Joomla\\CMS\\' . $class . ';', '', $code);
         }
         $code = str_replace('\\Joomla\\CMS\\Uri\\Uri', 'Uri', $code);

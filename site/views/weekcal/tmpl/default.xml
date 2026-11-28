@@ -157,10 +157,11 @@
                 <option value="0">JNO</option>
             </field>
             <field name="firstweekday" type="list"
-                default="1"
+                default=""
                 label="COM_JEM_SELECTFIRSTWEEKDAY"
                 description="COM_JEM_SELECTFIRSTWEEKDAYDESC" class="form-select w-auto jem-options-width-auto"
             >
+                <option value="">JGLOBAL_USE_GLOBAL</option>
                 <option value="0">COM_JEM_SUNDAY</option>
                 <option value="1">COM_JEM_MONDAY</option>
             </field>

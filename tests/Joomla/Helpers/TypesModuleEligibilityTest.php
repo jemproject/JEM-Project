@@ -76,7 +76,9 @@ final class TypesModuleEligibilityTest extends TestCase
             )",
             "CREATE TABLE t_jem_events (
                 id INTEGER PRIMARY KEY, title TEXT DEFAULT 'Event', alias TEXT DEFAULT '', attribs TEXT DEFAULT '{}',
-                dates TEXT, enddates TEXT, times TEXT, endtimes TEXT, timezone_mode TEXT DEFAULT 'joomla',
+                event_status TEXT DEFAULT 'scheduled', created TEXT, timezone TEXT, ticket_availability TEXT,
+                registra INTEGER DEFAULT 1, registra_from TEXT, registra_until TEXT, maxplaces INTEGER DEFAULT 10,
+                reservedplaces INTEGER DEFAULT 0, waitinglist INTEGER DEFAULT 0, dates TEXT, enddates TEXT, times TEXT, endtimes TEXT, timezone_mode TEXT DEFAULT 'joomla',
                 start_utc TEXT, end_utc TEXT, type_id INTEGER DEFAULT 1, recurrence_first_id INTEGER DEFAULT 0,
                 published INTEGER DEFAULT 1, access INTEGER DEFAULT 1, language TEXT DEFAULT '*',
                 publish_up TEXT, publish_down TEXT, locid INTEGER DEFAULT 0, article_id INTEGER DEFAULT 0,

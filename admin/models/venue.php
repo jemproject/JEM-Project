@@ -318,7 +318,7 @@ class JemModelVenue extends JemModelAdmin
         );
 
         // Increment version number.
-        $table->version ++;
+        $table->version = (int) ($table->version ?? 0) + 1;
     }
 
     /**

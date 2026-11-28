@@ -35,6 +35,9 @@ class JemModelEventslist extends ListModel
 {
     protected $show_archived_events = 0;
 
+    /** Keep AJAX offsets exact while fetching the additional has-more row. */
+    private bool $loadingMore = false;
+
     /** Category filters and results belong to this model's current request context only. */
     private $categoryQueryContext;
     private $categoryQuery;
@@ -483,6 +486,8 @@ class JemModelEventslist extends ListModel
         // Keep current filters and sorting.
         $currentStart = $this->getState('list.start', 0);
         $currentLimit = $this->getState('list.limit', 10);
+        $previousLoadingMore = $this->loadingMore;
+        $this->loadingMore = true;
 
         // Fetch one additional row instead of executing a separate COUNT query.
         $this->setState('list.start', $offset);
@@ -491,6 +496,7 @@ class JemModelEventslist extends ListModel
         try {
             $items = (array) $this->getItems();
         } finally {
+            $this->loadingMore = $previousLoadingMore;
             $this->setState('list.start', $currentStart);
             $this->setState('list.limit', $currentLimit);
         }
@@ -520,6 +526,16 @@ class JemModelEventslist extends ListModel
     }
 
     /**
+     * Preserve the exact incremental offset instead of clamping it to a numbered page.
+     *
+     * @return int Row offset; normal page navigation retains Joomla's behaviour.
+     */
+    public function getStart()
+    {
+        return $this->loadingMore ? (int) $this->getState('list.start', 0) : parent::getStart();
+    }
+
+    /**
      * Method to auto-populate the model state.
      */
     protected function populateState($ordering = null, $direction = null)
@@ -537,7 +553,8 @@ class JemModelEventslist extends ListModel
 
         $this->show_archived_events = (bool) $params->get('show_archived_events', 0);
         $this->setState('filter.show_archived_events', $this->show_archived_events);
-        $this->setState('filter.event_tree', $params->get('event_tree_mode', 'calendar'));
+        $this->setState('filter.event_tree', JemEventslistMenuPolicy::resolveEventTree($app, $params, $itemid));
+        $this->setState('filter.event_series', JemEventslistMenuPolicy::resolveEventSeries($app, $params, $itemid));
         $this->applyConfiguredEventFilters($params, $itemid);
 
         # limit/start
@@ -862,6 +879,8 @@ class JemModelEventslist extends ListModel
         $id .= ':' . $this->getState('filter.unpublished.venues');
         $id .= ':' . $this->getState('filter.unpublished.on_user');
         $id .= ':' . $this->getState('filter.event_tree', 'calendar');
+        $id .= ':' . $this->getState('filter.event_series', 'all');
+        $id .= ':' . (int) $this->loadingMore;
         $id .= ':' . serialize($this->getState('filter.access_levels'));
         $id .= ':' . (int) $this->getState('filter.strict_access', false);
         $id .= ':' . serialize($this->getState('list.select'));
@@ -1138,13 +1157,8 @@ class JemModelEventslist extends ListModel
         // Root events are always calendar entries. Programme items are shown
         // independently only when requested or enabled on the child event.
         $eventTree = (string) $this->getState('filter.event_tree', 'calendar');
-        if ($eventTree === 'parents') {
-            $query->where('(a.parent_event_id IS NULL OR a.parent_event_id = 0)');
-        } elseif ($eventTree === 'children') {
-            $query->where('a.parent_event_id > 0');
-        } elseif ($eventTree !== 'all') {
-            $query->where('(a.parent_event_id IS NULL OR a.parent_event_id = 0 OR a.show_in_calendar = 1)');
-        }
+        $this->applyEventTreeFilter($query, $eventTree);
+        JemEventRelationshipFilter::applySeries($query, $this->getState('filter.event_series', 'all'));
 
         $query->where(JemHelper::getEventParentVisibilityWhere('a', $levels));
 
@@ -1934,6 +1948,18 @@ class JemModelEventslist extends ListModel
         }
 
         return $categories;
+    }
+
+    /**
+     * Filter programme/recurrence relationships before counts and pagination.
+     *
+     * @param DatabaseQuery $query Event query using alias a; other restrictions are retained.
+     * @param string $mode Selected hierarchy mode; unknown values retain calendar behaviour.
+     * @return void
+     */
+    protected function applyEventTreeFilter(DatabaseQuery $query, string $mode): void
+    {
+        JemEventRelationshipFilter::applyTree($query, $mode);
     }
 
     /** Count event groups in SQL; retain Joomla's fallback for custom aggregations. */

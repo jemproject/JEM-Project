@@ -20,6 +20,7 @@ final class SampleDataOwnershipTest extends TestCase
         '#__jem_venue_layouts',
         '#__jem_event_space_layouts',
         '#__jem_venue_capacity_areas',
+        '#__jem_seat_plans',
     );
 
     public function testSampleDataOwnershipUsesCurrentUser(): void

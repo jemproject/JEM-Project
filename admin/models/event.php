@@ -311,6 +311,9 @@ class JemModelEvent extends JemModelAdmin
             $registry = new Registry;
             $registry->loadString($item->attribs ?? '{}');
             $item->attribs = $registry->toArray();
+            require_once JPATH_SITE . '/components/com_jem/classes/waitinglistpromotion.class.php';
+            $item->waitinglist_promotion = empty($item->id) ? JemWaitingListPromotion::MODE_AUTOMATIC
+                : JemWaitingListPromotion::eventMode($item, $jemsettings);
             $item->event_schedule = isset($item->attribs['event_schedule'])
                 ? json_encode($item->attribs['event_schedule']) : '';
             $item->registration_intro = $item->attribs['registration_intro'] ?? '';
@@ -397,6 +400,7 @@ class JemModelEvent extends JemModelAdmin
             $item->author_ip = JemHelper::getStoredIP();
 
             if (empty($item->id)){
+                $item->attribs['event_show_author'] = 0;
                 $item->country = $jemsettings->defaultCountry;
                 if (empty($item->locid) && !empty($jemsettings->defaultVenue)) {
                     $item->locid = (int) $jemsettings->defaultVenue;
@@ -523,7 +527,7 @@ class JemModelEvent extends JemModelAdmin
         $table->title = htmlspecialchars_decode($table->title, ENT_QUOTES);
 
         // Increment version number.
-        $table->version ++;
+        $table->version = (int) ($table->version ?? 0) + 1;
 
         if ($this->preserveOccurrenceTimes) {
             // The bound occurrence already contains its resolved, validated hours.
@@ -1287,6 +1291,14 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         if (!is_array($data['attribs'])) {
             $registrationAttribs = new Registry((string) $data['attribs']);
             $data['attribs'] = $registrationAttribs->toArray();
+        }
+
+        require_once JPATH_SITE . '/components/com_jem/classes/waitinglistpromotion.class.php';
+        try {
+            JemWaitingListPromotion::mergeEventMode($data, $existingEvent ?: null);
+        } catch (InvalidArgumentException $error) {
+            $this->setError(Text::_($error->getMessage()));
+            return false;
         }
 
         $data['attribs']['registration_intro'] = $registrationIntro;

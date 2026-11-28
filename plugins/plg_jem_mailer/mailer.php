@@ -174,6 +174,11 @@ class plgJemMailer extends CMSPlugin
         $waiting = $event->waiting ? '_WAITING' : '';
         $deliveryResult = true;
 
+        // A selected-user resend cannot succeed without a valid recipient.
+        if ($userOnly && !$this->_normaliseEmailList((array) ($recipients['user'] ?? array()))) {
+            return false;
+        }
+
         #####################
         ## SENDMAIL - USER ##
         #####################
@@ -375,22 +380,26 @@ class plgJemMailer extends CMSPlugin
      *
      * @access public
      * @param  int  $register_id  Integer Registration record identifier
+     * @param  bool $userOnly Notify only the selected reservation owner.
+     * @param  array $notificationOptions Explicit resend identity and audit context.
      * @return boolean
      *
      */
-    public function onUserOnOffWaitinglist($register_id)
+    public function onUserOnOffWaitinglist($register_id, $userOnly = false, array $notificationOptions = array())
     {
         ####################
         ## DEFINING ARRAY ##
         ####################
 
-        $send_to = array(
-            'user'     => $this->params->get('reg_mail_user_onoff', '1'),
-            'admin'    => $this->params->get('reg_mail_admin_onoff', '1'),
-            'creator'  => $this->params->get('reg_mail_creator_onoff', '0'),
-            'category' => $this->params->get('reg_mail_category_onoff', '0'),
-            'group'    => $this->params->get('reg_mail_group_onoff', '0'),
-        );
+        $send_to = $userOnly
+            ? array('user' => 1, 'admin' => 0, 'creator' => 0, 'category' => 0, 'group' => 0)
+            : array(
+                'user'     => $this->params->get('reg_mail_user_onoff', '1'),
+                'admin'    => $this->params->get('reg_mail_admin_onoff', '1'),
+                'creator'  => $this->params->get('reg_mail_creator_onoff', '0'),
+                'category' => $this->params->get('reg_mail_category_onoff', '0'),
+                'group'    => $this->params->get('reg_mail_group_onoff', '0'),
+            );
 
         // skip if processing not needed
         if (!array_filter($send_to)) {
@@ -430,7 +439,9 @@ class plgJemMailer extends CMSPlugin
         $this->_appendParentEventContext($event);
 
         $attendee     = JemFactory::getUser($event->uid);
-        $attendeename = empty($this->_UseLoginName) ? $attendee->name : $attendee->username;
+        $attendeename = empty($event->uid) && !empty($event->guest_email)
+            ? $event->guest_name
+            : (empty($this->_UseLoginName) ? $attendee->name : $attendee->username);
 
         // create link to event
         $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
@@ -439,6 +450,17 @@ class plgJemMailer extends CMSPlugin
         $text_description = OutputFilter::cleanText($event->text);
 
         $recipients = $this->_getRecipients($send_to, array('user'), $event->id, $event->created_by, $attendee->get('id'));
+        if (empty($event->uid) && !empty($event->guest_email)) {
+            $email = filter_var($event->guest_email, FILTER_VALIDATE_EMAIL);
+            $recipients['user'] = !empty($send_to['user']) && $email ? array($email) : array();
+        }
+
+        // A selected-user resend cannot succeed without a valid recipient.
+        if ($userOnly && !$this->_normaliseEmailList((array) ($recipients['user'] ?? array()))) {
+            return false;
+        }
+
+        $deliveryResult = true;
 
         #####################
         ## SENDMAIL - USER ##
@@ -468,8 +490,8 @@ class plgJemMailer extends CMSPlugin
             $data->body      = $message->body;
             $data->htmlbody  = $message->htmlbody;
             $data->receivers = $recipients['user'];
-            $this->_attachNotificationContext($data, $txt_subject, $txt_body, $notificationValues, $event, 'user', (int) $event->uid);
-            $this->_mailer($data);
+            $this->_attachNotificationContext($data, $txt_subject, $txt_body, $notificationValues, $event, 'user', (int) $event->uid, $notificationOptions);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
         #############################
@@ -500,11 +522,11 @@ class plgJemMailer extends CMSPlugin
             $data->body       = $message->body;
             $data->htmlbody   = $message->htmlbody;
             $data->recipients = $recipients['all'];
-            $this->_attachNotificationContext($data, $txt_subject, $txt_body, $notificationValues, $event, 'admin', 0);
-            $this->_mailer($data);
+            $this->_attachNotificationContext($data, $txt_subject, $txt_body, $notificationValues, $event, 'admin', 0, $notificationOptions);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
-        return true;
+        return $deliveryResult;
     }
 
     /**
@@ -1389,15 +1411,16 @@ class plgJemMailer extends CMSPlugin
         require_once JPATH_SITE . '/components/com_jem/classes/relocationnotice.class.php';
         $values = ['user_name' => $name, 'event_title' => $change['event_title'], 'places' => $row->places,
             'comment' => JemRelocationNotice::details($change, static fn ($key) => $lang->_($key)), 'site_name' => $this->_SiteName];
+        $values = JemNotificationTemplateService::localiseEventValues(
+            $values, (int) $row->event, (string) $language->resolved, $language->user
+        );
         $message = $this->_renderNotification('PLG_JEM_MAILER_RELOCATION_SUBJECT', 'PLG_JEM_MAILER_RELOCATION_BODY', $values, null, $language->resolved);
         $spec = (object) ['recipient_user_id' => (int) $row->uid, 'registration_id' => $id, 'revision' => (int) $row->revision];
         $attachments = $this->_ticketAttachments($spec, 'user', $email, $language->resolved);
         if (!$owner && !empty($row->invitation_key)) {
             require_once JPATH_SITE . '/components/com_jem/classes/ticketservice.class.php';
             require_once JPATH_SITE . '/components/com_jem/classes/ticketpdf.class.php';
-            $bytes = JemTicketPdf::render((new JemTicketService($db))->invitationDocument($row), $language->resolved);
-            $attachments = [['name' => 'reservation-' . $row->reference . '.pdf', 'mime' => 'application/pdf',
-                'sha256' => hash('sha256', $bytes), 'content_base64' => base64_encode($bytes)]];
+            $attachments = JemTicketPdf::attachments((new JemTicketService($db))->invitationDocument($row, $language->resolved), $language->resolved);
         }
         $service->create(['registration_id' => $id, 'registration_reference' => $row->reference,
             'revision' => (int) $row->revision, 'event_id' => (int) $row->event,
@@ -1447,7 +1470,10 @@ class plgJemMailer extends CMSPlugin
         $attachments = [];
         foreach ($rows as $registration) {
             $date = $db->setQuery('SELECT * FROM #__jem_events WHERE id=' . (int) $registration->event)->loadObject();
-            $sessions[] = $date->title . ' — ' . $date->dates . ' ' . substr((string) $date->times, 0, 5);
+            $sessionValues = JemNotificationTemplateService::localiseEventValues(
+                array('event_title' => $date->title), (int) $date->id, (string) $language->resolved, $language->user
+            );
+            $sessions[] = $sessionValues['event_title'] . ' — ' . $date->dates . ' ' . substr((string) $date->times, 0, 5);
             if ($action === 'accepted' && (int) $registration->status === 1 && !$registration->waiting) {
                 if (JemOnlineMeeting::restricted($date) && !empty($date->online_meeting_url)
                     && (int) JemHelper::globalattribs()->get('event_show_online_meeting', 1) === 1) {
@@ -1459,10 +1485,8 @@ class plgJemMailer extends CMSPlugin
                 }
                 require_once JPATH_SITE . '/components/com_jem/classes/ticketservice.class.php';
                 require_once JPATH_SITE . '/components/com_jem/classes/ticketpdf.class.php';
-                $ticket = (new JemTicketService($db))->invitationDocument($registration);
-                $bytes = JemTicketPdf::render($ticket, $language->resolved);
-                $attachments[] = ['name' => 'reservation-' . $registration->reference . '.pdf', 'mime' => 'application/pdf',
-                    'sha256' => hash('sha256', $bytes), 'content_base64' => base64_encode($bytes)];
+                $ticket = (new JemTicketService($db))->invitationDocument($registration, $language->resolved);
+                array_push($attachments, ...JemTicketPdf::attachments($ticket, $language->resolved));
             }
         }
         $url = $token === '' ? JEMHelperRoute::getAbsoluteSiteRoute('index.php?option=com_jem&view=event&id=' . (int) $row->event) : JEMHelperRoute::getAbsoluteSiteRoute('index.php?option=com_jem&view=invitation&invitation_token=' . rawurlencode($token));
@@ -1482,6 +1506,9 @@ class plgJemMailer extends CMSPlugin
             $subject = 'PLG_JEM_MAILER_USER_REG_NOT_ATTEND_SUBJECT';
             $body = 'PLG_JEM_MAILER_USER_REG_ONBEHALF_NOT_ATTEND_BODY_B';
         }
+        $values = JemNotificationTemplateService::localiseEventValues(
+            $values, (int) $row->event, (string) $language->resolved, $language->user
+        );
         $message = $this->_renderNotification($subject, $body, $values, null, $language->resolved);
         $details = Text::_('COM_JEM_INV_EMAIL_SCOPE') . ":\n" . implode("\n", $sessions) . "\n\n" . $notice;
         if ($row->invitation_expires) {
@@ -1531,10 +1558,8 @@ class plgJemMailer extends CMSPlugin
         }
         require_once JPATH_SITE . '/components/com_jem/classes/ticketservice.class.php';
         require_once JPATH_SITE . '/components/com_jem/classes/ticketpdf.class.php';
-        $ticket = (new JemTicketService($db))->document($row->reference, (int) $row->event, $owner);
-        $bytes = JemTicketPdf::render($ticket, $languageTag);
-        return [['name' => 'reservation-' . $row->reference . '.pdf', 'mime' => 'application/pdf',
-            'sha256' => hash('sha256', $bytes), 'content_base64' => base64_encode($bytes)]];
+        $ticket = (new JemTicketService($db))->document($row->reference, (int) $row->event, $owner, $languageTag);
+        return JemTicketPdf::attachments($ticket, $languageTag);
     }
 
     /**
@@ -1553,7 +1578,9 @@ class plgJemMailer extends CMSPlugin
         $recipientUserId = $recipientType === 'user'
             ? (int) $spec->recipient_user_id
             : (int) ($recipientUser->id ?? 0);
-        $values = (array) $spec->values;
+        $values = JemNotificationTemplateService::localiseEventValues(
+            (array) $spec->values, (int) $spec->event_id, (string) $language->resolved, $recipientUser
+        );
         // Build recipient-language links when rendering each persisted notification.
         // Preserve a possible second line containing online-meeting details.
         if (Multilanguage::isEnabled() && (int) $spec->event_id > 0) {
@@ -1760,6 +1787,11 @@ class plgJemMailer extends CMSPlugin
                     'venue_description' => OutputFilter::cleanText($item->locdescription),
                     'venue_url' => $link,
                     'venue_image_url' => $this->_notificationImageUrl($item->locimage ?? '', 'venue', $item->image_path ?? ''),
+                );
+            }
+            if ($kind === 'event') {
+                $values = JemNotificationTemplateService::localiseEventValues(
+                    $values, (int) $item->id, (string) $resolved->resolved, $resolved->user
                 );
             }
             $values['publication_status'] = $publication;
@@ -2116,6 +2148,33 @@ class plgJemMailer extends CMSPlugin
         }
 
         return $result;
+    }
+
+    /**
+     * Send a short-lived desk OTP without storing its plaintext in notification history.
+     * @param object $holder Existing account. @param object $event Desk event. @param string $code One-use code.
+     * @return bool Whether Joomla accepted mail delivery.
+     */
+    public function onJemDeskVerification(object $holder, object $event, string $code): bool
+    {
+        $body = strtr(str_replace('\n', "\n", Text::_('PLG_JEM_MAILER_DESK_OTP_BODY')), ['{name}' => $holder->name,
+            '{event}' => $event->title, '{code}' => $code]);
+        return $this->_send($holder->email, Text::_('PLG_JEM_MAILER_DESK_OTP_SUBJECT'), $body);
+    }
+
+    /**
+     * Deliver documents for a completed desk sale using the same private PDF generator.
+     * @param string $email Validated recipient. @param array $ticket Authorised current ticket snapshot.
+     * @return bool Whether Joomla accepted mail delivery.
+     */
+    public function onJemDeskTickets(string $email, array $ticket): bool
+    {
+        require_once JPATH_SITE . '/components/com_jem/classes/ticketpdf.class.php';
+        $body = strtr(Text::_('PLG_JEM_MAILER_DESK_TICKETS_BODY'), ['{event}' => $ticket['event'],
+            '{reference}' => $ticket['reference']]);
+        $error = '';
+        return $this->_send($email, Text::_('PLG_JEM_MAILER_DESK_TICKETS_SUBJECT'), $body, '', $error,
+            JemTicketPdf::attachments($ticket));
     }
 
     /**

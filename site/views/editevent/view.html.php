@@ -108,6 +108,11 @@ class JemViewEditevent extends JemView
             throw new Exception(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
+        require_once JPATH_SITE . '/components/com_jem/classes/waitinglistpromotion.class.php';
+        if (!empty($item->id) && JemWaitingListPromotion::hasInvalidCapacityConfiguration($item)) {
+            Factory::getApplication()->enqueueMessage(Text::_('COM_JEM_EVENT_PRICING_ERROR_EXACT_CAPACITY'), 'warning');
+        }
+
         // Decide which parameters should take priority
         $useMenuItemParams = ($menuitem && $menuitem->query['option'] == 'com_jem'
             && ($menuitem->query['view']   == 'editevent')

@@ -93,7 +93,7 @@ final class EventPricingCapacityViewTest extends TestCase
         self::assertStringContainsString('COM_JEM_VENUE_CAPACITY_LAYOUT_CAPACITY', $capacity);
         self::assertStringContainsString("summary.classList.toggle('is-over-capacity', layoutsExceedProfile)", $capacity);
         self::assertStringContainsString('profileCapacityInput.setCustomValidity(profileValidationMessage)', $capacity);
-        self::assertStringContainsString("getValue('capacity_configuration_submitted')", $capacity);
+        self::assertStringContainsString("getUserState('com_jem.edit.venue.data', array())", $capacity);
         self::assertStringContainsString("getValue('capacity_configuration_json')", $capacity);
         self::assertStringContainsString('data-restored-unsaved=', $capacity);
         self::assertStringContainsString('COM_JEM_VENUE_CAPACITY_ERROR_AREA_TOTAL_DETAIL', $capacity);

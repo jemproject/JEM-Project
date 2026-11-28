@@ -320,8 +320,10 @@ class JemHelperBackend
 
         $user = JemFactory::getUser();
 
-        if ($action === 'jem.attendees.manage' && !self::can('event', 'access')) {
-            return false;
+        if ($action === 'jem.attendees.manage') {
+            require_once JPATH_SITE . '/components/com_jem/classes/attendeeeditoraccess.class.php';
+
+            return JemAttendeeEditorAccess::canManage($user);
         }
 
         return $user->authorise('core.admin', self::$extension)
@@ -398,6 +400,18 @@ class JemHelperBackend
                 'index.php?option=com_jem&view=venues',
                 $vName == 'venues'
             );
+            if (JemFeaturePolicy::current()->allows(JemFeaturePolicy::FEATURE_VENUE_CAPACITY)) {
+                JemSidebarHelper::addEntry(
+                    Text::_('COM_JEM_VENUE_PROFILES_TITLE'),
+                    'index.php?option=com_jem&view=venueprofiles',
+                    $vName == 'venueprofiles'
+                );
+                JemSidebarHelper::addEntry(
+                    Text::_('COM_JEM_SEATPLAN_TITLE'),
+                    'index.php?option=com_jem&view=seatplans',
+                    $vName == 'seatplans'
+                );
+            }
         }
 
         if (self::canManage('jem.categories.access')) {

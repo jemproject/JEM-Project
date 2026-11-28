@@ -137,7 +137,7 @@ final class JemNotificationService
         $row = (object) array(
             'notification_uuid' => self::uuidV4(),
             'registration_id' => (int) ($data['registration_id'] ?? 0),
-            'registration_reference' => substr((string) ($data['registration_reference'] ?? ''), 0, 28),
+            'registration_reference' => substr((string) ($data['registration_reference'] ?? ''), 0, 29),
             'registration_revision' => (int) ($data['revision'] ?? 0),
             'event_id' => (int) ($data['event_id'] ?? 0),
             'reminder_definition_id' => !empty($data['reminder_definition_id']) ? (int) $data['reminder_definition_id'] : null,
@@ -602,7 +602,7 @@ final class JemNotificationService
     public function getOwnedRegistration($registrationId, $userId)
     {
         $query = $this->db->getQuery(true)
-            ->select(array('r.*', 'u.name AS user_name', 'u.email AS user_email', 'u.block AS user_block', 'e.title AS event_title', 'e.event_status'))
+            ->select(array('r.*', 'u.name AS user_name', 'u.email AS user_email', 'u.block AS user_block', 'e.title AS event_title', 'e.event_status', 'e.article_id', 'e.attribs AS event_attribs'))
             ->from($this->db->quoteName('#__jem_register', 'r'))
             ->join('INNER', $this->db->quoteName('#__users', 'u') . ' ON u.id = r.uid')
             ->join('INNER', $this->db->quoteName('#__jem_events', 'e') . ' ON e.id = r.event')
@@ -610,7 +610,14 @@ final class JemNotificationService
             ->where('r.uid = ' . (int) $userId)
             ->where('u.block = 0');
         $this->db->setQuery($query);
-        return $this->db->loadObject();
+        $row = $this->db->loadObject();
+        if ($row) {
+            $event = (object) ['title' => $row->event_title, 'article_id' => $row->article_id, 'attribs' => $row->event_attribs];
+            $row->event_title = JemHelper::getEventDisplayTitle($event, null, (int) $userId);
+            unset($row->article_id, $row->event_attribs);
+        }
+
+        return $row;
     }
 
     public function getRegistrationNotifications($registrationId, $limit = 100)

@@ -1,6 +1,16 @@
 /** Local QR decoding and explicit, separate cashier/admission operations. */
 import QrScanner from './qr-scanner/qr-scanner.min.js';
 
+// Match server validation; never convert the full numeric payload to a JS Number.
+function validReference(value) {
+    if (/^R-[0-9A-HJKMNP-TV-Z]{26}$/.test(value)) return true;
+    if (!/^(?:[A-Z]{3}[0-9]{21,26}|[A-Z][0-9]{17,27})$/.test(value)) return false;
+    const digits = value.replace(/[A-Z]/g, letter => String(letter.charCodeAt(0)));
+    let remainder = 0;
+    for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
+    return remainder === 1;
+}
+
 document.querySelectorAll('[data-ticket-desk]').forEach(root => {
     const dialog = root.querySelector('dialog');
     const lookup = root.querySelector('[data-ticket-lookup]');
@@ -10,6 +20,8 @@ document.querySelectorAll('[data-ticket-desk]').forEach(root => {
     const message = root.querySelector('[data-ticket-message]');
     const pool = root.querySelector('#ticket-pool');
     const quantity = root.querySelector('#ticket-quantity');
+    const seats = root.querySelector('#ticket-seats');
+    const seatSelection = root.querySelector('[data-ticket-seat-selection]');
     const amount = root.querySelector('#ticket-amount');
     const method = root.querySelector('#ticket-method');
     const receipt = root.querySelector('#ticket-receipt');
@@ -29,7 +41,23 @@ document.querySelectorAll('[data-ticket-desk]').forEach(root => {
         busy = disabled;
         root.querySelectorAll('button:not([data-ticket-close]),input,select').forEach(node => { node.disabled = disabled; });
     };
-    const available = () => { quantity.max = String(current?.pools[pool.value]?.remaining || 0); quantity.value = '1'; };
+    const available = () => {
+        quantity.max = String(current?.scanned_seat ? 1 : current?.pools[pool.value]?.remaining || 0);
+        const numbered = !!current?.seats?.length;
+        quantity.readOnly = numbered;
+        quantity.value = numbered ? '0' : '1';
+        seatSelection.hidden = !numbered;
+        seats.replaceChildren();
+        (current?.seats || []).filter(seat => seat.pool === pool.value && !seat.entered
+            && (!current.scanned_seat || String(seat.id) === String(current.scanned_seat))).forEach(seat => {
+            seats.add(new Option(`${seat.room} / ${seat.area} — ${seat.zone ? seat.zone + ' / ' : ''}${seat.row} / ${seat.seat}`, seat.id));
+        });
+        if (current?.scanned_seat && seats.options.length === 1) {
+            seats.options[0].selected = true;
+            quantity.value = '1';
+        }
+    };
+    seats.addEventListener('change', () => { quantity.value = String(seats.selectedOptions.length); });
     const render = ticket => {
         current = ticket;
         result.hidden = false;
@@ -37,6 +65,16 @@ document.querySelectorAll('[data-ticket-desk]').forEach(root => {
         root.querySelector('[data-ticket-summary]').textContent = `${ticket.holder} · ${ticket.reference} · ${t('COM_JEM_TK_PLACES')}: ${ticket.places} · ${t('COM_JEM_RS_ENTERED')}: ${ticket.entered} · ${t('COM_JEM_TK_REMAINING')}: ${ticket.remaining}`;
         root.querySelector('[data-ticket-payment]').textContent = `${t('COM_JEM_TK_PAYMENT_' + ticket.payment.state.toUpperCase())} · ${t('COM_JEM_TK_TOTAL')}: ${money(ticket.payment.total)} ${ticket.currency} · ${t('COM_JEM_TK_COLLECTED')}: ${money(ticket.payment.paid)} ${ticket.currency} · ${t('COM_JEM_TK_DUE')}: ${money(ticket.payment.due)} ${ticket.currency}`;
         if (ticket.payment.refund > 0) root.querySelector('[data-ticket-payment]').textContent += ` · ${t('COM_JEM_TK_REFUND_DUE')}: ${money(ticket.payment.refund)} ${ticket.currency}`;
+        const seatList = root.querySelector('[data-ticket-seats]');
+        if (seatList) {
+            seatList.replaceChildren();
+            seatList.hidden = !(ticket.seats || []).length;
+            (ticket.seats || []).forEach(seat => {
+                const item = document.createElement('li');
+                item.textContent = `${seat.room} / ${seat.area} — ${seat.zone ? seat.zone + ' / ' : ''}${seat.row} / ${seat.seat}${seat.entered ? ' ✓' : ''}`;
+                seatList.append(item);
+            });
+        }
         root.querySelector('[data-ticket-block]').textContent = ticket.blocked ? t(ticket.blocked) : '';
         root.querySelector('[data-ticket-pay]').hidden = !ticket.rights.pay || !ticket.confirmed || !ticket.event_open || !(ticket.payment.due > 0);
         root.querySelector('[data-ticket-admit]').hidden = !ticket.rights.admit || ticket.blocked !== '';
@@ -45,9 +83,21 @@ document.querySelectorAll('[data-ticket-desk]').forEach(root => {
         receipt.value = '';
         pool.replaceChildren();
         Object.entries(ticket.pools).forEach(([key, item]) => {
-            if (item.remaining > 0) pool.add(new Option(`${item.name === 'COM_JEM_TK_GENERAL' ? t(item.name) : item.name} (${item.remaining})`, key));
+            const scanned = ticket.scanned_seat ? ticket.seats.find(seat => String(seat.id) === String(ticket.scanned_seat)) : null;
+            if (item.remaining > 0 && (!scanned || scanned.pool === key)) pool.add(new Option(`${item.name === 'COM_JEM_TK_GENERAL' ? t(item.name) : item.name} (${item.remaining})`, key));
         });
+        if (ticket.scanned_seat) {
+            const scanned = ticket.seats.find(seat => String(seat.id) === String(ticket.scanned_seat));
+            if (scanned) pool.value = scanned.pool;
+        }
         available();
+        if (ticket.scanned_seat) {
+            for (const option of seats.options) {
+                option.selected = option.value === String(ticket.scanned_seat);
+                option.disabled = !option.selected;
+            }
+            quantity.value = String(seats.selectedOptions.length);
+        }
         const download = root.querySelector('[data-ticket-download]');
         download.hidden = !ticket.confirmed;
         download.elements.event_id.value = ticket.event_id;
@@ -82,7 +132,18 @@ document.querySelectorAll('[data-ticket-desk]').forEach(root => {
             message.textContent = error.message || t('COM_JEM_TK_ERROR');
         } finally { controls(false); }
     };
-    lookup.addEventListener('submit', e => { e.preventDefault(); if (lookup.reportValidity()) { stop(); clear(); request('lookup'); } });
+    lookup.addEventListener('submit', e => {
+        e.preventDefault();
+        if (!lookup.reportValidity()) return;
+        stop(); clear();
+        reference.value = reference.value.trim().toUpperCase();
+        if (!validReference(reference.value)) {
+            message.textContent = t('COM_JEM_TK_INVALID_QR');
+            reference.focus();
+            return;
+        }
+        request('lookup');
+    });
     event.addEventListener('change', clear);
     reference.addEventListener('input', clear);
     pool.addEventListener('change', available);
@@ -100,7 +161,8 @@ document.querySelectorAll('[data-ticket-desk]').forEach(root => {
     root.querySelector('[data-ticket-admission-save]').addEventListener('click', () => {
         if (!current || busy || !quantity.reportValidity()) return;
         if (!window.confirm(`${t('COM_JEM_TK_ASK_ADMISSION')}\n${current.event}\n${current.reference}\n${pool.selectedOptions[0]?.textContent}\n${t('COM_JEM_TK_QUANTITY')}: ${quantity.value}`)) return;
-        request('admission', { version: current.version, operation: current.operation, quantity: quantity.value, pool: pool.value });
+        request('admission', { version: current.version, operation: current.operation, quantity: quantity.value, pool: pool.value,
+            seats: JSON.stringify(Array.from(seats.selectedOptions, option => option.value)) });
     });
     root.querySelector('[data-ticket-camera]').addEventListener('click', async () => {
         if (openingCamera || busy) return;
@@ -110,7 +172,7 @@ document.querySelectorAll('[data-ticket-desk]').forEach(root => {
         try {
             const active = new QrScanner(root.querySelector('video'), decoded => {
                 const value = decoded.data.trim().toUpperCase();
-                if (!/^R-[0-9A-HJKMNP-TV-Z]{26}$/.test(value)) { message.textContent = t('COM_JEM_TK_INVALID_QR'); return; }
+                if (!validReference(value)) { message.textContent = t('COM_JEM_TK_INVALID_QR'); return; }
                 stop(); reference.value = value; clear(); request('lookup');
             }, { preferredCamera: 'environment', returnDetailedScanResult: true, highlightScanRegion: true });
             scanner = active;

@@ -32,10 +32,10 @@ final class CalendarNavigationJoomlaTest extends JoomlaTestCase
         $app->loadDocument();
         $app->input->set('option', 'com_jem');
         $app->input->set('view', 'calendar');
-        require_once JEM_TEST_ROOT . '/site/helpers/helper.php';
-        require_once JEM_TEST_ROOT . '/site/helpers/calendarnavigation.php';
-        require_once JEM_TEST_ROOT . '/site/models/calendar.php';
-        require_once JEM_TEST_ROOT . '/site/models/day.php';
+        require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
+        require_once JPATH_SITE . '/components/com_jem/helpers/calendarnavigation.php';
+        require_once JPATH_SITE . '/components/com_jem/models/calendar.php';
+        require_once JPATH_SITE . '/components/com_jem/models/day.php';
         JemHelper::config()->lastupdate = time();
         JemHelper::config()->calendar_empty_months = 3;
         JemHelper::config()->access_level_locked_events = '["1"]';
@@ -211,7 +211,7 @@ final class CalendarNavigationJoomlaTest extends JoomlaTestCase
             $this->db->setQuery('UPDATE #__jem_events SET locid=' . $venue . ' WHERE id IN (' . implode(',', $this->ids) . ')')->execute();
             $app->input->set('id', $venue);
         }
-        require_once JEM_TEST_ROOT . '/site/models/' . strtolower($view) . '.php';
+        require_once JPATH_SITE . '/components/com_jem/models/' . strtolower($view) . '.php';
         $class = 'JemModel' . $view;
         $model = new $class();
         if (in_array($view, ['Calendar', 'Categorycal', 'Venuecal'], true)) {
@@ -309,7 +309,7 @@ final class CalendarNavigationJoomlaTest extends JoomlaTestCase
     /** @return void Hidden annual markers cannot extend bounds; visible locked monthly announcements can. */
     public function testAnnualCalendarMirrorsItsLockedAnnouncementPolicy(): void
     {
-        require_once JEM_TEST_ROOT . '/site/models/annualcalendar.php';
+        require_once JPATH_SITE . '/components/com_jem/models/annualcalendar.php';
         JemHelper::config()->access_level_locked_events = '["1","2"]';
         self::assertSame('1980-01-01', $this->model()->getCalendarNavigationRange()['start']);
         Factory::getApplication()->input->set('view', 'annualcalendar');

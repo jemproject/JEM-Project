@@ -46,6 +46,7 @@ final class JemPricedRegistrationService
      *
      * $registrationData may contain comment and uip. expectedRevision belongs
      * in $options for optimistic concurrency on an existing order.
+     * The optional internal afterSave callback links a desk operation inside the same transaction.
      */
     public function confirm(
         int $eventId,
@@ -54,7 +55,8 @@ final class JemPricedRegistrationService
         string $expectedQuoteFingerprint,
         string $operationReference,
         array $registrationData = array(),
-        array $options = array()
+        array $options = array(),
+        ?callable $afterSave = null
     ) {
         return $this->quotes->withLockedQuote(
             $eventId,
@@ -64,8 +66,12 @@ final class JemPricedRegistrationService
             $operationReference,
             fn (string $reference, int $scopeEventId, int $userId) =>
                 $this->loadAppliedOperation($reference, $scopeEventId, $userId),
-            function (array $quote, string $reference) use ($context, $registrationData, $options) {
-                return $this->persistLockedQuote($quote, $reference, $context, $registrationData, $options);
+            function (array $quote, string $reference) use ($context, $registrationData, $options, $afterSave) {
+                $result = $this->persistLockedQuote($quote, $reference, $context, $registrationData, $options);
+                if ($afterSave !== null) {
+                    $afterSave($result->after);
+                }
+                return $result;
             },
             fn (array $quote): array => $this->applyLockedTerms($quote, $context, true)
         );
@@ -207,6 +213,10 @@ final class JemPricedRegistrationService
         array $registrationData,
         array $options
     ) {
+        if (isset($options['expectedInventoryState'])
+            && $options['expectedInventoryState'] !== $quote['inventory_state']) {
+            throw new RuntimeException('COM_JEM_ORDER_REVIEW_CHANGED');
+        }
         $before = $this->loadRegistrationForUpdate(
             (int) $quote['event_id'],
             $context->userId(),
@@ -233,6 +243,11 @@ final class JemPricedRegistrationService
         $after = is_object($before) ? clone $before : new stdClass();
         $after->event = (int) $quote['event_id'];
         $after->uid = $context->userId();
+        if ($context->isDesk((int) $quote['event_id']) && $context->userId() === 0) {
+            $after->guest_name = (string) ($registrationData['guest_name'] ?? '');
+            $after->guest_email = $registrationData['guest_email'] ?? null;
+            $options['deskWrite'] = true;
+        }
         $after->places = (int) $quote['quantity'];
         $after->comment = (string) ($registrationData['comment'] ?? ($after->comment ?? ''));
         $after->uip = (string) ($registrationData['uip'] ?? ($after->uip ?? ''));
@@ -504,7 +519,7 @@ final class JemPricedRegistrationService
             ->select('*')
             ->from($this->db->quoteName('#__jem_register'))
             ->where($this->db->quoteName('event') . ' = ' . $eventId)
-            ->where($this->db->quoteName('uid') . ' = ' . $userId);
+            ->where($userId > 0 ? $this->db->quoteName('uid') . ' = ' . $userId : '1=0');
         if ($registerId > 0) {
             $query->where($this->db->quoteName('id') . ' = ' . $registerId);
         }
@@ -521,7 +536,7 @@ final class JemPricedRegistrationService
             ->join('INNER', $this->db->quoteName('#__jem_register', 'r') . ' ON r.id = h.registration_id')
             ->where('h.operation_reference = ' . $this->db->quote($operationReference))
             ->where('h.event_id = ' . $eventId)
-            ->where('r.uid = ' . $userId)
+            ->where($userId > 0 ? 'r.uid = ' . $userId : 'r.uid IS NULL')
             ->order('h.id DESC');
         $this->db->setQuery($query, 0, 1);
         $after = $this->db->loadObject();

@@ -158,6 +158,7 @@ class JemController extends BaseController
                 case 'editattendee':
                 case 'attendeeregistrations':
                 case 'registrationstatus':
+                case 'ticketsale':
                 case 'invitations':
                 case 'invitation':
                 case 'calendar':

@@ -199,7 +199,7 @@ final class JemPackageBuilder
             return false;
         }
 
-        if (preg_match('#^(\.git|\.settings|\.tmp[^/]*|\.phpunit\.cache|\.agents|\.claude|\.codex|\.codex-skill-staging|\.cursor|\.github/copilot|install_[^/]*|3rd|build|docs|memories|modules|package|plugins|scripts|tests|tmp|tools|updatecheck|vendor|_old[^/]*|old[^/]*)(/|$)#', $relative)) {
+        if (preg_match('#^(\.git|\.settings|\.tmp[^/]*|\.phpunit\.cache|\.agents|\.claude|\.codex|\.codex-skill-staging|\.cursor|\.github/copilot|install_[^/]*|3rd|build|documentation|docs|memories|modules|package|plugins|scripts|tests|tmp|tools|updatecheck|vendor|_old[^/]*|old[^/]*)(/|$)#', $relative)) {
             return false;
         }
 

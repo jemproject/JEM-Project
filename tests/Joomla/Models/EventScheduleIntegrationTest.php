@@ -275,7 +275,8 @@ final class EventScheduleIntegrationTest extends TestCase
         $event->attribs = [];
         $legacy = $this->export($event);
         self::assertSame(1, substr_count($legacy, 'BEGIN:VEVENT'));
-        self::assertStringContainsString('DTEND:20261024T200000Z', $legacy);
+        // RFC 5545 export now preserves explicit midnight in legacy events too.
+        self::assertStringContainsString('DTEND:20261023T220000Z', $legacy);
     }
 
     public function testDailyIcalendarUsesEachSessionsDstOffsetAndSupportsFloat(): void

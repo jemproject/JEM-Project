@@ -440,9 +440,10 @@ abstract class ModJemJubileeHelper
             return false;
         }
 
-        $years  = $dateDiff->format('%y');
-        $months = $dateDiff->format('%m');
-        $days   = $dateDiff->format('%a');
+        // DateInterval::format() returns strings; singular labels require integer values.
+        $years  = (int) $dateDiff->format('%y');
+        $months = (int) $dateDiff->format('%m');
+        $days   = (int) $dateDiff->format('%a');
 
         # prepare / sanitize token parts
         $fmt1 = 'MOD_JEM_JUBILEE';
@@ -457,7 +458,7 @@ abstract class ModJemJubileeHelper
         if ($months > 10) {
             ++$years;
             $fmt3 = '_NEARLY';
-        } elseif ($months > 0) {
+        } elseif ($months > 0 && $years > 0) {
             $fmt3 = '_OVER';
         } else {
             $fmt3 = '';
@@ -510,7 +511,8 @@ abstract class ModJemJubileeHelper
             # datemethod show day difference
             if ($method == 2) {
                 $dateToday = self::_get_local_now();//new DateTime('today');
-                $diffStart = !empty($row->dates)    ? $dateToday->diff(date_create($row->dates))   : null;
+                // Calendar dates must use the same user/site timezone as the reference day.
+                $diffStart = !empty($row->dates)    ? $dateToday->diff(date_create($row->dates, $dateToday->getTimezone()))   : null;
                 //    $diffEnd   = !empty($row->enddates) ? $dateToday->diff(date_create($row->enddates)): null;
                 $diffEnd   = null; // it doesn't make sense on a Jubilee list
                 $daysStart = is_object($diffStart)  ? $diffStart->format('%r%a') : null;

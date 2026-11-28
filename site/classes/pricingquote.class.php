@@ -54,7 +54,8 @@ final class JemPricingQuoteContext
         private readonly array $userGroups,
         private readonly int $excludedRegisterId,
         private readonly int $invitationEvent = 0,
-        private readonly int $invitationCredit = 0
+        private readonly int $invitationCredit = 0,
+        private readonly int $deskEvent = 0
     ) {
     }
 
@@ -112,6 +113,23 @@ final class JemPricingQuoteContext
     public function invitationCredit(): int
     {
         return $this->invitationCredit;
+    }
+
+    /**
+     * Construct only after desk permission and holder verification, never from request ACL values.
+     * @param object $identity Actual holder or public guest. @param int $eventId Authorised event.
+     * @param int $revision Current price revision. @return self Desk-scoped quote context.
+     */
+    public static function fromDesk(object $identity, int $eventId, int $revision): self
+    {
+        $base = self::fromIdentity($identity, $revision);
+        return new self($base->userId, $revision, $base->accessLevels, $base->userGroups, 0, 0, 0, $eventId);
+    }
+
+    /** @param int $eventId Event being quoted. @return bool Whether this context belongs to its desk sale. */
+    public function isDesk(int $eventId): bool
+    {
+        return $eventId > 0 && $this->deskEvent === $eventId;
     }
 
     public function userId(): int
@@ -681,7 +699,7 @@ final class JemPricingQuoteService
         JemPricingQuoteContext $context,
         string $now
     ): void {
-        if ($context->userId() < 1 && !$context->isInvitation((int) $event['id'])) {
+        if ($context->userId() < 1 && !$context->isInvitation((int) $event['id']) && !$context->isDesk((int) $event['id'])) {
             throw new JemPricingQuoteException(
                 'login_required',
                 'A logged-in booking holder is required for a priced quote.'

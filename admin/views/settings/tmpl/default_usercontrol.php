@@ -38,6 +38,8 @@ use Joomla\CMS\Language\Text;
             <legend><?php echo Text::_('COM_JEM_REGISTRATION'); ?></legend>
             <ul class="adminformlist">
                 <li><div class="label-form"><?php echo $this->form->renderfield('showfroregistra'); ?></div></li>
+                <li><div class="label-form"><?php echo $this->form->renderfield('registration_reference_prefix'); ?></div></li>
+                <li><div class="label-form"><?php echo $this->form->renderfield('desk_identity_fields'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('regallowinvitation'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('regallowcomments'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('waitinglist_automatic'); ?></div></li>

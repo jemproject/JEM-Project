@@ -20,6 +20,24 @@
     </field>
 
     <fields name="filter">
+        <field name="event_tree" type="list" default="all"
+            label="COM_JEM_EVENT_TREE_MODE" description="COM_JEM_EVENT_TREE_MODE_DESC"
+            class="js-select-submit-on-change" validate="options">
+            <option value="all">COM_JEM_EVENT_TREE_MODE_ALL</option>
+            <option value="parents">COM_JEM_EVENT_TREE_MODE_PARENTS</option>
+            <option value="parents_no_recurrences">COM_JEM_EVENT_TREE_MODE_PARENTS_NO_RECURRENCES</option>
+            <option value="children">COM_JEM_EVENT_TREE_MODE_CHILDREN</option>
+            <option value="calendar">COM_JEM_EVENT_TREE_MODE_CALENDAR</option>
+        </field>
+        <field name="event_series" type="list" default="all"
+            label="COM_JEM_EVENT_SERIES_FILTER" description="COM_JEM_EVENT_SERIES_FILTER_DESC"
+            class="js-select-submit-on-change" validate="options">
+            <option value="all">COM_JEM_EVENT_SERIES_ALL</option>
+            <option value="roots">COM_JEM_EVENT_SERIES_ROOTS</option>
+            <option value="occurrences">COM_JEM_EVENT_SERIES_OCCURRENCES</option>
+            <option value="standalone">COM_JEM_EVENT_SERIES_STANDALONE</option>
+        </field>
+
         <field
             name="search"
             type="text"

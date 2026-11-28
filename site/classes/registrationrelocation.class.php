@@ -8,6 +8,7 @@ use Joomla\CMS\User\UserFactoryInterface;
 require_once __DIR__ . '/registrationidentity.class.php';
 require_once __DIR__ . '/pricedregistration.class.php';
 require_once __DIR__ . '/relocationpolicy.class.php';
+require_once __DIR__ . '/ticketservice.class.php';
 require_once __DIR__ . '/featurepolicy.class.php';
 
 /** Reviewed, atomic relocation within one event; no new reservation or payment records. */
@@ -93,6 +94,10 @@ final class JemRegistrationRelocation
                 'requireExisting' => true, 'respectPlaces' => true, 'allowWaiting' => false,
                 'capacityAllocations' => $prepared['allocations'], 'forceRevision' => $prepared['quote'] !== null,
                 'changeSnapshot' => $review];
+            if ($prepared['seating'] !== null) {
+                $options['seatSelection'] = $prepared['seating']['ids'];
+                $options['seatRelocation'] = true;
+            }
             if ($prepared['quote'] !== null) {
                 $quote = $prepared['quote'];
                 foreach (['currency', 'subtotal_net', 'tax_total', 'grand_total'] as $field) {
@@ -145,16 +150,13 @@ final class JemRegistrationRelocation
     }
 
     /**
-     * Enforce global management or event-scoped frontend permission.
+     * Enforce global reservation management and an existing event in both clients.
      * @param object $actor Authenticated operator.
      * @param int $eventId Authoritative reservation event.
      * @return void
      */
     private function assertManager(object $actor, int $eventId = 0): void
     {
-        if (!empty($actor->id) && ($actor->authorise('core.admin', 'com_jem') || $actor->authorise('jem.attendees.manage', 'com_jem'))) {
-            return;
-        }
         require_once __DIR__ . '/attendeeeditoraccess.class.php';
         JemAttendeeEditorAccess::assertEvent($this->db, $actor, $eventId);
     }
@@ -249,7 +251,8 @@ final class JemRegistrationRelocation
         $choice = (string) ($input['choice'] ?? 'standard');
         $old = $isPriced ? JemTicketPolicy::cents((string) $row->grand_total) : 0;
         $new = $isPriced ? JemTicketPolicy::cents((string) $quote['grand_total']) : 0;
-        if (($old !== $new || $choice !== 'standard') && !$actor->authorise('jem.tickets.pay', 'com_jem')) {
+        if (($old !== $new || $choice !== 'standard')
+            && !(new JemTicketService($this->db))->canForEvent($actor, 'pay', (int) $event->id)) {
             throw new DomainException('COM_JEM_RELOCATION_FINANCE_PERMISSION');
         }
         $financial = JemRelocationPolicy::resolve($old, $new, $paid, $choice, !empty($input['accepted']));
@@ -262,7 +265,36 @@ final class JemRegistrationRelocation
             $before[] = ['key' => $key, 'label' => $label, 'quantity' => (int) ($capacity->current[$key] ?? 0)];
             $after[] = ['key' => $key, 'label' => $label, 'quantity' => (int) ($allocations[$key] ?? 0)];
         }
-        if ($before === $after && $old === $financial['total']) {
+        $seating = null;
+        $snapshot = json_decode((string) ($event->venue_snapshot ?? ''), true);
+        if (($snapshot['seating']['schema'] ?? '') === 'jem-event-seating/v1') {
+            require_once __DIR__ . '/eventseating.class.php';
+            $next = clone $row;
+            $next->places = $newPlaces;
+            $seatOptions = ['seatRelocation' => true];
+            if (isset($input['seats']) && $input['seats'] !== '') {
+                if (!is_string($input['seats']) || strlen($input['seats']) > 400000) {
+                    throw new DomainException('COM_JEM_SEATING_INVALID_SELECTION');
+                }
+                try {
+                    $selection = json_decode($input['seats'], true, 2, JSON_THROW_ON_ERROR);
+                    if (!is_array($selection) || !array_is_list($selection) || count($selection) > 20000) {
+                        throw new InvalidArgumentException('Invalid seats');
+                    }
+                } catch (Throwable $error) {
+                    throw new DomainException('COM_JEM_SEATING_INVALID_SELECTION');
+                }
+                $seatOptions['seatSelection'] = $selection;
+            }
+            $seatAreas = [];
+            foreach ($allocations as $key => $quantity) {
+                if ($quantity > 0 && isset($catalogue[$key])) {
+                    $seatAreas[] = ['venue_capacity_area_id' => $catalogue[$key]['venue_capacity_area_id'], 'quantity' => (int) $quantity];
+                }
+            }
+            $seating = (new JemEventSeating($this->db))->prepare($event, $row, $next, $seatAreas, $seatOptions);
+        }
+        if ($before === $after && $old === $financial['total'] && empty($seating['changed'])) {
             throw new DomainException('COM_JEM_RELOCATION_NO_CHANGE');
         }
         $review = ['schema' => 'jem-registration-relocation/v1', 'id' => $id, 'event_id' => (int) $event->id,
@@ -270,9 +302,9 @@ final class JemRegistrationRelocation
             'actor_id' => (int) $actor->id, 'reason' => $reason, 'old_places' => (int) $row->places,
             'new_places' => $newPlaces, 'before' => $before, 'after' => $after, 'financial' => $financial,
             'currency' => $isPriced ? $row->currency : '', 'quote' => $quote['quote_fingerprint'] ?? '',
-            'ledger_revision' => $ledger ? (int) end($ledger)->id : 0];
+            'ledger_revision' => $ledger ? (int) end($ledger)->id : 0, 'seating' => $seating];
         $review['fingerprint'] = hash('sha256', json_encode($review, JSON_THROW_ON_ERROR));
-        return ['review' => $review, 'before' => $row, 'quote' => $quote, 'allocations' => $allocations];
+        return ['review' => $review, 'before' => $row, 'quote' => $quote, 'allocations' => $allocations, 'seating' => $seating];
     }
 
     /**

@@ -24,6 +24,7 @@ if (empty($this->capacityRegistration->enabled)) {
             : Text::sprintf('COM_JEM_CAPACITY_REGISTRATION_MINIMUM_ONLY', $this->capacityRegistration->minimum); ?></p>
         <p class="mb-1" data-area-total aria-live="polite"><?php echo Text::sprintf('COM_JEM_CAPACITY_REGISTRATION_TOTAL', array_sum((array) $this->capacityRegistration->current)); ?></p>
         <p class="text-danger mb-1" data-area-error role="alert" hidden></p>
+        <?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/seat-selection.php'; ?>
         <div class="row g-3">
             <?php foreach ((array) $this->capacityRegistration->options as $option) : ?>
                 <div class="col-12 col-md-6 col-xl-4">

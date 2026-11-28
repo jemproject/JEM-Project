@@ -233,13 +233,16 @@ class PlgContentJemlistevents extends CMSPlugin
     }
 
     /**
-     * Convert the show_featured parameter.
+     * Normalise current and legacy show_featured settings.
+     *
+     * @param mixed $value Stored plugin setting.
+     * @return string 'on', 'off' or 'only'; unknown values use 'on'.
      */
     private function convertShowFeatured($value): string
     {
-        if ($value == '0') {
+        if ($value === 'off' || $value === '0' || $value === 0) {
             return 'off';
-        } elseif ($value == '2') {
+        } elseif ($value === 'only' || $value === '2' || $value === 2) {
             return 'only';
         } else {
             return 'on'; // Default for 1 or any other value

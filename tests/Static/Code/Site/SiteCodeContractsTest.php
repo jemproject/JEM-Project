@@ -11,7 +11,11 @@ final class SiteCodeContractsTest extends TestCase
     /** @var array<string, array{string, string}> Approved format bridges and their targets. */
     private const CONTROLLER_BRIDGES = [
         'tickets.raw.php' => ['tickets.php', 'JemControllerTickets'],
+        'ticketsale.raw.php' => ['ticketsale.php', 'JemControllerTicketsale'],
         'imagefilename.json.php' => ['imagefilename.php', 'JemControllerImagefilename'],
+        'editattendee.json.php' => ['editattendee.php', 'JemControllerEditattendee'],
+        'seating.raw.php' => ['seating.php', 'JemControllerSeating'],
+        'ticketorder.raw.php' => ['ticketorder.php', 'JemControllerTicketorder'],
     ];
 
     /**

@@ -45,7 +45,7 @@ final class TaxRateCatalogueJoomlaIntegrationTest extends JoomlaTestCase
         $db->setQuery("SELECT COUNT(*) FROM `#__jem_tax_rates` WHERE LEFT(`code`, 3) = 'EU_' AND (`description` LIKE '%http%' OR `description` LIKE '%TEDB%')");
         self::assertSame(0, (int) $db->loadResult());
 
-        $db->setQuery("SELECT `code`, `rate` FROM `#__jem_tax_rates` WHERE `country_code` = 'ES' ORDER BY `rate` DESC");
+        $db->setQuery("SELECT `code`, `rate` FROM `#__jem_tax_rates` WHERE `country_code` = 'ES' AND LEFT(`code`, 3) = 'EU_' ORDER BY `rate` DESC");
         self::assertSame(
             array(
                 array('code' => 'EU_ES_STANDARD', 'rate' => '21.00'),

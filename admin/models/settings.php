@@ -219,6 +219,16 @@ class JemModelSettings extends AdminModel
             $data['custom_fields_config'] = json_encode(JemCustomFields::normaliseConfig($jinput->get('jem_custom_fields', array(), 'array')));
         }
 
+        // Canonical locator settings; generation also validates persisted legacy values.
+        if (array_key_exists('registration_reference_prefix', $data)) {
+            $prefix = strtoupper(trim((string) $data['registration_reference_prefix']));
+            if (!preg_match('/^[A-Z]$/D', $prefix)) {
+                $this->setError(Text::_('COM_JEM_REFERENCE_PREFIX_DESC'));
+                return false;
+            }
+            $data['registration_reference_prefix'] = $prefix;
+        }
+
         // sanitize
         $moduleStatusBooleanFields = array(
             'module_status_ribbons',

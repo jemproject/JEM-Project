@@ -23,6 +23,8 @@ final class BuildPackageExcludesTest extends TestCase
         }
 
         foreach (array(
+            'docs/**',
+            'documentation/**',
             'tests/**',
             'tmp/**',
             'updatecheck/**',

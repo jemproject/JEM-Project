@@ -29,11 +29,11 @@ final class CategoryCustomFieldsJoomlaIntegrationTest extends JoomlaTestCase
         );
 
         if (!class_exists('JemHelper', false)) {
-            require_once JEM_TEST_ROOT . '/site/helpers/helper.php';
+            require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
         }
 
-        require_once JEM_TEST_ROOT . '/site/helpers/category.php';
-        require_once JEM_TEST_ROOT . '/site/classes/categorycustomfields.class.php';
+        require_once JPATH_SITE . '/components/com_jem/helpers/category.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/categorycustomfields.class.php';
     }
 
     public function testJemRegistersTheEventAndVenueContextsForJoomlaFields(): void

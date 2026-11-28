@@ -4,7 +4,10 @@ declare(strict_types=1);
 if (getenv('JEM_TEST_PRICED_CANCELLATION') !== '1') { throw new RuntimeException('Disposable database opt-in required.'); }
 define('_JEXEC', 1);
 [$script, $joomla, $source] = $argv;
-define('JPATH_SITE', $source . '/site');
+define('JEM_TEST_ROOT', $source);
+require $source . '/tests/Support/recurrence_source_stream.php';
+stream_wrapper_register('jemrecurrence', RecurrenceSourceStream::class);
+define('JPATH_SITE', 'jemrecurrence://site');
 define('JPATH_BASE', $joomla);
 define('JPATH_ROOT', $joomla);
 define('JPATH_ADMINISTRATOR', $joomla . '/administrator');
@@ -29,6 +32,15 @@ $assert = static function (bool $ok, string $message) use (&$checks): void {
     $checks++;
     if (!$ok) { throw new RuntimeException($message); }
 };
+/** Controlled helper boundary: these commercial-cancellation fixtures have an open window. */
+class JemHelper {
+    /** @return object Presentation settings fixture. */
+    public static function config(): object { return (object) []; }
+    /** @param mixed ...$args Log data. @return void No installed-site logs. */
+    public static function addLogEntry(...$args): void {}
+    /** @param object $event Synthetic event. @param int|null $now Current instant. @return bool */
+    public static function isEventUnregistrationOpen($event, $now = null): bool { return (int) $event->unregistra === 1; }
+}
 class JemFactory {
     public static function getUser(): object { return new Joomla\Registry\Registry(['id' => 42]); }
 }
@@ -54,7 +66,7 @@ try {
     };
     $app = Joomla\CMS\Factory::$application;
     $install = file_get_contents($source . '/admin/sql/install.mysql.utf8.sql');
-    foreach (['events', 'register', 'register_items', 'register_capacity_allocations', 'register_history', 'config'] as $table) {
+    foreach (['events', 'register', 'register_items', 'register_capacity_allocations', 'register_history', 'config', 'ticket_operations', 'capacity_pools', 'event_prices', 'tax_rates'] as $table) {
         if (!preg_match('/CREATE TABLE IF NOT EXISTS `#__jem_' . $table . '`.*?ENGINE=InnoDB;/s', $install, $match)) {
             throw new RuntimeException('Missing fixture schema');
         }
@@ -84,7 +96,7 @@ try {
         $events = $registrations = [];
         foreach (str_starts_with($case, 'series_') ? [11, 12] : [11] as $eventId) {
             $event = (object) ['id' => $eventId, 'title' => 'Test workshop', 'introtext' => '', 'fulltext' => '',
-                'metadata' => '{}', 'created_by_alias' => '', 'dates' => '2030-01-01', 'minbookeduser' => 1,
+                'metadata' => '{}', 'created_by_alias' => '', 'dates' => '2099-01-01', 'unregistra' => 1, 'minbookeduser' => 1,
                 'maxbookeduser' => 10, 'maxplaces' => 20, 'waitinglist' => 1, 'pricing_mode' => $case === 'event_now_classic' ? 'classic' : ($case === 'unpriced_event_now_priced' ? 'multiple' : $mode),
                 'capacity_mode' => $isArea ? 'areas' : 'classic'];
             if ($isArea) {
@@ -98,12 +110,12 @@ try {
             $registration = (object) ['id' => $eventId + 90, 'event' => $eventId, 'uid' => 42, 'places' => $places,
                 'status' => 1, 'waiting' => $case === 'waiting' ? 1 : 0, 'revision' => 1,
                 'reference' => JemRegistrationIdentity::generateRegistrationReference(), 'pricing_mode' => $mode,
-                'currency' => 'EUR', 'grand_total' => $places * 12, 'payment_state' => $case === 'external_payment_preserved' ? 'paid' : null];
+                'currency' => 'EUR', 'subtotal_net' => $places * 12, 'tax_total' => '0.00', 'grand_total' => $places * 12, 'payment_state' => $case === 'external_payment_preserved' ? 'paid' : null];
             $db->insertObject('#__jem_register', $registration);
             if ($isPriced) {
                 $item = (object) ['register_id' => $registration->id, 'registration_revision' => 1,
                     'line_number' => 1, 'line_kind' => 'admission', 'item_name' => 'Standard',
-                    'quantity' => $places, 'currency' => 'EUR', 'unit_gross' => '12.00', 'line_gross' => $places * 12];
+                    'quantity' => $places, 'currency' => 'EUR', 'unit_net' => '12.00', 'line_net' => $places * 12, 'tax_type' => 'exempt', 'unit_gross' => '12.00', 'line_gross' => $places * 12];
                 $db->insertObject('#__jem_register_items', $item);
             }
             if ($isArea) {
@@ -126,7 +138,7 @@ try {
         $quantity = match ($case) { 'partial', 'classic_partial', 'unpriced_event_now_priced' => 1, 'zero' => 0, 'excess' => 5, default => 4 };
         $preview = $method->invoke($model, $events, $registrations, $quantity, true);
         $assert($snapshot() === $before, $case . ': preview wrote data');
-        if (in_array($case, ['partial', 'zero', 'excess', 'series_unequal'], true)) {
+        if (in_array($case, ['zero', 'excess'], true)) {
             $assert($preview === false, $case . ': invalid preview accepted');
             $results[$case] = ['refused' => true, 'error' => $model->getError()];
             continue;
@@ -148,19 +160,21 @@ try {
         }
         $assert($saved === 101, $case . ': save failed: ' . $model->getError());
         $after = $db->setQuery('SELECT * FROM #__jem_register WHERE id = 101')->loadObject();
-        $assert((int) $after->status === (in_array($case, ['classic_partial', 'unpriced_event_now_priced'], true) ? 1 : -1), $case . ': wrong status');
-        $assert((int) $after->places === ($isPriced ? 4 : (in_array($case, ['classic_partial', 'unpriced_event_now_priced'], true) ? 3 : 0)), $case . ': wrong quantity');
-        $assert((string) $after->grand_total === '48.00' && $after->payment_state === ($case === 'external_payment_preserved' ? 'paid' : null), $case . ': financial data changed');
+        $assert((int) $after->status === (in_array($case, ['partial', 'classic_partial', 'unpriced_event_now_priced'], true) ? 1 : -1), $case . ': wrong status');
+        $assert((int) $after->places === ($case === 'partial' ? 3 : ($isPriced ? 4 : (in_array($case, ['classic_partial', 'unpriced_event_now_priced'], true) ? 3 : 0))), $case . ': wrong quantity');
+        $assert((string) $after->grand_total === ($case === 'partial' ? '36.00' : '48.00') && $after->payment_state === ($case === 'external_payment_preserved' ? 'paid' : null), $case . ': financial data changed');
         $active = (int) $db->setQuery('SELECT COALESCE(SUM(places), 0) FROM #__jem_register WHERE status = 1 AND waiting = 0')->loadResult();
-        $assert($active === (in_array($case, ['classic_partial', 'unpriced_event_now_priced'], true) ? 3 : 0), $case . ': active capacity wrong');
+        $assert($active === ($case === 'series_unequal' ? 2 : (in_array($case, ['partial', 'classic_partial', 'unpriced_event_now_priced'], true) ? 3 : 0)), $case . ': active capacity wrong');
         if ($isPriced) {
             $lines = $db->setQuery('SELECT registration_revision, quantity, line_gross FROM #__jem_register_items WHERE register_id = 101 ORDER BY registration_revision')->loadAssocList();
-            $assert(count($lines) === 2 && (int) $lines[0]['quantity'] === 4 && (int) $lines[1]['quantity'] === 4, $case . ': commercial history changed');
+            $assert(count($lines) === 2 && (int) $lines[0]['quantity'] === 4 && (int) $lines[1]['quantity'] === ($case === 'partial' ? 3 : 4), $case . ': commercial history changed');
+            if ($case !== 'partial') {
             try {
                 (new JemRegistrationService($db))->save((object) ['id' => 101, 'event' => 11, 'uid' => 42, 'places' => 4, 'status' => 1]);
                 throw new RuntimeException('Reactivation should be refused');
             } catch (RuntimeException $e) {
                 $assert(str_contains($e->getMessage(), 'reactivated from a current quote'), $case . ': unexpected reactivation result');
+            }
             }
         }
         if ($isArea) {
@@ -175,7 +189,7 @@ try {
             'events' => count($preview['events'])];
     }
     // Exercise the actual frontend response guard after an event changes back to classic mode.
-    class JemHelper { public static function config(): object { return (object) []; } }
+    // JemHelper above supplies presentation settings and the open-window fixture.
     $guardModel = new class extends JemModelEvent {
         public function getItem($pk = null) { return $this->_db->setQuery('SELECT * FROM #__jem_events WHERE id = 11')->loadObject(); }
         protected function getAuthoritativeRegistrationEvents(array $candidates, $primaryEvent, $userId = 0, $allowOwnedCancellation = false) { return $candidates; }
@@ -207,7 +221,8 @@ try {
                 public function getModel($name): object { return new class { public function getListRecurrenceEventsbyId(...$args): array { return []; } }; }
                 public function loadTemplate($name): string {
                     $base = $this->root . '/site/views/event/tmpl/';
-                    return $this->render($base . (str_starts_with($this->layout, 'responsive/') ? 'responsive/' : '') . 'default_' . $name . '.php');
+                    $path = $base . (str_starts_with($this->layout, 'responsive/') ? 'responsive/' : '') . 'default_' . $name . '.php';
+                    return $this->render(is_file($path) ? $path : $base . 'default_' . $name . '.php');
                 }
                 public function escape($text): string { return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); }
                 public function render(string $path): string { ob_start(); include $path; return ob_get_clean(); }
@@ -226,7 +241,7 @@ try {
                 $status = match ($case) { 'priced_waiting' => 2, 'priced_invited' => 0, 'priced_cancelled' => -1, default => 1 };
                 $view->registration = (object) ['id' => 101, 'status' => $status, 'places' => 4,
                     'pricing_mode' => in_array($case, ['unpriced_priced_event', 'classic_existing'], true) ? 'classic' : 'multiple',
-                    'comment' => '<script>bad()</script>'];
+                    'uid' => 0, 'comment' => '<script>bad()</script>'];
                 $view->isregistered = $status;
                 $view->registers = [$view->registration];
                 $view->registereduser = 0;
@@ -248,13 +263,13 @@ try {
                 'attend_enabled' => $count('//input[@name="reg_check" and @value="1" and not(@disabled)]') === 1,
                 'editable_quantity' => $count('//input[@name="cancelplaces" and @type="number"]') === 1,
                 'cancel_selected' => $count('//input[@name="reg_check" and @value="-1" and @checked]') === 1,
-                'fixed_quantity' => $xpath->evaluate('string(//input[@name="cancelplaces" and @type="hidden"]/@value)'),
+                'fixed_quantity' => $xpath->evaluate('string(//input[@name="cancelplaces" and (@type="hidden" or @readonly)]/@value)'),
                 'submit' => $count('//*[@id="jem_send_attend" and not(@disabled)]') === 1,
                 'dialog' => $count('//dialog[contains(@class,"jem-cancellation-dialog")]') === 1,
                 'editable_areas' => $count('//input[@data-cancel-area]'),
                 'script' => $count('//script'),
                 'series' => $count('//input[@name="reg_check_series"]'),
-                'notice' => str_contains($html, Text('COM_JEM_PRICED_REGISTRATION_REQUIRES_ORDER')),
+                'notice' => str_contains($html, Text('COM_JEM_ORDER_EXISTING')),
             ];
             $htmlPages[$key] = $html;
         }

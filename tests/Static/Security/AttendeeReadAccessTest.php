@@ -24,7 +24,7 @@ final class AttendeeReadAccessTest extends TestCase
         self::assertStringContainsString("Text::_('JERROR_ALERTNOAUTHOR'), 403", $view);
     }
 
-    public function testAttendeeModelUsesThePersistedOwnerAndFailsClosed(): void
+    public function testAttendeeModelUsesDedicatedManagementPermissionAndFailsClosed(): void
     {
         $model = $this->read('/site/models/attendees.php');
         $setId = $this->method($model, 'setId');
@@ -37,7 +37,7 @@ final class AttendeeReadAccessTest extends TestCase
         self::assertStringContainsString('$this->_total      = null;', $setId);
         self::assertStringContainsString('$this->_pagination = null;', $setId);
         self::assertStringContainsString('$event = $this->getEvent();', $permission);
-        self::assertStringContainsString("\$user->can('edit', 'event', (int) \$event->id, (int) \$event->created_by)", $permission);
+        self::assertStringContainsString('JemAttendeeEditorAccess::canManage($user)', $permission);
         self::assertStringNotContainsString("\$user->can('edit', 'event', \$this->_id, \$user->id)", $model);
         self::assertStringContainsString('$canManage = $this->canManageAttendees($user);', $attendeesWhere);
         self::assertStringContainsString("\$where[] = '1 = 0';", $attendeesWhere);
@@ -106,8 +106,8 @@ final class AttendeeReadAccessTest extends TestCase
         ) as $path) {
             $source = $this->read($path);
 
-            self::assertStringContainsString("authorise('core.manage', 'com_jem')", $source, $path);
-            self::assertStringContainsString("authorise('jem.attendees.manage', 'com_jem')", $source, $path);
+            self::assertStringNotContainsString("authorise('core.manage', 'com_jem')", $source, $path);
+            self::assertStringContainsString('JemAttendeeEditorAccess::canManage($user)', $source, $path);
         }
     }
 

@@ -12,6 +12,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
 require_once __DIR__ . '/registrationquantity.class.php';
+require_once __DIR__ . '/registrationrebooking.class.php';
 require_once __DIR__ . '/invitationpolicy.class.php';
 require_once __DIR__ . '/invitationschema.class.php';
 require_once __DIR__ . '/registrationaccesspolicy.class.php';
@@ -138,6 +139,18 @@ final class JemRegistrationService
                     }
                     $rowOptions['capacityAllocations'] = $options['capacityAllocationsByEvent'][$eventId];
                 }
+                if (isset($options['commercialLinesByEvent'][$eventId])) {
+                    $rowOptions['commercialLines'] = $options['commercialLinesByEvent'][$eventId];
+                    $rowOptions['forceRevision'] = true;
+                    $rowOptions['protectAdmission'] = true;
+                    $rowOptions['partialCancellation'] = true;
+                }
+                if (isset($options['seatSelectionByEvent'])) {
+                    unset($rowOptions['seatSelection']);
+                    if (array_key_exists($eventId, $options['seatSelectionByEvent'])) {
+                        $rowOptions['seatSelection'] = $options['seatSelectionByEvent'][$eventId];
+                    }
+                }
                 $results[] = $this->saveLocked($before, $row, $rowOptions);
             }
 
@@ -178,6 +191,11 @@ final class JemRegistrationService
         }
 
         $after = $this->normaliseRow($before, $data, $options);
+        if ((int) $after->status === 1 && (!is_object($before) || (int) $before->status === -1)
+            && (int) ($options['actorId'] ?? 0) === (int) $after->uid
+            && in_array($options['source'] ?? '', ['site.event.registration_response', 'site.event.priced_order'], true)) {
+            JemRegistrationRebooking::assertAllowed($this->db, (int) $after->event, (int) $after->uid);
+        }
         if (!empty($before->invitation_key)) {
             if ((int) $after->places > (int) $before->invitation_quantity) {
                 throw new DomainException('COM_JEM_INV_QUANTITY_FIXED');
@@ -197,6 +215,19 @@ final class JemRegistrationService
         $this->assertQuantityPolicy($after, $before);
         $after = $this->applyCapacityPolicy($before, $after, $options);
         $capacity = $this->prepareCapacityAllocations($before, $after, $options);
+        $seating = null;
+        $seatService = null;
+        $capacityEvent = $capacity['event'] ?? null;
+        if ($capacityEvent && (json_decode((string) ($capacityEvent->venue_snapshot ?? ''), true)['seating']['schema'] ?? '') === 'jem-event-seating/v1') {
+            require_once __DIR__ . '/eventseating.class.php';
+            $seatService = new JemEventSeating($this->db);
+            $seating = $seatService->prepare($capacityEvent, $before, $after, $capacity['rows'], $options);
+            if ($seating !== null) {
+                $options['changeSnapshot']['seating'] = [
+                    'before' => $seating['before'], 'after' => $seating['after'],
+                ];
+            }
+        }
         $oldStatus = is_object($before) ? JemRegistrationTransition::logicalStatus($before) : null;
         $newStatus = JemRegistrationTransition::logicalStatus($after);
         $hasCommercialLines = array_key_exists('commercialLines', $options);
@@ -214,7 +245,7 @@ final class JemRegistrationService
             || ($oldStatus === JemRegistrationTransition::NOT_ATTENDING
                 && $newStatus !== JemRegistrationTransition::NOT_ATTENDING);
 
-        if ($requiresActiveUser) {
+        if ($requiresActiveUser && !(!empty($options['deskWrite']) && $after->uid === null && !empty($after->guest_name))) {
             if (!empty($after->guest_email) && !empty($after->invitation_key)
                 && (!empty($options['invitationWrite']) || is_object($before))) {
                 JemInvitationPolicy::email($after->guest_email);
@@ -238,18 +269,39 @@ final class JemRegistrationService
         // admission cannot race a change of quantities, status or allocations.
         if (is_object($before) && !empty($options['protectAdmission'])
             && ($oldStatus !== $newStatus || (int) $before->places !== (int) $after->places
-                || !empty($capacity['changed']) || !empty($options['forceRevision']))) {
+                || !empty($capacity['changed']) || !empty($seating['changed']) || !empty($options['forceRevision']))) {
             $entered = (int) $this->db->setQuery('SELECT COALESCE(SUM(quantity), 0) FROM #__jem_ticket_operations'
                 . ' WHERE registration_reference=' . $this->db->quote($before->reference) . " AND action='admission'"
             )->loadResult();
             if ($entered > 0) {
-                throw new DomainException('COM_JEM_RELOCATION_ALREADY_ENTERED');
+                if (empty($options['cancellationWrite'])) {
+                    throw new DomainException('COM_JEM_RELOCATION_ALREADY_ENTERED');
+                }
+                require_once __DIR__ . '/ticketservice.class.php';
+                $areas = [];
+                foreach ($capacity['rows'] as $allocation) {
+                    $key = (int) $allocation['venue_capacity_area_id']
+                        ? 'area:' . $allocation['venue_capacity_area_id'] : 'layout:' . $allocation['venue_layout_id'];
+                    $areas[$key] = (int) $allocation['quantity'];
+                }
+                (new JemTicketService($this->db))->assertCancellationAdmissions($before, $after,
+                    $seating['ids'] ?? null, $areas, $options['commercialLines'] ?? []);
             }
         }
 
+        if (is_object($before) && !empty($options['partialCancellation'])
+            && in_array((string) ($before->payment_state ?? ''), ['paid', 'refund_pending'], true)) {
+            $recorded = (string) $this->db->setQuery('SELECT COALESCE(SUM(amount),0) FROM #__jem_ticket_operations'
+                . ' WHERE registration_reference=' . $this->db->quote($before->reference) . " AND action='payment'")->loadResult();
+            require_once __DIR__ . '/money.class.php';
+            if (JemMoney::fromDecimal($recorded, (string) $before->currency)->minorUnits() === 0) {
+                throw new DomainException('COM_JEM_PRICED_CANCELLATION_REVIEW');
+            }
+        }
         if (is_object($before)) {
             require_once __DIR__ . '/ticketservice.class.php';
             (new JemTicketService($this->db))->reconcile($before, $after);
+            $this->assertCancellationWindow($before, $after);
         }
         if (!empty($after->invitation_key)) {
             $this->updateInvitationPool($before, $after);
@@ -257,6 +309,9 @@ final class JemRegistrationService
         $changedFields = self::changedFields($before, $after);
         if (!empty($capacity['changed'])) {
             $changedFields[] = 'capacity_allocations';
+        }
+        if (!empty($seating['changed'])) {
+            $changedFields[] = 'seat_allocations';
         }
         if (!empty($options['forceRevision']) && !in_array('commercial_items', $changedFields, true)) {
             $changedFields[] = 'commercial_items';
@@ -274,7 +329,7 @@ final class JemRegistrationService
             $after->revision = max(1, (int) ($before->revision ?? 1)) + 1;
             $this->db->updateObject('#__jem_register', $after, 'id', true);
         } else {
-            $after->reference = $this->createUniqueReference();
+            $after->reference = $this->createUniqueReference((int) $after->event);
             $after->created = $now;
             $after->modified = $now;
             $after->revision = 1;
@@ -285,8 +340,12 @@ final class JemRegistrationService
             $after->id = (int) $this->db->insertid();
         }
 
+        $options['seatDecision'] = $seating;
         $this->persistCommercialRevision($before, $after, $options, $now);
         $this->persistCapacityAllocations($after, (array) ($capacity['rows'] ?? array()), $now);
+        if ($seating !== null) {
+            $seatService->persist($after, $seating);
+        }
 
         $action = (string) ($options['action'] ?? self::inferAction($before, $after));
         $history = $this->createHistoryRow(
@@ -531,6 +590,10 @@ final class JemRegistrationService
             $this->db->insertObject('#__jem_register_history', $history);
         }
 
+        $capacityEvent = $this->loadCapacityEvent($eventId);
+        if ($capacityEvent && (json_decode((string) ($capacityEvent->venue_snapshot ?? ''), true)['seating']['schema'] ?? '') === 'jem-event-seating/v1') {
+            $this->db->setQuery('DELETE FROM #__jem_event_seats WHERE event_id = ' . $eventId)->execute();
+        }
         $query = $this->db->getQuery(true)
             ->delete($this->db->quoteName('#__jem_register'))
             ->where($this->db->quoteName('event') . ' = ' . $eventId);
@@ -613,7 +676,16 @@ final class JemRegistrationService
                 }
             }
         }
-        $after->uid = !empty($after->guest_email) ? null : (int) ($after->uid ?? 0);
+        if (!empty($options['deskWrite']) && empty($input->uid) && !$before) {
+            $after->guest_name = trim((string) ($input->guest_name ?? ''));
+            $after->guest_email = !empty($input->guest_email) ? trim((string) $input->guest_email) : null;
+            if ($after->guest_name === '' || mb_strlen($after->guest_name) > 255
+                || ($after->guest_email !== null && !filter_var($after->guest_email, FILTER_VALIDATE_EMAIL))) {
+                throw new DomainException('COM_JEM_DESK_GUEST_INVALID');
+            }
+        }
+        $deskGuest = !empty($options['deskWrite']) && empty($input->uid) && !empty($after->guest_name);
+        $after->uid = !empty($after->guest_email) || $deskGuest ? null : (int) ($after->uid ?? 0);
         $after->places = JemRegistrationQuantity::parse($after->places ?? 1);
         $after->status = (int) ($after->status ?? JemRegistrationTransition::ATTENDING);
         $after->waiting = !empty($after->waiting) ? 1 : 0;
@@ -728,6 +800,12 @@ final class JemRegistrationService
             throw new RuntimeException('A priced registration revision cannot have an empty commercial snapshot.');
         }
 
+        $seatDecision = $options['seatDecision'] ?? null;
+        if ($seatDecision !== null && (int) $after->status === 1 && empty($after->waiting)) {
+            require_once __DIR__ . '/seattariffs.class.php';
+            $lines = JemSeatTariffs::bind($lines, $seatDecision['after'],
+                JemSeatTariffs::areas($this->db, (int) $after->event), $options['seatPriceSelection'] ?? null);
+        }
         $admissionQuantity = 0;
         foreach (array_values($lines) as $offset => $source) {
             $source = (object) (array) $source;
@@ -893,6 +971,52 @@ final class JemRegistrationService
         }
 
         throw new RuntimeException('Event capacity would be exceeded.');
+    }
+
+    /**
+     * Enforce the event cancellation window for every writer, including administrators.
+     *
+     * @param object $before Stored reservation while the event and reservation are locked.
+     * @param object $after Proposed reservation, with its final status and quantity.
+     * @return void
+     * @throws DomainException When an existing reservation would be released outside its window.
+     */
+    private function assertCancellationWindow(object $before, object $after): void
+    {
+        $oldStatus = JemRegistrationTransition::logicalStatus($before);
+        $newStatus = JemRegistrationTransition::logicalStatus($after);
+        if (!in_array($oldStatus, [JemRegistrationTransition::ATTENDING, JemRegistrationTransition::WAITING_LIST], true)) {
+            return;
+        }
+        $releases = JemRegistrationTransition::activePlaces($after) < JemRegistrationTransition::activePlaces($before)
+            || !in_array($newStatus, [JemRegistrationTransition::ATTENDING, JemRegistrationTransition::WAITING_LIST], true)
+            || (int) $after->places < (int) $before->places;
+        if (!$releases) {
+            return;
+        }
+        $event = $this->db->setQuery('SELECT dates,times,start_utc,timezone_mode,timezone,locid,unregistra,unregistra_until'
+            . ' FROM #__jem_events WHERE id=' . (int) $after->event)->loadObject();
+        if (!class_exists('JemHelper')) {
+            require_once dirname(__DIR__) . '/helpers/helper.php';
+        }
+        $now = time();
+        $open = JemHelper::isEventUnregistrationOpen($event, $now);
+        // Cancellation rule: after an event starts or finishes, only the backend
+        // may cancel unused places, and only before an explicit cancellation deadline.
+        // Without that deadline, the event start remains the cutoff. The frontend
+        // always closes at event start; recorded admissions above can never be bypassed.
+        // Trust Joomla's client, not a submitted source, actor ID or forced flag.
+        if (!$open && $event && (int) $event->unregistra === 2) {
+            $app = Factory::getApplication();
+            if (method_exists($app, 'isClient') && $app->isClient('administrator')) {
+                $open = JemRegistrationAccessPolicy::unregistrationWindowState(
+                    2, 0, JemHelper::getUtcTimestamp($event->unregistra_until), $now
+                ) === 'open';
+            }
+        }
+        if (!$open) {
+            throw new DomainException('COM_JEM_ERROR_ANNULATION_NOT_ALLOWED');
+        }
     }
 
     /**
@@ -1074,6 +1198,7 @@ final class JemRegistrationService
         return array(
             'rows' => array_values($rows),
             'changed' => $this->capacityFingerprint($previous) !== $this->capacityFingerprint($rows),
+            'event' => $event,
         );
     }
 
@@ -1325,10 +1450,20 @@ final class JemRegistrationService
         }
     }
 
-    private function createUniqueReference()
+    /**
+     * Allocate a new locator using the site's country and letter, preserving existing references.
+     * @param int $eventId Persisted event identifier.
+     * @return string Checked unique candidate; the database also enforces uniqueness.
+     */
+    private function createUniqueReference(int $eventId): string
     {
+        $settings = $this->db->setQuery("SELECT keyname,value FROM #__jem_config WHERE keyname IN ('registration_reference_prefix','defaultCountry')")->loadAssocList('keyname', 'value');
+        $prefix = strtoupper((string) ($settings['registration_reference_prefix'] ?? 'R'));
+        $prefix = preg_match('/^[A-Z]$/D', $prefix) ? $prefix : 'R';
+        $country = strtoupper(trim((string) ($settings['defaultCountry'] ?? '')));
+        $country = preg_match('/^[A-Z]{2}$/D', $country) ? $country : 'ZZ';
         for ($attempt = 0; $attempt < 10; $attempt++) {
-            $reference = JemRegistrationIdentity::generateRegistrationReference();
+            $reference = JemRegistrationIdentity::generateEventRegistrationReference($eventId, $prefix, $country);
             $query = $this->db->getQuery(true)
                 ->select('COUNT(*)')
                 ->from($this->db->quoteName('#__jem_register'))

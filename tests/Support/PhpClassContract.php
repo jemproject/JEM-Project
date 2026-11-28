@@ -34,6 +34,7 @@ final class PhpClassContract
         $tasks = [
             'attendee.json.php' => ['pricingoptions', 'relocationpreview', 'relocationconfirm'],
             'event.json.php' => ['venueconfigurations', 'repairimage'],
+            'seatplans.json.php' => ['area', 'draft', 'save', 'publish'],
         ][basename($bridge)] ?? null;
         if ($tasks !== null) {
             $expected = "<?php defined('_JEXEC') or die; use Joomla\\CMS\\Factory; use Joomla\\CMS\\Language\\Text;"
@@ -41,6 +42,13 @@ final class PhpClassContract
                 . "['" . implode("', '", $tasks) . "'], true)) {"
                 . "throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403); }"
                 . "require_once __DIR__ . '/" . basename($target) . "';";
+        }
+        if (basename($bridge) === 'editattendee.json.php') {
+            $expected = "<?php defined('_JEXEC') or die;"
+                . "if (!in_array(strtolower(Joomla\\CMS\\Factory::getApplication()->input->getCmd('task')), "
+                . "['relocationpreview', 'relocationconfirm'], true)) {"
+                . "throw new RuntimeException('JERROR_ALERTNOAUTHOR', 403); }"
+                . "require_once __DIR__ . '/editattendee.php';";
         }
         Assert::assertSame(
             self::tokens($expected),
@@ -65,6 +73,8 @@ final class PhpClassContract
         $shared = [
             'admin/controllers/invitations.php' => 'controllers/invitations.php',
             'admin/controllers/tickets.php' => 'controllers/tickets.php',
+            'admin/controllers/ticketsale.php' => 'controllers/ticketsale.php',
+            'admin/controllers/seating.php' => 'controllers/seating.php',
             'admin/models/invitations.php' => 'models/invitations.php',
             'admin/models/registrationstatus.php' => 'models/registrationstatus.php',
         ];

@@ -8,6 +8,12 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Component\ComponentHelper;
+
+use Joomla\CMS\Table\Viewlevel;
+
+use Joomla\CMS\Table\Usergroup;
+
 use Joomla\CMS\Factory;
 use Joomla\Archive\Archive;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
@@ -122,6 +128,7 @@ class JemModelSampledata extends BaseDatabaseModel
                     $this->_db->execute();
                 }
             }
+            $this->initialiseDemoClubTariffs();
             $this->initialiseEventCurrencies();
             $this->rebuildEventUtcDates();
             $this->assignCurrentUserId();
@@ -341,6 +348,47 @@ class JemModelSampledata extends BaseDatabaseModel
             ),
             $sql
         );
+    }
+
+    /**
+     * Activate the optional Club Teatro showcase tariff with real Joomla group/access IDs.
+     * No user is enrolled automatically and no component permissions are granted.
+     * Existing non-demo groups and access levels are not modified.
+     *
+     * @return void
+     */
+    private function initialiseDemoClubTariffs(): void
+    {
+        $db = $this->_db;
+        $codes = ['jem-demo-central-club', 'jem-demo-left-club', 'jem-demo-right-club'];
+        $where = 'code IN (' . implode(',', array_map([$db, 'quote'], $codes)) . ')';
+        if (!(int) $db->setQuery('SELECT COUNT(*) FROM #__jem_event_prices WHERE ' . $where)->loadResult()) {
+            return;
+        }
+        $title = 'Club Teatro (JEM demo)';
+        $groupId = (int) $db->setQuery('SELECT id FROM #__usergroups WHERE title=' . $db->quote($title))->loadResult();
+        if (!$groupId) {
+            $group = new Usergroup($db);
+            $group->title = $title;
+            $group->parent_id = (int) ComponentHelper::getParams('com_users')->get('new_usertype', 2);
+            if (!$group->check() || !$group->store()) {
+                throw new RuntimeException('Could not create the demo ticket group.');
+            }
+            $groupId = (int) $group->id;
+        }
+        $levelId = (int) $db->setQuery('SELECT id FROM #__viewlevels WHERE title=' . $db->quote($title)
+            . ' AND rules=' . $db->quote(json_encode([$groupId])))->loadResult();
+        if (!$levelId) {
+            $level = new Viewlevel($db);
+            $level->title = $title;
+            $level->rules = json_encode([$groupId]);
+            if (!$level->check() || !$level->store()) {
+                throw new RuntimeException('Could not create the demo ticket access level.');
+            }
+            $levelId = (int) $level->id;
+        }
+        $db->setQuery('UPDATE #__jem_event_prices SET user_group_id=' . $groupId
+            . ', access_level_id=' . $levelId . ', published=1 WHERE ' . $where)->execute();
     }
 
     /**
@@ -866,6 +914,9 @@ class JemModelSampledata extends BaseDatabaseModel
         // child tables while events, venues and categories appear empty. Those
         // rows can collide with the explicit stable IDs used by Sample Data.
         foreach (array(
+            '#__jem_event_seats',
+            '#__jem_seat_plan_seats',
+            '#__jem_seat_plans',
             '#__jem_notifications_attempts',
             '#__jem_notifications',
             '#__jem_register_items',
@@ -976,6 +1027,7 @@ class JemModelSampledata extends BaseDatabaseModel
             '#__jem_venue_layouts',
             '#__jem_event_space_layouts',
             '#__jem_venue_capacity_areas',
+            '#__jem_seat_plans',
         ) as $table) {
             $query = $db->getQuery(true);
             $query->update($table);

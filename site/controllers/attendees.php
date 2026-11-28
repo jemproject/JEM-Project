@@ -15,7 +15,8 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Log\Log;
-
+
+
 use Joomla\Utilities\ArrayHelper;
 
 require_once JPATH_SITE . '/components/com_jem/classes/csv.class.php';
@@ -203,9 +204,11 @@ class JemControllerAttendees extends BaseController
                                     ));
 
                                     if (!$promotion->success) {
-                                        $errMsgs[] = $promotion->reason === 'capacity_exceeded'
-                                            ? Text::_('COM_JEM_WAITINGLIST_PROMOTION_CAPACITY_EXCEEDED')
-                                            : Text::_('COM_JEM_WAITINGLIST_PROMOTION_FAILED');
+                                        $errMsgs[] = Text::_(match ($promotion->reason) {
+                                            'invalid_capacity_configuration' => 'COM_JEM_EVENT_PRICING_ERROR_EXACT_CAPACITY',
+                                            'capacity_exceeded' => 'COM_JEM_WAITINGLIST_PROMOTION_CAPACITY_EXCEEDED',
+                                            default => 'COM_JEM_WAITINGLIST_PROMOTION_FAILED',
+                                        });
                                         ++$error;
                                         continue;
                                     }
@@ -420,9 +423,11 @@ class JemControllerAttendees extends BaseController
         } elseif ($res) {
             $msg = Text::_('COM_JEM_ADDED_TO_ATTENDING');
         } else {
-            $reason = isset($promotion) && $promotion->reason === 'capacity_exceeded'
-                ? Text::_('COM_JEM_WAITINGLIST_PROMOTION_CAPACITY_EXCEEDED')
-                : $model->getError();
+            $reason = match ($promotion->reason ?? '') {
+                'invalid_capacity_configuration' => Text::_('COM_JEM_EVENT_PRICING_ERROR_EXACT_CAPACITY'),
+                'capacity_exceeded' => Text::_('COM_JEM_WAITINGLIST_PROMOTION_CAPACITY_EXCEEDED'),
+                default => $model->getError(),
+            };
             $msg = Text::_('COM_JEM_WAITINGLIST_TOGGLE_ERROR').': '.$reason;
             $type = 'error';
         }

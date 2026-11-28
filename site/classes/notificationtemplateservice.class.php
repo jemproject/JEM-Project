@@ -8,6 +8,8 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Filter\OutputFilter;
+use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Mail\MailTemplate;
@@ -18,6 +20,81 @@ use Joomla\CMS\Uri\Uri;
  */
 final class JemNotificationTemplateService
 {
+    /**
+     * Resolve event text from native data for a single notification recipient.
+     *
+     * Never reuse article text prepared for the sender or a previous recipient.
+     * Apply the existing article/event/blank fallback even when no article is found.
+     * This runs before creating a new snapshot, never while retrying a stored one.
+     *
+     * @param array $values Template values; only existing event text keys change.
+     * @param int $eventId Event being notified.
+     * @param string $languageTag Effective recipient language.
+     * @param object|null $recipient Resolved account record, or null for an external address.
+     * @return array Recipient-specific title/description with all other values preserved.
+     */
+    public static function localiseEventValues(array $values, int $eventId, string $languageTag, ?object $recipient = null): array
+    {
+        if ($eventId < 1 || (!array_key_exists('event_title', $values) && !array_key_exists('event_description', $values))) {
+            return $values;
+        }
+
+        require_once __DIR__ . '/../helpers/helper.php';
+        $user = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById((int) ($recipient->id ?? 0));
+        // An empty set must not trigger the content helper's current-actor fallback.
+        $levels = array_map('intval', $user->getAuthorisedViewLevels()) ?: array(0);
+        $event = self::loadNotificationEvent($eventId);
+        if ($event) {
+            JemHelper::applyAssociatedArticleEventContent($event, $levels, $languageTag);
+        }
+
+        if (array_key_exists('event_title', $values)) {
+            $title = (string) ($event->title ?? '');
+            $parentId = (int) ($event->parent_event_id ?? 0);
+            if ($title !== '' && $parentId > 0 && $parentId !== $eventId) {
+                $parent = self::loadNotificationEvent($parentId, $levels);
+                if ($parent) {
+                    JemHelper::applyAssociatedArticleEventContent($parent, $levels, $languageTag);
+                    if (trim((string) $parent->title) !== '') {
+                        $title = sprintf(self::translateWithEnglishFallback('PLG_JEM_MAILER_SUBEVENT_TITLE', $languageTag), $title, $parent->title);
+                    }
+                }
+            }
+            $values['event_title'] = $title;
+        }
+        if (array_key_exists('event_description', $values)) {
+            $text = (string) ($event->introtext ?? '') . (string) ($event->fulltext ?? '');
+            $values['event_description'] = OutputFilter::cleanText($text);
+        }
+
+        return $values;
+    }
+
+    /**
+     * Load a fresh event without sharing mutable article content between recipients.
+     *
+     * @param int $eventId Source event.
+     * @param array|null $levels When loading extra programme context, require visible event/category levels.
+     * @return object|null Native event text, or null when unavailable.
+     */
+    private static function loadNotificationEvent(int $eventId, ?array $levels = null): ?object
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $query = $db->getQuery(true)
+            ->select('e.id, e.title, e.alias, e.article_id, e.attribs, e.introtext, e.fulltext, e.datimage, e.parent_event_id')
+            ->from($db->quoteName('#__jem_events', 'e'))
+            ->where('e.id = ' . $eventId);
+        if ($levels !== null) {
+            $ids = implode(',', array_map('intval', $levels));
+            $query->where('e.access IN (' . $ids . ')')
+                ->where('EXISTS (SELECT 1 FROM #__jem_cats_event_relations r'
+                    . ' INNER JOIN #__jem_categories c ON c.id=r.catid'
+                    . ' WHERE r.itemid=e.id AND c.published=1 AND c.access IN (' . $ids . '))');
+        }
+
+        return $db->setQuery($query)->loadObject() ?: null;
+    }
+
     /**
      * Whether the installed JEM Mailer files provide the requested language.
      */

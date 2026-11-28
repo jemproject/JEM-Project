@@ -33,10 +33,10 @@ final class PricedFrontendCancellationTest extends TestCase
     public static function operations(): iterable
     {
         foreach (['single', 'multiple', 'priced', 'waiting', 'areas', 'series_equal', 'classic_full',
-            'classic_partial', 'event_now_classic', 'external_payment_preserved', 'unpriced_event_now_priced'] as $case) {
+            'classic_partial', 'partial', 'series_unequal', 'event_now_classic', 'external_payment_preserved', 'unpriced_event_now_priced'] as $case) {
             yield $case => [$case, true];
         }
-        foreach (['partial', 'zero', 'excess', 'no_confirmation', 'changed_revision', 'series_unequal'] as $case) {
+        foreach (['zero', 'excess', 'no_confirmation', 'changed_revision'] as $case) {
             yield $case => [$case, false];
         }
     }
@@ -48,13 +48,13 @@ final class PricedFrontendCancellationTest extends TestCase
         $result = self::report()['cases'][$case];
         if (!$success) { self::assertTrue($result['refused']); return; }
         self::assertTrue($result['saved']);
-        $partial = in_array($case, ['classic_partial', 'unpriced_event_now_priced'], true);
+        $partial = in_array($case, ['partial', 'classic_partial', 'unpriced_event_now_priced'], true);
         self::assertSame($partial ? 1 : -1, $result['status']);
-        self::assertSame($partial ? 3 : 0, $result['active_places']);
+        self::assertSame($case === 'series_unequal' ? 2 : ($partial ? 3 : 0), $result['active_places']);
         self::assertSame($partial ? 'places_changed' : 'cancelled', $result['history_action']);
         self::assertSame(4, $result['history_old_places']);
         self::assertSame($case === 'external_payment_preserved' ? 'paid' : null, $result['payment_state']);
-        self::assertSame('48.00', $result['amount']);
+        self::assertSame($case === 'partial' ? '36.00' : '48.00', $result['amount']);
     }
 
     /** @return iterable<string, array{string, string}> Native layout and booking scenario. */
@@ -77,7 +77,8 @@ final class PricedFrontendCancellationTest extends TestCase
         $classic = str_starts_with($case, 'classic_');
         $inactive = in_array($case, ['priced_new', 'priced_cancelled', 'priced_closed', 'requested_no_answer_closed'], true);
         self::assertSame($classic, $form['attend_enabled']);
-        self::assertSame(!$classic, $form['notice']);
+        // Existing bookings may now be extended; the obsolete blanket read-only notice is absent.
+        self::assertSame(in_array($case, ['priced_waiting', 'priced_invited'], true), $form['notice']);
         self::assertSame(!$inactive, $form['submit']);
         self::assertSame(!$inactive, $form['dialog']);
         self::assertSame(0, $form['script']);

@@ -7,6 +7,11 @@ use PHPUnit\Framework\TestCase;
 final class NetworkAndLatencyGuardrailTest extends TestCase
 {
     private const ALLOWED_CLIENT_NETWORK_CALLS = array(
+        // Same-origin sector reads and editor writes. Stored event/venue ACL and POST tokens are checked server-side.
+        'media/js/event-seat-picker.js:fetch',
+        'media/js/frontend-order.js:fetch',
+        'media/js/seat-selection.js:fetch',
+        'media/js/seatplan-editor.js:fetch',
         'admin/views/attendee/tmpl/default.php:fetch',
         'admin/views/categories/tmpl/default.php:fetch',
         'admin/views/event/tmpl/edit_capacity.php:fetch',
@@ -22,6 +27,8 @@ final class NetworkAndLatencyGuardrailTest extends TestCase
         'media/js/registration-cancellation.js:fetch',
         // Local ticket operations and relocation preview/confirm; POST with CSRF and ACL checks.
         'media/js/ticket-desk.js:fetch',
+        // Same-origin cashier sale/OTP forms, authenticated POST with CSRF and per-event financial ACL.
+        'media/js/ticket-sale.js:fetch',
         'media/js/registration-relocation.js:fetch',
         'media/js/attachments.js:fetch',
         // Same-origin POST to the CSRF/ACL-protected image filename check; no upload.

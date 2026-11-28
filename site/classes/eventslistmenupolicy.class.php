@@ -7,11 +7,81 @@
 
 defined('_JEXEC') or die;
 
+require_once __DIR__ . '/eventrelationshipfilter.class.php';
+
 /**
  * Normalises the Events List menu date and ordering options.
  */
 final class JemEventslistMenuPolicy
 {
+    /**
+     * Available programme/recurrence display modes for the Events List selector.
+     *
+     * @return array<string, string> Stored values mapped to language keys.
+     */
+    public static function eventTreeOptions(): array
+    {
+        return JemEventRelationshipFilter::treeOptions();
+    }
+
+    /**
+     * Reject unsupported or structured hierarchy values.
+     *
+     * @param mixed $value Requested or configured value.
+     * @param string $fallback Validated menu default for invalid visitor input.
+     * @return string Supported hierarchy mode.
+     */
+    public static function normaliseEventTree($value, string $fallback = 'calendar'): string
+    {
+        return JemEventRelationshipFilter::normaliseTree($value, $fallback);
+    }
+
+    /**
+     * Resolve optional visitor input without overriding a hidden menu filter.
+     *
+     * @param object $app Application with input and user state.
+     * @param object $params Menu parameters; event_tree_mode remains the default.
+     * @param string $context Events List menu/request context.
+     * @return string Effective mode, also retained for pagination and load-more.
+     */
+    public static function resolveEventTree($app, $params, string $context): string
+    {
+        $default = self::normaliseEventTree($params->get('event_tree_mode', 'calendar'));
+        if ((int) $params->get('show_event_tree_filter', 0) !== 1) {
+            return $default;
+        }
+
+        $key = 'com_jem.eventslist.' . $context . '.event_tree.' . $default;
+        $value = JemFilterInput::state($app, $key, 'filter_event_tree', $default, 'string', true);
+        $value = self::normaliseEventTree($value, $default);
+        $app->setUserState($key, $value);
+
+        return $value;
+    }
+
+    /**
+     * Resolve series input only when the menu exposes the selector.
+     *
+     * @param object $app Application with input and user state.
+     * @param object $params Events List menu parameters.
+     * @param string $context Menu/request context, shared by pagination and load-more.
+     * @return string Validated series mode; hidden filters always use the menu default.
+     */
+    public static function resolveEventSeries($app, $params, string $context): string
+    {
+        $default = JemEventRelationshipFilter::normaliseSeries($params->get('event_series_mode', 'all'));
+        if ((int) $params->get('show_event_series_filter', 0) !== 1) {
+            return $default;
+        }
+
+        $key = 'com_jem.eventslist.' . $context . '.event_series.' . $default;
+        $value = JemFilterInput::state($app, $key, 'filter_event_series', $default, 'string', true);
+        $value = JemEventRelationshipFilter::normaliseSeries($value, $default);
+        $app->setUserState($key, $value);
+
+        return $value;
+    }
+
     /**
      * Preserve the three date-filter states defined by issue #2121:
      * empty (unrestricted), zero (today), and a positive day offset.

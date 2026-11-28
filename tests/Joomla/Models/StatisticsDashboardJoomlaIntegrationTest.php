@@ -14,6 +14,11 @@ final class StatisticsDashboardJoomlaIntegrationTest extends JoomlaTestCase
     public function testInstalledDashboardQueriesCurrentSchemaWithoutChangingData(): void
     {
         self::bootJoomlaSite();
+        // Currency formatting needs the language normally loaded during the web application lifecycle.
+        $language = Joomla\CMS\Language\Language::getInstance('en-GB');
+        Joomla\CMS\Factory::getApplication()->loadLanguage($language);
+        Joomla\CMS\Factory::$language = $language;
+
 
         $modelPath = getenv('JEM_TEST_SOURCE') === '1'
             ? JEM_TEST_ROOT . '/admin/models/statistics.php'

@@ -169,7 +169,7 @@ class com_jemInstallerScript
             "global_display" => "1",
             "global_editevent_starttime_limit" => "0",
             "global_editevent_endtime_limit" => "23",
-            "global_editevent_minutes_block" => "1",
+            "global_editevent_minutes_block" => "5",
             "global_regname" => "1",
             "global_show_archive_icon" => "1",
             "global_show_filter" => "1",
@@ -443,6 +443,8 @@ class com_jemInstallerScript
             $this->repair510NotificationSchema();
             $this->repair510PricingSchema();
             $this->repair510TicketSchema();
+            $this->repair510LocatorSchema();
+            $this->repair510SeatPlanSchema();
             require_once JPATH_SITE . '/components/com_jem/classes/invitationschema.class.php';
             JemInvitationSchema::ensure(Factory::getContainer()->get('DatabaseDriver'));
             require_once JPATH_SITE . '/components/com_jem/classes/registrationrelocation.class.php';
@@ -926,7 +928,7 @@ CREATE TABLE IF NOT EXISTS `#__jem_notifications` (
 `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 `notification_uuid` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
 `registration_id` INT(11) UNSIGNED NOT NULL DEFAULT '0',
-`registration_reference` VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+`registration_reference` VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
 `registration_revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
 `event_id` INT(11) UNSIGNED NOT NULL DEFAULT '0',
 `reminder_definition_id` INT(11) UNSIGNED NULL DEFAULT NULL,
@@ -1130,9 +1132,62 @@ SQL;
     }
 
     /**
-     * Ensure the additive ticket operations ledger also exists on beta-to-beta updates.
+     * Ensure additive seating tables exist when an earlier beta already ran 5.1.0.sql.
      * @return void
      */
+    private function repair510SeatPlanSchema(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $path = JPATH_ADMINISTRATOR . '/components/com_jem/sql/seatplans.mysql.utf8.sql';
+        if (!is_file($path)) {
+            throw new RuntimeException('JEM seating schema file is missing.');
+        }
+        foreach (explode(';', (string) file_get_contents($path)) as $statement) {
+            if (trim($statement) !== '') {
+                $db->setQuery($statement)->execute();
+            }
+        }
+        $prices = $db->getTableColumns('#__jem_event_prices');
+        if (!isset($prices['is_default'])) {
+            $db->setQuery('ALTER TABLE #__jem_event_prices ADD COLUMN is_default TINYINT(1) NOT NULL DEFAULT 0')->execute();
+        }
+        $columns = $db->getTableColumns('#__jem_event_seats');
+        if (!isset($columns['ticket_reference'])) {
+            $db->setQuery('ALTER TABLE #__jem_event_seats ADD COLUMN ticket_reference VARCHAR(29)'
+                . ' CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL, ADD UNIQUE KEY idx_event_seat_ticket (ticket_reference)')->execute();
+        }
+    }
+
+    /**
+     * Widen existing prerelease locator columns without changing issued values or nullability.
+     * @return void
+     */
+    private function repair510LocatorSchema(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        foreach (['register' => 'reference', 'register_history' => 'registration_reference',
+            'notifications' => 'registration_reference', 'ticket_operations' => 'registration_reference'] as $table => $name) {
+            $columns = $db->getTableColumns('#__jem_' . $table, false);
+            $column = $columns[$name] ?? null;
+            if (!$column || !preg_match('/^varchar\((\d+)\)$/i', (string) $column->Type, $match)) {
+                throw new RuntimeException('JEM reservation locator schema is incomplete.');
+            }
+            if ((int) $match[1] >= 29) {
+                continue;
+            }
+            $definition = ' VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin';
+            $definition .= strtoupper((string) $column->Null) === 'YES' ? ' NULL' : ' NOT NULL';
+            if ($column->Default !== null) {
+                $definition .= ' DEFAULT ' . $db->quote((string) $column->Default);
+            } elseif (strtoupper((string) $column->Null) === 'YES') {
+                $definition .= ' DEFAULT NULL';
+            }
+            $db->setQuery('ALTER TABLE ' . $db->quoteName('#__jem_' . $table)
+                . ' MODIFY ' . $db->quoteName($name) . $definition)->execute();
+        }
+    }
+
+    /** Ensure reservation QR operations remain available after same-version beta updates. */
     private function repair510TicketSchema(): void
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -1142,13 +1197,14 @@ CREATE TABLE IF NOT EXISTS `#__jem_ticket_operations` (
     `operation_reference` varchar(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `registration_id` int(11) unsigned NOT NULL,
-    `registration_reference` varchar(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `registration_reference` varchar(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `registration_revision` int(10) unsigned NOT NULL,
     `event_id` int(11) unsigned NOT NULL,
     `event_title` varchar(255) NOT NULL DEFAULT '',
     `action` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `quantity` int(10) unsigned NOT NULL DEFAULT '0',
     `allocations` text NOT NULL,
+    `seat_ids` text NULL DEFAULT NULL,
     `amount` decimal(15,2) NULL DEFAULT NULL,
     `currency` char(3) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     `method` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
@@ -1162,6 +1218,35 @@ CREATE TABLE IF NOT EXISTS `#__jem_ticket_operations` (
 ) ENGINE=InnoDB;
 SQL
         )->execute();
+        $db->setQuery(<<<'SQL'
+CREATE TABLE IF NOT EXISTS `#__jem_ticket_sales` (
+    `operation_reference` varchar(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `actor_user_id` int(11) unsigned NOT NULL,
+    `event_id` int(11) unsigned NOT NULL,
+    `user_id` int(11) unsigned DEFAULT NULL,
+    `guest_name` varchar(255) NOT NULL DEFAULT '',
+    `guest_email` varchar(255) DEFAULT NULL,
+    `email_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+    `otp_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+    `otp_expires` datetime DEFAULT NULL,
+    `otp_attempts` tinyint(3) unsigned NOT NULL DEFAULT '0',
+    `otp_sent_at` datetime DEFAULT NULL,
+    `verified_at` datetime DEFAULT NULL,
+    `consumed_at` datetime DEFAULT NULL,
+    `review_json` mediumtext DEFAULT NULL,
+    `registration_id` int(11) unsigned DEFAULT NULL,
+    `created` datetime NOT NULL,
+    PRIMARY KEY (`operation_reference`),
+    KEY `idx_ticket_sale_actor` (`actor_user_id`,`created`),
+    KEY `idx_ticket_sale_holder` (`user_id`,`otp_sent_at`),
+    KEY `idx_ticket_sale_registration` (`registration_id`)
+) ENGINE=InnoDB;
+SQL
+        )->execute();
+        $columns = $db->getTableColumns('#__jem_ticket_operations', false);
+        if (!isset($columns['seat_ids'])) {
+            $db->setQuery('ALTER TABLE #__jem_ticket_operations ADD COLUMN seat_ids TEXT NULL DEFAULT NULL AFTER allocations')->execute();
+        }
     }
 
     /**
@@ -1765,7 +1850,7 @@ SQL
             $this->setRegistrationSchemaReady($db, false);
             $columns = array_change_key_case($db->getTableColumns($registerTable, false), CASE_LOWER);
             $definitions = array(
-                'reference' => "VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL AFTER `comment`",
+                'reference' => "VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL AFTER `comment`",
                 'created'   => "DATETIME NULL DEFAULT NULL AFTER `reference`",
                 'modified'  => "DATETIME NULL DEFAULT NULL AFTER `created`",
                 'revision'  => "INT(10) UNSIGNED NOT NULL DEFAULT '1' AFTER `modified`",
@@ -1905,7 +1990,7 @@ SQL
             . $db->quoteName('id') . ' BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,'
             . $db->quoteName('operation_reference') . ' VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,'
             . $db->quoteName('registration_id') . ' INT(11) UNSIGNED NOT NULL,'
-            . $db->quoteName('registration_reference') . ' VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,'
+            . $db->quoteName('registration_reference') . ' VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,'
             . $db->quoteName('revision') . ' INT(10) UNSIGNED NOT NULL,'
             . $db->quoteName('event_id') . " INT(11) UNSIGNED NOT NULL DEFAULT '0',"
             . $db->quoteName('event_title') . " VARCHAR(255) NOT NULL DEFAULT '',"
@@ -2128,7 +2213,7 @@ SQL
             $db->setQuery(
                 'ALTER TABLE ' . $db->quoteName('#__jem_register')
                 . ' MODIFY ' . $db->quoteName('reference')
-                . ' VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL'
+                . ' VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL'
             );
             $db->execute();
         }
@@ -3759,6 +3844,28 @@ SQL
     {
         // obsolete files
         $files = array(
+            // The 5.0.2 backend-only default-column helper is no longer used by 5.1.
+            '/media/com_jem/js/admin-table-columns.js',
+            // Removed 4.x resources retained by Joomla on an upgrade; leave user files and overrides alone.
+            '/administrator/components/com_jem/models/fields/customcolor.php',
+            '/administrator/components/com_jem/sql/updates/mysql/4.0b2.sql',
+            '/administrator/components/com_jem/sql/updates/mysql/4.0b4.sql',
+            '/components/com_jem/classes/iCalcreator.class.php',
+            '/media/com_jem/css/backend-responsive.css',
+            '/media/com_jem/css/colorpicker-responsive.css',
+            '/media/com_jem/css/colorpicker.css',
+            '/media/com_jem/images/clear.webp',
+            '/media/com_jem/images/defaultcolor.webp',
+            '/media/com_jem/js/colorpicker.js',
+            '/media/com_jem/js/osmreload.js',
+            '/media/com_jem/js/settings.js',
+            '/modules/mod_jem/language/index.html',
+            '/modules/mod_jem_banner/language/index.html',
+            '/modules/mod_jem_cal/language/index.html',
+            '/modules/mod_jem_jubilee/language/index.html',
+            '/modules/mod_jem_map/language/index.html',
+            '/modules/mod_jem_teaser/language/index.html',
+            '/modules/mod_jem_wide/language/index.html',
             '/administrator/components/com_jem/help/images/administrator.gif',
             '/administrator/components/com_jem/help/images/checked_out.png',
             '/administrator/components/com_jem/help/images/icon-32-attention.png',
@@ -4208,6 +4315,7 @@ SQL
             '#__jem_links',
             '#__jem_registration_history',
             '#__jem_ticket_operations',
+            '#__jem_ticket_sales',
             '#__jem_register_history',
             '#__jem_reminders',
             '#__jem_notification_attempts',
@@ -4221,6 +4329,9 @@ SQL
             '#__jem_config',
             '#__jem_types',
             '#__jem_tax_rates',
+            '#__jem_event_seats',
+            '#__jem_seat_plan_seats',
+            '#__jem_seat_plans',
             '#__jem_venue_capacity_areas',
             '#__jem_venue_profile_spaces',
             '#__jem_venue_layouts',

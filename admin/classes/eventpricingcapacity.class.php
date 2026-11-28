@@ -30,6 +30,9 @@ class JemEventPricingCapacityService
      */
     public static function populateFormItem(object $item): void
     {
+        $seatSnapshot = self::decodeSnapshot((string) ($item->venue_snapshot ?? ''));
+        $item->seating_enabled = !empty($seatSnapshot['seating']) ? 1 : 0;
+        $item->seating_reserved_ids = json_encode($seatSnapshot['seating']['reserved'] ?? []);
         $item->capacity_pools = array();
         $item->event_prices = array();
         $item->pricing_requirements = self::getVenueRequirements((int) ($item->locid ?? 0));
@@ -161,6 +164,9 @@ class JemEventPricingCapacityService
      */
     public static function prepareEventData(array &$data, int $eventId): array
     {
+        $seatEnabled = array_key_exists('seating_enabled', $data) ? (bool) $data['seating_enabled'] : null;
+        $seatReserved = $data['seating_reserved_ids'] ?? null;
+        unset($data['seating_enabled'], $data['seating_reserved_ids']);
         $poolsSubmitted = array_key_exists('capacity_pools', $data);
         $pricesSubmitted = array_key_exists('event_prices', $data);
         $allocationSubmitted = array_key_exists('venue_allocation_mode', $data);
@@ -191,6 +197,10 @@ class JemEventPricingCapacityService
         $data['locid'] = (int) ($data['locid'] ?? ($existing['locid'] ?? 0));
 
         $storedSnapshot = self::decodeSnapshot($existing['venue_snapshot'] ?? '');
+        $seatEnabled ??= !empty($storedSnapshot['seating']);
+        if ($seatEnabled !== !empty($storedSnapshot['seating']) && $eventId > 0 && self::hasRegistrations($eventId)) {
+            throw new InvalidArgumentException(Text::_('COM_JEM_SEATING_CONFIGURATION_LOCKED'));
+        }
         $storedAllocationMode = strtolower(trim((string) ($existing['venue_allocation_mode'] ?? '')));
         if (!in_array($storedAllocationMode, array('none', 'profile', 'custom'), true)) {
             $storedAllocationMode = $storedSnapshot ? 'profile' : 'none';
@@ -208,6 +218,9 @@ class JemEventPricingCapacityService
         }
         $data['venue_allocation_mode'] = $allocationMode;
         $data['capacity_mode'] = $capacityMode;
+        if ($seatEnabled && ($allocationMode === 'none' || $capacityMode !== 'areas')) {
+            throw new InvalidArgumentException(Text::_('COM_JEM_SEATING_AREAS_REQUIRED'));
+        }
 
         $pricingActive = $mode !== self::MODE_CLASSIC;
         $physicalActive = $allocationMode !== 'none';
@@ -314,7 +327,8 @@ class JemEventPricingCapacityService
         if ($selectionChanged && !$reload) {
             throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_PRICING_ERROR_RELOAD_REQUIRED'));
         }
-        $reload = $eventId === 0 || !$storedSnapshot || $reload || $venueChanged || $selectionChanged;
+        $reload = $eventId === 0 || !$storedSnapshot || $reload || $venueChanged || $selectionChanged
+            || ($seatEnabled !== !empty($storedSnapshot['seating']));
         if ($reload && $eventId > 0 && self::hasCommercialRegistrations($eventId)) {
             throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_PRICING_ERROR_RELOAD_REGISTERED'));
         }
@@ -326,6 +340,37 @@ class JemEventPricingCapacityService
             ? JemVenueCapacityService::buildEventSnapshot($venueId, $submittedAssignmentIds)
             : $storedSnapshot;
         $snapshot['country_code'] = $requirements['country_code'];
+        if ($seatEnabled) {
+            require_once JPATH_SITE . '/components/com_jem/classes/eventseating.class.php';
+            $seatService = new JemEventSeating(Factory::getContainer()->get('DatabaseDriver'));
+            $seatIds = $seatReserved === null ? ($storedSnapshot['seating']['reserved'] ?? [])
+                : json_decode((string) $seatReserved, true);
+            if (!is_array($seatIds)) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_SEATING_INVALID_SELECTION'));
+            }
+            try {
+                $snapshot = empty($snapshot['seating']) ? $seatService->pin($snapshot, $seatIds)
+                    : $seatService->reserve($snapshot, $seatIds);
+            } catch (DomainException | InvalidArgumentException $error) {
+                throw new InvalidArgumentException(Text::_($error->getMessage()));
+            }
+            if ($eventId > 0 && self::hasRegistrations($eventId)
+                && ($snapshot['seating'] !== ($storedSnapshot['seating'] ?? []))) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_SEATING_CONFIGURATION_LOCKED'));
+            }
+            if (count($snapshot['seating']['reserved']) !== (int) ($data['reservedplaces'] ?? 0)) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_SEATING_RESERVED_COUNT'));
+            }
+            // Physical disabled positions remain drawn but cannot be sold as available places.
+            $data['maxplaces'] = (int) $snapshot['selected_capacity'];
+            if ($data['maxplaces'] < 1) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_SEATING_NO_USABLE_SEATS'));
+            }
+        } elseif (!empty($snapshot['seating'])) {
+            // Disabling numbering requires rebuilding the original quantity capacities.
+            $snapshot = JemVenueCapacityService::buildEventSnapshot($venueId, $submittedAssignmentIds);
+            $snapshot['country_code'] = $requirements['country_code'];
+        }
         $data['pricing_country_code'] = $pricingActive ? $requirements['country_code'] : '';
         $snapshotCapacity = self::snapshotCapacity($snapshot);
         $eventCapacity = self::normaliseUnsignedInteger($data['maxplaces'] ?? 0, true);
@@ -351,6 +396,7 @@ class JemEventPricingCapacityService
 
         $context['reload'] = $reload;
         $context['snapshot'] = $snapshot;
+        $context['seating_changed'] = ($storedSnapshot['seating'] ?? null) !== ($snapshot['seating'] ?? null);
         $context['assignments'] = $reload
             ? self::assignmentRowsFromSnapshot($snapshot)
             : ($storedAssignmentRows ?: self::assignmentRowsFromSnapshot($snapshot));
@@ -545,6 +591,11 @@ class JemEventPricingCapacityService
             $db->transactionStart();
         }
         try {
+            // The parent event UPDATE holds its row lock until this transaction commits.
+            // Recheck here to cover a booking arriving after form validation.
+            if (!empty($context['seating_changed']) && self::hasRegistrations($eventId)) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_SEATING_CONFIGURATION_LOCKED'));
+            }
             self::saveEventAssignments($eventId, (array) ($context['assignments'] ?? array()));
             if (empty($context['pricing_active'])) {
                 if ($manageTransaction) {
@@ -975,6 +1026,7 @@ class JemEventPricingCapacityService
                 'max_age'           => $maxAge,
                 'access_level_id'   => self::normaliseNullableId($row['access_level_id'] ?? ($stored['access_level_id'] ?? null)),
                 'user_group_id'     => self::normaliseNullableId($row['user_group_id'] ?? ($stored['user_group_id'] ?? null)),
+                'is_default'        => !empty($row['is_default']) ? 1 : 0,
                 'verification_mode' => $verificationMode,
                 'published'         => !empty($row['published']) ? 1 : 0,
             );
@@ -1498,12 +1550,12 @@ class JemEventPricingCapacityService
                 'capacity_pool_id', 'code', 'name', 'description', 'amount', 'tax_rate_id',
                 'quota', 'min_quantity', 'max_quantity', 'available_from', 'available_until',
                 'min_age', 'max_age', 'access_level_id', 'user_group_id',
-                'verification_mode', 'published',
+                'verification_mode', 'is_default', 'published',
             );
         $integerFields = array(
             'venue_capacity_area_id', 'venue_layout_id', 'venue_layout_revision', 'capacity',
             'published', 'capacity_pool_id', 'tax_rate_id', 'quota', 'min_quantity',
-            'max_quantity', 'min_age', 'max_age', 'access_level_id', 'user_group_id',
+            'max_quantity', 'min_age', 'max_age', 'access_level_id', 'user_group_id', 'is_default',
         );
         $canonical = array();
         foreach ($rows as $row) {

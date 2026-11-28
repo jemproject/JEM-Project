@@ -88,7 +88,7 @@ final class AutomaticCleanupTest extends TestCase
             'com_jem' => new Joomla\CMS\Component\ComponentRecord(['params' => '{}']),
         ]);
         foreach ([
-            'jem_events' => 'id INT PRIMARY KEY, title VARCHAR(255) DEFAULT \'Test\', published INT DEFAULT 1, dates DATE, enddates DATE, parent_event_id INT DEFAULT 0, recurrence_first_id INT DEFAULT 0, recurrence_number INT DEFAULT 0, recurrence_type INT DEFAULT 0, recurrence_limit_date DATE, recurrence_limit INT DEFAULT 0, recurrence_byday VARCHAR(40), recurrence_bylastday VARCHAR(40), recurrence_counter INT DEFAULT 0, INDEX(parent_event_id)',
+            'jem_events' => 'id INT PRIMARY KEY, title VARCHAR(255) DEFAULT \'Test\', published INT DEFAULT 1, dates DATE, enddates DATE, parent_event_id INT DEFAULT 0, recurrence_first_id INT DEFAULT 0, recurrence_number INT DEFAULT 0, recurrence_type INT DEFAULT 0, recurrence_limit_date DATE, recurrence_limit INT DEFAULT 0, recurrence_byday VARCHAR(40), recurrence_bylastday VARCHAR(40), recurrence_counter INT DEFAULT 0, capacity_mode VARCHAR(20) DEFAULT \'event\', venue_snapshot TEXT, maxplaces INT DEFAULT 20, waitinglist INT DEFAULT 0, minbookeduser INT DEFAULT 1, maxbookeduser INT DEFAULT 5, INDEX(parent_event_id)',
             'jem_config' => 'keyname VARCHAR(100) PRIMARY KEY, value TEXT',
             'jem_attachments' => 'id INT PRIMARY KEY, object VARCHAR(255), file VARCHAR(255)',
             'jem_links' => 'id INT PRIMARY KEY, event_id INT, url VARCHAR(255)',
@@ -109,6 +109,8 @@ final class AutomaticCleanupTest extends TestCase
             $this->sql('CREATE TABLE #__' . $name . ' (' . $columns . ') ENGINE=InnoDB');
         }
         if ($this->hierarchy) {
+            preg_match('/CREATE TABLE IF NOT EXISTS `#__jem_ticket_operations`.*?;\s/s', file_get_contents(JEM_TEST_ROOT . '/admin/sql/install.mysql.utf8.sql'), $operations);
+            $this->sql($operations[0]);
             preg_match('/CREATE TABLE IF NOT EXISTS `#__jem_register_history`.*?;\s/s', file_get_contents(JEM_TEST_ROOT . '/admin/sql/install.mysql.utf8.sql'), $match);
             $this->sql($match[0]);
         }
@@ -163,7 +165,7 @@ final class AutomaticCleanupTest extends TestCase
     public function testDailyDeleteUsesTablesAndRealFinder(): void
     {
         JemHelper::cleanup();
-        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'));
+        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'), implode('; ', JemLog::$messages));
         foreach (['finder_links' => 'link_id', 'jem_links' => 'event_id', 'jem_cats_event_relations' => 'itemid', 'jem_register' => 'event'] as $table => $column) {
             self::assertSame([2], array_map('intval', $this->db->setQuery('SELECT ' . $column . ' FROM #__' . $table)->loadColumn()));
         }
@@ -225,7 +227,7 @@ final class AutomaticCleanupTest extends TestCase
     {
         $this->db->failSql = 'DELETE FROM `#__finder_links_terms`';
         JemHelper::cleanup();
-        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'));
+        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'), implode('; ', JemLog::$messages));
         self::assertFileDoesNotExist($this->root . '/files/event1/test.pdf');
         self::assertSame(1, (int) $this->value('SELECT COUNT(*) FROM #__finder_links WHERE link_id=1'));
         self::assertStringContainsString('rebuild the Smart Search index', implode('\n', JemLog::$messages));
@@ -237,7 +239,7 @@ final class AutomaticCleanupTest extends TestCase
     {
         (new ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, []);
         JemHelper::cleanup();
-        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'));
+        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'), implode('; ', JemLog::$messages));
         self::assertSame([], $this->notifications);
     }
 
@@ -363,7 +365,7 @@ final class AutomaticCleanupTest extends TestCase
     public function testManualDeletionRetainsItsAuditContext(): void
     {
         $table = new JemTableEvent($this->db);
-        self::assertTrue($table->delete(1));
+        self::assertTrue($table->delete(1), (string) $table->getError());
         if ($this->hierarchy) {
             self::assertSame(['actor_user_id' => 7, 'source' => 'administrator.event.delete'], $this->db->setQuery('SELECT actor_user_id,source FROM #__jem_register_history')->loadAssoc());
         }

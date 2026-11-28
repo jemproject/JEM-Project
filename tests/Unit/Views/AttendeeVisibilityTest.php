@@ -146,11 +146,11 @@ final class AttendeeVisibilityTest extends TestCase
         }
     }
 
-    public function testEventManagersReuseTheExistingEventPermission(): void
+    public function testReservationManagersUseTheDedicatedGlobalPermission(): void
     {
         $source = (string) file_get_contents(JEM_TEST_ROOT . '/site/views/event/view.html.php');
         self::assertStringContainsString(
-            "\$permissions->canEditAttendees = \$user->can('edit', 'event', \$item->id, \$item->created_by);",
+            "\$permissions->canEditAttendees = JemAttendeeEditorAccess::canManage(\$user);",
             $source
         );
         self::assertStringContainsString('$this->permissions    = $permissions;', $source);

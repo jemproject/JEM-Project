@@ -106,7 +106,8 @@ class JemControllerEditattendee extends BaseController
                     'admissions' => $app->input->post->get('admissions', [], 'array'),
                     'reason' => $app->input->post->getString('relocation_reason'),
                     'choice' => $app->input->post->getCmd('relocation_choice', 'standard'),
-                    'accepted' => $app->input->post->getBool('relocation_accepted')];
+                    'accepted' => $app->input->post->getBool('relocation_accepted'),
+                    'seats' => $app->input->post->get('seat_selection', '', 'raw')];
                 $review = $service->preview($id, $input, $actor);
                 $token = bin2hex(random_bytes(24));
                 $app->getSession()->set($key, ['input' => $input, 'review' => $review, 'token' => $token,

@@ -11,6 +11,11 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 
+require_once JPATH_SITE . '/components/com_jem/classes/desksale.class.php';
+if ((new JemDeskSale(Factory::getContainer()->get('DatabaseDriver')))->events(Factory::getApplication()->getIdentity())) {
+    echo '<p><a class="btn btn-primary" href="' . htmlspecialchars(Route::_('index.php?option=com_jem&view=ticketsale'), ENT_QUOTES, 'UTF-8')
+        . '">' . Text::_('COM_JEM_DESK_TITLE') . '</a></p>';
+}
 $report = $this->report;
 $filters = $report['filters'];
 $options = $report['options'];

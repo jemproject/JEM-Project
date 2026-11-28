@@ -86,12 +86,13 @@ final class AreaCancellationTest extends TestCase
         JemRegistrationCancellation::reduce($this->event(), $this->registration(4, -1), 2, [], ['area:1' => 4]);
     }
 
-    public function testPricedPartialCancellationRequiresFullCancellation(): void
+    public function testPricedPartialCancellationUsesTheSeparateCommercialRevision(): void
     {
         $registration = $this->registration();
         $registration->pricing_mode = 'single';
-        $this->expectExceptionMessage('COM_JEM_PRICED_CANCELLATION_FULL_ONLY');
-        JemRegistrationCancellation::reduce($this->event('classic'), $registration, 2, [], []);
+        $result = JemRegistrationCancellation::reduce($this->event('classic'), $registration, 2, [], []);
+        self::assertSame(2, $result['places']);
+        self::assertSame(1, $result['status']);
     }
 
     public function testClassicCannotSilentlyIgnoreAreaSelection(): void

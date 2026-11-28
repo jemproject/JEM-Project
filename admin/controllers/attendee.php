@@ -17,6 +17,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Response\JsonResponse;
+use Joomla\CMS\Log\Log;
 
 /**
  * Controller: Attendee
@@ -71,7 +72,8 @@ class JemControllerAttendee extends BaseController
                     'admissions' => $app->input->post->get('admissions', [], 'array'),
                     'reason' => $app->input->post->getString('relocation_reason'),
                     'choice' => $app->input->post->getCmd('relocation_choice', 'standard'),
-                    'accepted' => $app->input->post->getBool('relocation_accepted')];
+                    'accepted' => $app->input->post->getBool('relocation_accepted'),
+                    'seats' => $app->input->post->get('seat_selection', '', 'raw')];
                 $review = $service->preview($id, $input, $actor);
                 $token = bin2hex(random_bytes(24));
                 $session->set($key, ['input' => $input, 'review' => $review, 'token' => $token,
@@ -381,7 +383,14 @@ class JemControllerAttendee extends BaseController
             $data = $this->getModel('attendee')->getPricingData($eventId, $userId, $registrationId);
             echo new JsonResponse($data);
         } catch (Throwable $e) {
-            echo new JsonResponse($e);
+            try {
+                // Do not log request values, SQL contents, personal data or tokens.
+                JemHelper::addLogEntry(sprintf('Pricing options failed: %s (code %s) in %s:%d.',
+                    get_class($e), (string) $e->getCode(), basename($e->getFile()), $e->getLine()), __METHOD__, Log::ERROR);
+            } catch (Throwable $loggingError) {
+                // A logging failure must not expose the original exception in the response.
+            }
+            echo new JsonResponse(null, Text::_('COM_JEM_PRICING_OPTIONS_ERROR'), true, true);
         }
 
         $app->close();

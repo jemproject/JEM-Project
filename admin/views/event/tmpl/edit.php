@@ -788,6 +788,7 @@ $this->document->addStyleDeclaration('
                                 <li><div class="label-form"><?php echo $this->form->renderfield('maxbookeduser'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('reservedplaces'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('waitinglist'); ?></div></li>
+                                <li><div class="label-form"><?php echo $this->form->renderfield('waitinglist_promotion'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('requestanswer'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('seriesbooking'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('singlebooking'); ?></div></li>

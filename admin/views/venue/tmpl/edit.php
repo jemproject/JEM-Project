@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
+
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -1052,7 +1054,15 @@ Text::script('JCANCEL');
             <!-- START OF LEFT DIV -->
             <!-- <div class="width-55 fltlft"> -->
 
-                <?php echo HTMLHelper::_('uitab.startTabSet', 'myTab', ['active' => 'info', 'recall' => !empty($this->item->id), 'breakpoint' => 768]); ?>
+                <?php
+                $requestedVenueTab = Factory::getApplication()->input->getCmd('active_tab', '');
+                $explicitVenueTab = in_array($requestedVenueTab, ['info', 'image', 'capacity', 'attachments', 'permissions'], true);
+                echo HTMLHelper::_('uitab.startTabSet', 'myTab', [
+                    'active' => $explicitVenueTab ? $requestedVenueTab : 'info',
+                    'recall' => !$explicitVenueTab && !empty($this->item->id),
+                    'breakpoint' => 768,
+                ]);
+                ?>
                 <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'info', Text::_('COM_JEM_DETAILS')); ?>
                     <fieldset class="adminform">
                         <ul class="adminformlist jem-venue-identity-fields">

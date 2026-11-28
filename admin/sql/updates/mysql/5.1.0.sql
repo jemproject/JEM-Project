@@ -36,16 +36,16 @@ ALTER TABLE `#__jem_venues` ADD INDEX `idx_parent_venue` (`parent_venue_id`, `ve
 -- PHP postflight performs the idempotent reference and baseline-history
 -- backfill before registration writes are enabled.
 
-ALTER TABLE `#__jem_register` ADD COLUMN `reference` VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL AFTER `comment` /** CAN FAIL **/;
+ALTER TABLE `#__jem_register` ADD COLUMN `reference` VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL AFTER `comment` /** CAN FAIL **/;
 ALTER TABLE `#__jem_register` ADD COLUMN `created` DATETIME NULL DEFAULT NULL AFTER `reference` /** CAN FAIL **/;
 ALTER TABLE `#__jem_register` ADD COLUMN `modified` DATETIME NULL DEFAULT NULL AFTER `created` /** CAN FAIL **/;
 ALTER TABLE `#__jem_register` ADD COLUMN `revision` INT(10) UNSIGNED NOT NULL DEFAULT '1' AFTER `modified` /** CAN FAIL **/;
 
 RENAME TABLE `#__jem_registration_history` TO `#__jem_register_history` /** CAN FAIL **/;
 
-CREATE TABLE IF NOT EXISTS `#__jem_register_history` (`id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT, `operation_reference` VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `registration_id` INT(11) UNSIGNED NOT NULL, `registration_reference` VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `revision` INT(10) UNSIGNED NOT NULL, `event_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `event_title` VARCHAR(255) NOT NULL DEFAULT '', `action` VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `old_status` TINYINT(3) NULL DEFAULT NULL, `new_status` TINYINT(3) NULL DEFAULT NULL, `old_places` INT(11) NULL DEFAULT NULL, `new_places` INT(11) NULL DEFAULT NULL, `old_user_id` INT(11) NULL DEFAULT NULL, `new_user_id` INT(11) NULL DEFAULT NULL, `actor_user_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `source` VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `reason_code` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL, `forced` TINYINT(1) NOT NULL DEFAULT '0', `changed_fields` TEXT NULL DEFAULT NULL, `occurred` DATETIME NOT NULL, PRIMARY KEY (`id`), UNIQUE KEY `idx_history_registration_revision` (`registration_id`,`revision`), UNIQUE KEY `idx_history_operation_registration` (`operation_reference`,`registration_id`), KEY `idx_history_reference_occurred` (`registration_reference`,`occurred`), KEY `idx_history_operation` (`operation_reference`), KEY `idx_history_event_occurred` (`event_id`,`occurred`), KEY `idx_history_actor_occurred` (`actor_user_id`,`occurred`), KEY `idx_history_action_occurred` (`action`,`occurred`), KEY `idx_history_source_occurred` (`source`,`occurred`), KEY `idx_history_status_occurred` (`new_status`,`occurred`), KEY `idx_history_occurred` (`occurred`)) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS `#__jem_register_history` (`id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT, `operation_reference` VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `registration_id` INT(11) UNSIGNED NOT NULL, `registration_reference` VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `revision` INT(10) UNSIGNED NOT NULL, `event_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `event_title` VARCHAR(255) NOT NULL DEFAULT '', `action` VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `old_status` TINYINT(3) NULL DEFAULT NULL, `new_status` TINYINT(3) NULL DEFAULT NULL, `old_places` INT(11) NULL DEFAULT NULL, `new_places` INT(11) NULL DEFAULT NULL, `old_user_id` INT(11) NULL DEFAULT NULL, `new_user_id` INT(11) NULL DEFAULT NULL, `actor_user_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `source` VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `reason_code` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL, `forced` TINYINT(1) NOT NULL DEFAULT '0', `changed_fields` TEXT NULL DEFAULT NULL, `occurred` DATETIME NOT NULL, PRIMARY KEY (`id`), UNIQUE KEY `idx_history_registration_revision` (`registration_id`,`revision`), UNIQUE KEY `idx_history_operation_registration` (`operation_reference`,`registration_id`), KEY `idx_history_reference_occurred` (`registration_reference`,`occurred`), KEY `idx_history_operation` (`operation_reference`), KEY `idx_history_event_occurred` (`event_id`,`occurred`), KEY `idx_history_actor_occurred` (`actor_user_id`,`occurred`), KEY `idx_history_action_occurred` (`action`,`occurred`), KEY `idx_history_source_occurred` (`source`,`occurred`), KEY `idx_history_status_occurred` (`new_status`,`occurred`), KEY `idx_history_occurred` (`occurred`)) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS `#__jem_notifications` (`id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT, `notification_uuid` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `registration_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `registration_reference` VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `event_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `ticket_id` BIGINT(20) UNSIGNED NULL DEFAULT NULL COMMENT 'Reserved for a future individual ticket/QR phase', `notification_type` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `recipient_type` VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'user', `recipient_user_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `recipient_name` VARCHAR(255) NOT NULL DEFAULT '', `recipient_email` VARCHAR(320) NOT NULL, `requested_language` VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `resolved_language` VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'en-GB', `language_source` VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'fallback', `fallback_reason` VARCHAR(255) NOT NULL DEFAULT '', `template_id` VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `subject` TEXT NOT NULL, `body` MEDIUMTEXT NOT NULL, `htmlbody` MEDIUMTEXT NULL DEFAULT NULL, `payload_json` MEDIUMTEXT NULL DEFAULT NULL, `attachments_json` MEDIUMTEXT NULL DEFAULT NULL COMMENT 'Reserved for a future individual ticket/PDF phase', `content_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `state` VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'queued', `scheduled_at` DATETIME NULL DEFAULT NULL, `queued_at` DATETIME NULL DEFAULT NULL, `processing_started_at` DATETIME NULL DEFAULT NULL, `sent_at` DATETIME NULL DEFAULT NULL, `failed_at` DATETIME NULL DEFAULT NULL, `cancelled_at` DATETIME NULL DEFAULT NULL, `next_attempt_at` DATETIME NULL DEFAULT NULL, `attempt_count` INT(10) UNSIGNED NOT NULL DEFAULT '0', `max_attempts` INT(10) UNSIGNED NOT NULL DEFAULT '4', `idempotency_key` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `resend_of` BIGINT(20) UNSIGNED NULL DEFAULT NULL, `source` VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `created_by` INT(11) UNSIGNED NOT NULL DEFAULT '0', `created` DATETIME NOT NULL, `modified` DATETIME NOT NULL, PRIMARY KEY (`id`), UNIQUE KEY `idx_notification_uuid` (`notification_uuid`), UNIQUE KEY `idx_notification_idempotency` (`idempotency_key`), KEY `idx_notification_registration_created` (`registration_id`,`created`), KEY `idx_notification_reference_created` (`registration_reference`,`created`), KEY `idx_notification_event_created` (`event_id`,`created`), KEY `idx_notification_recipient_created` (`recipient_user_id`,`created`), KEY `idx_notification_email_created` (`recipient_email`(191),`created`), KEY `idx_notification_state_attempt` (`state`,`next_attempt_at`), KEY `idx_notification_resend_of` (`resend_of`), KEY `idx_notification_created` (`created`)) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS `#__jem_notifications` (`id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT, `notification_uuid` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `registration_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `registration_reference` VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `event_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `ticket_id` BIGINT(20) UNSIGNED NULL DEFAULT NULL COMMENT 'Reserved for a future individual ticket/QR phase', `notification_type` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `recipient_type` VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'user', `recipient_user_id` INT(11) UNSIGNED NOT NULL DEFAULT '0', `recipient_name` VARCHAR(255) NOT NULL DEFAULT '', `recipient_email` VARCHAR(320) NOT NULL, `requested_language` VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `resolved_language` VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'en-GB', `language_source` VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'fallback', `fallback_reason` VARCHAR(255) NOT NULL DEFAULT '', `template_id` VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `subject` TEXT NOT NULL, `body` MEDIUMTEXT NOT NULL, `htmlbody` MEDIUMTEXT NULL DEFAULT NULL, `payload_json` MEDIUMTEXT NULL DEFAULT NULL, `attachments_json` MEDIUMTEXT NULL DEFAULT NULL COMMENT 'Reserved for a future individual ticket/PDF phase', `content_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `state` VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'queued', `scheduled_at` DATETIME NULL DEFAULT NULL, `queued_at` DATETIME NULL DEFAULT NULL, `processing_started_at` DATETIME NULL DEFAULT NULL, `sent_at` DATETIME NULL DEFAULT NULL, `failed_at` DATETIME NULL DEFAULT NULL, `cancelled_at` DATETIME NULL DEFAULT NULL, `next_attempt_at` DATETIME NULL DEFAULT NULL, `attempt_count` INT(10) UNSIGNED NOT NULL DEFAULT '0', `max_attempts` INT(10) UNSIGNED NOT NULL DEFAULT '4', `idempotency_key` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `resend_of` BIGINT(20) UNSIGNED NULL DEFAULT NULL, `source` VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', `created_by` INT(11) UNSIGNED NOT NULL DEFAULT '0', `created` DATETIME NOT NULL, `modified` DATETIME NOT NULL, PRIMARY KEY (`id`), UNIQUE KEY `idx_notification_uuid` (`notification_uuid`), UNIQUE KEY `idx_notification_idempotency` (`idempotency_key`), KEY `idx_notification_registration_created` (`registration_id`,`created`), KEY `idx_notification_reference_created` (`registration_reference`,`created`), KEY `idx_notification_event_created` (`event_id`,`created`), KEY `idx_notification_recipient_created` (`recipient_user_id`,`created`), KEY `idx_notification_email_created` (`recipient_email`(191),`created`), KEY `idx_notification_state_attempt` (`state`,`next_attempt_at`), KEY `idx_notification_resend_of` (`resend_of`), KEY `idx_notification_created` (`created`)) ENGINE=InnoDB;
 
 ALTER TABLE `#__jem_notifications` ADD COLUMN `registration_revision` INT(10) UNSIGNED NOT NULL DEFAULT '0' AFTER `registration_reference` /** CAN FAIL **/;
 ALTER TABLE `#__jem_notifications` ADD COLUMN `reminder_definition_id` INT(11) UNSIGNED NULL DEFAULT NULL AFTER `event_id` /** CAN FAIL **/;
@@ -275,13 +275,14 @@ CREATE TABLE IF NOT EXISTS `#__jem_ticket_operations` (
     `operation_reference` varchar(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `registration_id` int(11) unsigned NOT NULL,
-    `registration_reference` varchar(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `registration_reference` varchar(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `registration_revision` int(10) unsigned NOT NULL,
     `event_id` int(11) unsigned NOT NULL,
     `event_title` varchar(255) NOT NULL DEFAULT '',
     `action` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `quantity` int(10) unsigned NOT NULL DEFAULT '0',
     `allocations` text NOT NULL,
+    `seat_ids` text NULL DEFAULT NULL,
     `amount` decimal(15,2) NULL DEFAULT NULL,
     `currency` char(3) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     `method` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
@@ -322,3 +323,80 @@ ALTER TABLE `#__jem_register_history` ADD COLUMN `change_snapshot` MEDIUMTEXT NU
 
 -- Preflight initializes existing children once; repeat installations preserve individual choices.
 ALTER TABLE `#__jem_events` ADD COLUMN `inherit` TINYINT(1) UNSIGNED NOT NULL DEFAULT '0' AFTER `series_order` /** CAN FAIL **/;
+
+CREATE TABLE IF NOT EXISTS `#__jem_seat_plans` (
+    `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+    `venue_layout_id` int(11) unsigned NOT NULL,
+    `revision` int(10) unsigned NOT NULL,
+    `edit_version` int(10) unsigned NOT NULL DEFAULT '1',
+    `published` tinyint(1) NOT NULL DEFAULT '0',
+    `geometry` mediumtext NOT NULL,
+    `created` datetime NOT NULL,
+    `created_by` int(11) unsigned NOT NULL,
+    `modified` datetime NOT NULL,
+    `modified_by` int(11) unsigned NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_seat_plan_revision` (`venue_layout_id`, `revision`),
+    KEY `idx_seat_plan_state` (`venue_layout_id`, `published`, `revision`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `#__jem_seat_plan_seats` (
+    `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+    `plan_id` int(11) unsigned NOT NULL,
+    `area_code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `seat_key` char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `row_label` varchar(32) NOT NULL,
+    `seat_label` varchar(32) NOT NULL,
+    `position_x` decimal(10,2) NOT NULL,
+    `position_y` decimal(10,2) NOT NULL,
+    `seat_size` decimal(5,2) NOT NULL DEFAULT '16.00',
+    `seat_type` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'standard',
+    `disabled` tinyint(1) NOT NULL DEFAULT '0',
+    `counts_capacity` tinyint(1) NOT NULL DEFAULT '1',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `idx_seat_plan_key` (`plan_id`, `seat_key`),
+    KEY `idx_seat_plan_area` (`plan_id`, `area_code`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `#__jem_event_seats` (
+    `event_id` int(11) unsigned NOT NULL,
+    `seat_id` bigint(20) unsigned NOT NULL,
+    `register_id` int(11) unsigned NOT NULL,
+    `registration_revision` int(10) unsigned NOT NULL,
+    `ticket_reference` varchar(29) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL,
+    PRIMARY KEY (`event_id`, `seat_id`),
+    UNIQUE KEY `idx_event_seat_ticket` (`ticket_reference`),
+    KEY `idx_event_seat_owner` (`register_id`, `event_id`)
+) ENGINE=InnoDB;
+
+-- Numbered-seat admission and complete locators; operation references remain unchanged.
+ALTER TABLE `#__jem_ticket_operations` ADD COLUMN `seat_ids` TEXT NULL DEFAULT NULL AFTER `allocations` /** CAN FAIL **/;
+-- Postflight fills legacy NULL references before enforcing NOT NULL. Leave nullability
+-- unspecified here so Joomla does not expect the temporary nullable migration state.
+ALTER TABLE `#__jem_register` MODIFY `reference` VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin;
+ALTER TABLE `#__jem_register_history` MODIFY `registration_reference` VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL;
+ALTER TABLE `#__jem_notifications` MODIFY `registration_reference` VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '';
+ALTER TABLE `#__jem_ticket_operations` MODIFY `registration_reference` VARCHAR(29) CHARACTER SET ascii COLLATE ascii_bin NOT NULL;
+
+CREATE TABLE IF NOT EXISTS `#__jem_ticket_sales` (
+    `operation_reference` varchar(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `actor_user_id` int(11) unsigned NOT NULL,
+    `event_id` int(11) unsigned NOT NULL,
+    `user_id` int(11) unsigned DEFAULT NULL,
+    `guest_name` varchar(255) NOT NULL DEFAULT '',
+    `guest_email` varchar(255) DEFAULT NULL,
+    `email_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+    `otp_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+    `otp_expires` datetime DEFAULT NULL,
+    `otp_attempts` tinyint(3) unsigned NOT NULL DEFAULT '0',
+    `otp_sent_at` datetime DEFAULT NULL,
+    `verified_at` datetime DEFAULT NULL,
+    `consumed_at` datetime DEFAULT NULL,
+    `review_json` mediumtext DEFAULT NULL,
+    `registration_id` int(11) unsigned DEFAULT NULL,
+    `created` datetime NOT NULL,
+    PRIMARY KEY (`operation_reference`),
+    KEY `idx_ticket_sale_actor` (`actor_user_id`,`created`),
+    KEY `idx_ticket_sale_holder` (`user_id`,`otp_sent_at`),
+    KEY `idx_ticket_sale_registration` (`registration_id`)
+) ENGINE=InnoDB;

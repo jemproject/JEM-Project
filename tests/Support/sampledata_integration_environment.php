@@ -85,6 +85,11 @@ namespace {
     final class SampleDataTestApplication
     {
         public array $messages = [];
+
+        public function getDispatcher()
+        {
+            return new \Joomla\Event\Dispatcher();
+        }
         public function getConfig()
         {
             return new \Joomla\Registry\Registry(['tmp_path' => JPATH_ROOT . '/tmp']);

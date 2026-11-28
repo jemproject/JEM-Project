@@ -393,6 +393,9 @@ final class JemReminderService
             $registration->times,
             $language->resolved
         ));
+        $values = JemNotificationTemplateService::localiseEventValues(
+            $values, (int) $registration->event_id, (string) $language->resolved, $language->user
+        );
         $message = JemNotificationTemplateService::renderByLanguageKeys(
             'PLG_JEM_MAILER_USER_REMINDER_SUBJECT',
             'PLG_JEM_MAILER_USER_REMINDER_BODY',

@@ -235,6 +235,13 @@ class JemModelEditevent extends JemModelEvent
         // Convert attrib field to Registry.
         $registry = new Registry();
         $registry->loadString($value->attribs ?? '{}');
+        if (empty($value->id)) {
+            $registry->set('event_show_author', 0);
+            $value->attribs = $registry->toString();
+        }
+        require_once dirname(__DIR__) . '/classes/waitinglistpromotion.class.php';
+        $value->waitinglist_promotion = empty($value->id) ? JemWaitingListPromotion::MODE_AUTOMATIC
+            : JemWaitingListPromotion::eventMode($value, JemHelper::config());
         $value->event_schedule = $registry->get('event_schedule') !== null
             ? json_encode($registry->get('event_schedule')) : '';
         $value->registration_intro = $registry->get('registration_intro', '');

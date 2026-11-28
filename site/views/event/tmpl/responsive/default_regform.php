@@ -16,6 +16,12 @@ use Joomla\CMS\Router\Route;
 
 if ($this->showRegForm && empty($this->print)) :
 
+    if (!empty($this->rebookingBlocked)) {
+        echo '<p class="alert alert-warning">' . Text::_('COM_JEM_REBOOKING_LIMIT') . '</p>';
+        return;
+    }
+
+
     if (in_array((string) ($this->item->pricing_mode ?? 'classic'), array('single', 'multiple', 'priced'), true)
         || in_array((string) ($this->registration->pricing_mode ?? 'classic'), array('single', 'multiple', 'priced'), true)) {
         echo $this->loadTemplate('pricedregform');
@@ -134,7 +140,7 @@ if ($this->showRegForm && empty($this->print)) :
                     switch ($this->isregistered) :
                         case -1:
                             //You are NOT attending
-                            echo Text::_('COM_JEM_YOU_ARE_NOT_ATTENDING');
+                            echo Text::_(!empty($this->hasCancellationHistory) ? 'COM_JEM_RESERVATION_CANCELLED' : 'COM_JEM_YOU_ARE_NOT_ATTENDING');
                             break;
                         case  0:
                             //You're invited

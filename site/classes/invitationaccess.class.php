@@ -46,6 +46,17 @@ final class JemInvitationAccess
             || !in_array((string) ($user->activation ?? ''), ['', '0'], true)) {
             return self::NO_ACCESS;
         }
+        return $this->identityMessage($eventId, $user);
+    }
+
+    /**
+     * Apply the same event/category/type/venue visibility to a trusted buyer identity.
+     * A public guest is permitted here; invitation message() still requires an existing account.
+     * @param int $eventId Event being booked. @param object $user Server-loaded Joomla identity.
+     * @return string Empty when viewable; otherwise the existing access explanation.
+     */
+    public function identityMessage(int $eventId, object $user): string
+    {
         $levels = array_map('intval', $user->getAuthorisedViewLevels());
         $seen = [];
         $current = $eventId;

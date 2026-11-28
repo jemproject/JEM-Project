@@ -2,6 +2,7 @@
 /** @package JEM @license https://www.gnu.org/licenses/gpl-3.0 GNU/GPL */
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -31,7 +32,7 @@ $escape = static fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES | E
                             <p><a href="<?php echo $escape(Route::_(JemOnlineMeeting::route((int) $row->event)
                                 . ((int) $row->uid === 0 ? '&registration_id=' . (int) $row->id : ''))); ?>"><?php echo Text::_('COM_JEM_JOIN_ONLINE'); ?></a></p>
                         <?php endif; ?>
-                        <form method="post" action="<?php echo $escape(Route::_('index.php?option=com_jem&task=invitations.download')); ?>">
+                        <form method="post" action="<?php echo $escape(Route::_('index.php?option=com_jem&task=invitations.download&lang=' . rawurlencode(Factory::getApplication()->getLanguage()->getTag()))); ?>">
                             <input type="hidden" name="id" value="<?php echo (int) $row->id; ?>">
                             <button class="btn btn-secondary"><?php echo Text::_('COM_JEM_TK_DOWNLOAD'); ?></button>
                             <?php echo HTMLHelper::_('form.token'); ?>

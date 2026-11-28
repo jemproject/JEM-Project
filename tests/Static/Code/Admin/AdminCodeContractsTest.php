@@ -10,9 +10,12 @@ final class AdminCodeContractsTest extends TestCase
 {
     /** @var array<string, array{string, string}> Approved format bridges and their targets. */
     private const CONTROLLER_BRIDGES = [
+        'seating.raw.php' => ['seating.php', 'JemControllerSeating'],
+        'seatplans.json.php' => ['seatplans.php', 'JemControllerSeatplans'],
         'attendee.json.php' => ['attendee.php', 'JemControllerAttendee'],
         'event.json.php' => ['event.php', 'JemControllerEvent'],
         'tickets.raw.php' => ['tickets.php', 'JemControllerTickets'],
+        'ticketsale.raw.php' => ['ticketsale.php', 'JemControllerTicketsale'],
         'imagehandler.json.php' => ['imagehandler.php', 'JemControllerImagehandler'],
         'jedreview.json.php' => ['jedreview.php', 'JemControllerJedreview'],
     ];

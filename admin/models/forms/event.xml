@@ -614,6 +614,15 @@
             value="1"
             checked="0"
         />
+        <field name="waitinglist_promotion" type="list"
+            label="COM_JEM_WAITINGLIST_EVENT_MODE"
+            description="COM_JEM_WAITINGLIST_EVENT_MODE_DESC"
+            default="automatic" filter="cmd"
+            showon="waitinglist:1"
+        >
+            <option value="automatic">COM_JEM_WAITINGLIST_EVENT_AUTOMATIC</option>
+            <option value="manual">COM_JEM_WAITINGLIST_EVENT_MANUAL</option>
+        </field>
         <field name="requestanswer" type="checkbox"
             class="inputbox btn-group btn-group-yesno"
             label="COM_JEM_REQUEST_ANSWER_ASSISTENCE"
@@ -678,6 +687,13 @@
             <option value="configured">COM_JEM_EVENT_CAPACITY_MODE_CONFIGURED</option>
             <option value="areas">COM_JEM_EVENT_CAPACITY_MODE_AREAS</option>
         </field>
+        <field name="seating_enabled" type="radio" default="0" filter="integer"
+            layout="joomla.form.field.radio.switcher" label="COM_JEM_SEATING_ENABLED"
+            description="COM_JEM_SEATING_ENABLED_DESC" showon="capacity_mode:areas">
+            <option value="0">JNO</option><option value="1">JYES</option>
+        </field>
+        <field name="seating_reserved_ids" type="EventSeatPicker" default="[]" filter="raw"
+            label="COM_JEM_SEATING_RESERVED_SELECTED" showon="seating_enabled:1" />
         <field name="pricing_mode" type="list"
             default="classic"
             filter="cmd"
@@ -834,6 +850,10 @@
                     label="COM_JEM_EVENT_PRICE_USER_GROUP">
                     <option value="">COM_JEM_EVENT_PRICE_NO_GROUP_RESTRICTION</option>
                 </field>
+                <field name="is_default" type="radio" default="0" class="btn-group btn-group-yesno" filter="integer"
+                    label="COM_JEM_EVENT_PRICE_DEFAULT" description="COM_JEM_EVENT_PRICE_DEFAULT_DESC">
+                    <option value="1">JYES</option><option value="0">JNO</option>
+                </field>
                 <field name="verification_mode" type="list" default="none" filter="cmd"
                     label="COM_JEM_EVENT_PRICE_VERIFICATION">
                     <option value="none">COM_JEM_EVENT_PRICE_VERIFICATION_NONE</option>
@@ -924,6 +944,14 @@
     </fieldset>
 
     <fields name="attribs">
+        <fieldset name="ticket_document_options">
+            <field name="ticket_qr_mode" type="list" default="reservation" validate="options"
+                label="COM_JEM_TK_QR_MODE" description="COM_JEM_TK_QR_MODE_DESC">
+                <option value="reservation">COM_JEM_TK_QR_RESERVATION</option>
+                <option value="seats">COM_JEM_TK_QR_SEATS</option>
+            </field>
+        </fieldset>
+
         <fieldset name="online_meeting_options">
             <field name="online_meeting_access" type="accesslevel" default="1" filter="integer"
                 label="COM_JEM_ONLINE_MEETING_ACCESS" description="COM_JEM_ONLINE_MEETING_ACCESS_DESC" />
@@ -957,8 +985,8 @@
                 default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="1">JSHOW</option>
-                <option value="0">JHIDE</option>
+                <option value="1">JYES</option>
+                <option value="0">JNO</option>
             </field>
             <field name="event_show_venue_name" type="list"
                 label="COM_JEM_EVENT_FIELD_SHOW_VENUE_NAME_LABEL"
@@ -967,8 +995,8 @@
                 class="inputbox btn-group btn-group-yesno"
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option    value="1">JSHOW</option>
-                <option    value="0">JHIDE</option>
+                <option    value="1">JYES</option>
+                <option    value="0">JNO</option>
             </field>
             <field name="event_show_category" type="list"
                 label="COM_JEM_EVENT_FIELD_SHOW_CATEGORY_LABEL"
@@ -977,8 +1005,8 @@
                 default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option    value="1">JSHOW</option>
-                <option    value="0">JHIDE</option>
+                <option    value="1">JYES</option>
+                <option    value="0">JNO</option>
             </field>
             <field name="event_link_category" type="list"
                 label="COM_JEM_EVENT_FIELD_LINK_CATEGORY_LABEL"
@@ -997,8 +1025,8 @@
                 default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option    value="0">JHIDE</option>
-                <option    value="1">JSHOW</option>
+                <option    value="0">JNO</option>
+                <option    value="1">JYES</option>
             </field>
             <field name="event_link_author" type="list"
                 label="COM_JEM_EVENT_FIELD_LINK_AUTHOR_LABEL"
@@ -1016,8 +1044,8 @@
                 default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option    value="0">JHIDE</option>
-                <option    value="1">JSHOW</option>
+                <option    value="0">JNO</option>
+                <option    value="1">JYES</option>
             </field>
             <field name="event_link_contact" type="list"
                 label="COM_JEM_EVENT_FIELD_LINK_CONTACT_LABEL"
@@ -1053,8 +1081,8 @@
                 default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option    value="0">JHIDE</option>
-                <option    value="1">JSHOW</option>
+                <option    value="0">JNO</option>
+                <option    value="1">JYES</option>
             </field>
             <field name="event_show_publish_state" type="list"
                 label="COM_JEM_EVENT_FIELD_SHOW_PUBLISH_STATE_LABEL"
@@ -1062,8 +1090,8 @@
                 default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="0">JHIDE</option>
-                <option value="1">JSHOW</option>
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
             </field>
             <field name="event_show_availability" type="list"
                 label="COM_JEM_EVENT_FIELD_SHOW_AVAILABILITY_LABEL"
@@ -1071,8 +1099,8 @@
                 default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="0">JHIDE</option>
-                <option value="1">JSHOW</option>
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
             </field>
             <field name="event_show_print_icon" type="list"
                 label="JGLOBAL_SHOW_PRINT_ICON_LABEL"
@@ -1080,8 +1108,8 @@
                 default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option    value="0">JHIDE</option>
-                <option    value="1">JSHOW</option>
+                <option    value="0">JNO</option>
+                <option    value="1">JYES</option>
             </field>
             <field name="event_show_email_icon" type="list"
                 label="JGLOBAL_SHOW_EMAIL_ICON_LABEL"
@@ -1089,8 +1117,8 @@
                 default=""
             >
                 <option    value="">JGLOBAL_USE_GLOBAL</option>
-                <option    value="0">JHIDE</option>
-                <option    value="1">JSHOW</option>
+                <option    value="0">JNO</option>
+                <option    value="1">JYES</option>
             </field>
             <field name="event_show_ical_icon" type="list"
                 label="COM_JEM_EVENT_FIELD_SHOW_ICAL_ICON"
@@ -1098,8 +1126,8 @@
                 default=""
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option    value="0">JHIDE</option>
-                <option    value="1">JSHOW</option>
+                <option    value="0">JNO</option>
+                <option    value="1">JYES</option>
             </field>
             <field name="event_show_detailstitle" type="list"
                 label="COM_JEM_DISPLAY_EVENT_TITLE"
@@ -1109,8 +1137,8 @@
                 required="false"
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="0">JHIDE</option>
-                <option value="1">JSHOW</option>
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
             </field>
         </fieldset>
 
@@ -1136,8 +1164,8 @@
                 required="false"
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="0">JHIDE</option>
-                <option value="1">JSHOW</option>
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
             </field>
             <field name="event_show_detailsadress" type="list"
                 label="COM_JEM_DISPLAY_ADDRESS"
@@ -1147,8 +1175,8 @@
                 required="false"
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="0">JHIDE</option>
-                <option value="1">JSHOW</option>
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
             </field>
             <field name="event_show_detlinkvenue" type="list"
                 label="COM_JEM_EVENT_DISPLAY_LINK_TO_VENUE"
@@ -1256,8 +1284,8 @@
                 required="false"
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="0">JHIDE</option>
-                <option value="1">JSHOW</option>
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
             </field>
         </fieldset>
     </fields>

@@ -1,0 +1,49 @@
+<?php
+declare(strict_types=1);
+use PHPUnit\Framework\TestCase;
+require_once JEM_TEST_ROOT . '/site/classes/seattariffs.class.php';
+
+final class SeatTariffsTest extends TestCase
+{
+    /** @return array Two admissions in one physical area, priced independently. */
+    private function lines(): array
+    {
+        return [(object) ['line_kind'=>'admission','event_price_id'=>10,'capacity_pool_id'=>2,'quantity'=>1,
+            'line_number'=>1,'condition_snapshot'=>'{"conditions":{"min_quantity":1}}'],
+            (object) ['line_kind'=>'admission','event_price_id'=>11,'capacity_pool_id'=>2,'quantity'=>1,
+            'line_number'=>2,'condition_snapshot'=>'{"conditions":{"min_quantity":1}}']];
+    }
+    /** @return void Reversed seat numbers never swap the attendee's explicit tariff. */
+    public function testExactAssociationSurvivesReviewAndPartialCancellation(): void
+    {
+        $lines=JemSeatTariffs::bind($this->lines(),[['id'=>4,'area'=>'area:7'],['id'=>9,'area'=>'area:7']],
+            [2=>'area:7'],[4=>11,9=>10]);
+        self::assertSame([9=>10,4=>11],JemSeatTariffs::mapping($lines));
+        self::assertSame([2=>1],JemSeatTariffs::cancellation($lines,['4']));
+        self::assertSame(1,json_decode($lines[0]->condition_snapshot,true)['conditions']['min_quantity']);
+        $remaining=JemSeatTariffs::bind([$lines[0]],[['id'=>9,'area'=>'area:7']],[2=>'area:7']);
+        self::assertSame([9=>10],JemSeatTariffs::mapping($remaining));
+    }
+    /** @return void A price from another area is rejected despite an otherwise valid total. */
+    public function testWrongAreaCannotBeCharged(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        JemSeatTariffs::bind($this->lines(),[['id'=>4,'area'=>'area:7'],['id'=>9,'area'=>'area:8']],
+            [2=>'area:7'],[4=>11,9=>10]);
+    }
+    /** @return void A missing or duplicated assignment cannot silently change quoted quantities. */
+    public function testWrongTariffQuantitiesCannotBeCharged(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        JemSeatTariffs::bind($this->lines(),[['id'=>4,'area'=>'area:7'],['id'=>9,'area'=>'area:7']],
+            [2=>'area:7'],[4=>10,9=>10]);
+    }
+    /** @return void Previously generated snapshots retain their existing supported cancellation path. */
+    public function testLegacySnapshotsHaveNoInventedSeatPrice(): void
+    {
+        self::assertNull(JemSeatTariffs::cancellation($this->lines(),[4]));
+        self::assertSame([4=>11],JemSeatTariffs::parse('{"4":11}'));
+        $this->expectException(InvalidArgumentException::class);
+        JemSeatTariffs::parse('{"4":"11xyz"}');
+    }
+}

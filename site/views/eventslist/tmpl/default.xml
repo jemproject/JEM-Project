@@ -212,11 +212,34 @@
                 label="COM_JEM_EVENT_FILTERS_SCOPE"
                 class="badge border px-3 py-2 fs-5 fw-bold text-body"
             />
-            <field name="event_tree_mode" type="list" default="calendar" label="COM_JEM_EVENT_TREE_MODE" description="COM_JEM_EVENT_TREE_MODE_DESC" class="form-select w-auto">
+            <field name="show_event_tree_filter" type="radio" default="0"
+                label="COM_JEM_EVENTSLIST_SHOW_EVENT_TREE_FILTER"
+                description="COM_JEM_EVENTSLIST_SHOW_EVENT_TREE_FILTER_DESC"
+                class="btn-group btn-group-yesno">
+                <option value="1">JYES</option>
+                <option value="0">JNO</option>
+            </field>
+            <field name="event_tree_mode" type="list" default="calendar" label="COM_JEM_EVENTSLIST_EVENT_TREE_DEFAULT" description="COM_JEM_EVENTSLIST_EVENT_TREE_DEFAULT_DESC" class="form-select w-auto">
                 <option value="calendar">COM_JEM_EVENT_TREE_MODE_CALENDAR</option>
                 <option value="parents">COM_JEM_EVENT_TREE_MODE_PARENTS</option>
+                <option value="parents_no_recurrences">COM_JEM_EVENT_TREE_MODE_PARENTS_NO_RECURRENCES</option>
                 <option value="children">COM_JEM_EVENT_TREE_MODE_CHILDREN</option>
                 <option value="all">COM_JEM_EVENT_TREE_MODE_ALL</option>
+            </field>
+            <field name="show_event_series_filter" type="radio" default="0"
+                label="COM_JEM_EVENTSLIST_SHOW_EVENT_SERIES_FILTER"
+                description="COM_JEM_EVENTSLIST_SHOW_EVENT_SERIES_FILTER_DESC"
+                class="btn-group btn-group-yesno">
+                <option value="1">JYES</option>
+                <option value="0">JNO</option>
+            </field>
+            <field name="event_series_mode" type="list" default="all"
+                label="COM_JEM_EVENTSLIST_EVENT_SERIES_DEFAULT"
+                description="COM_JEM_EVENTSLIST_EVENT_SERIES_DEFAULT_DESC" class="form-select w-auto">
+                <option value="all">COM_JEM_EVENT_SERIES_ALL</option>
+                <option value="roots">COM_JEM_EVENT_SERIES_ROOTS</option>
+                <option value="occurrences">COM_JEM_EVENT_SERIES_OCCURRENCES</option>
+                <option value="standalone">COM_JEM_EVENT_SERIES_STANDALONE</option>
             </field>
             <field name="show_archived_events" type="radio"
                 default="0"

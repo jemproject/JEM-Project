@@ -2,11 +2,24 @@
 /** @package JEM @license https://www.gnu.org/licenses/gpl-3.0 GNU/GPL */
 defined('_JEXEC') or die;
 
-/** Event-scoped access for the frontend reservation editor. */
+/** Shared global reservation-management permission for both Joomla clients. */
 final class JemAttendeeEditorAccess
 {
     /**
-     * Check the same event-edit permission used by frontend Manage Attendees.
+     * Authorise reservation management across all JEM events, independently of content editing.
+     * @param object $actor Current Joomla identity.
+     * @return bool Whether the active identity may manage reservations globally.
+     */
+    public static function canManage(object $actor): bool
+    {
+        return !empty($actor->id) && empty($actor->block)
+            && method_exists($actor, 'authorise')
+            && ($actor->authorise('core.admin', 'com_jem')
+                || $actor->authorise('jem.attendees.manage', 'com_jem'));
+    }
+
+    /**
+     * Require global reservation management and an existing event.
      * @param object $db Database connection.
      * @param object $actor Authenticated JEM user.
      * @param int $eventId Authoritative event ID, never an alternative posted target.
@@ -14,11 +27,11 @@ final class JemAttendeeEditorAccess
      */
     public static function assertEvent(object $db, object $actor, int $eventId): void
     {
-        if (empty($actor->id) || $eventId < 1 || !method_exists($actor, 'can')) {
+        if (!self::canManage($actor) || $eventId < 1) {
             throw new DomainException('JERROR_ALERTNOAUTHOR', 403);
         }
-        $event = $db->setQuery('SELECT id,created_by FROM #__jem_events WHERE id=' . $eventId)->loadObject();
-        if (!$event || !$actor->can('edit', 'event', $eventId, (int) $event->created_by)) {
+        $event = $db->setQuery('SELECT id FROM #__jem_events WHERE id=' . $eventId)->loadObject();
+        if (!$event) {
             throw new DomainException('JERROR_ALERTNOAUTHOR', 403);
         }
     }
@@ -32,7 +45,7 @@ final class JemAttendeeEditorAccess
      */
     public static function assertReservation(object $db, object $actor, int $id): int
     {
-        if (empty($actor->id) || $id < 1) {
+        if (!self::canManage($actor) || $id < 1) {
             throw new DomainException('JERROR_ALERTNOAUTHOR', 403);
         }
         $eventId = (int) $db->setQuery('SELECT event FROM #__jem_register WHERE id=' . $id)->loadResult();

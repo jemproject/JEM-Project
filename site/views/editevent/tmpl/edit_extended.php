@@ -8,6 +8,10 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Form\FormHelper;
+
+use Joomla\CMS\Factory;
+
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Date\Date;
 ?>
@@ -253,6 +257,14 @@ use Joomla\CMS\Date\Date;
                 <dd><?php echo $this->form->getInput('reservedplaces'); ?></dd>
                 <dt><?php echo $this->form->getLabel('waitinglist'); ?></dt>
                 <dd><?php echo $this->form->getInput('waitinglist'); ?></dd>
+                <?php
+                Factory::getApplication()->getDocument()->getWebAssetManager()->useScript('showon');
+                $waitingModeShowOn = htmlspecialchars(json_encode(
+                    FormHelper::parseShowOnConditions('waitinglist:1', 'jform')
+                ), ENT_QUOTES, 'UTF-8');
+                ?>
+                <dt data-showon="<?php echo $waitingModeShowOn; ?>"><?php echo $this->form->getLabel('waitinglist_promotion'); ?></dt>
+                <dd data-showon="<?php echo $waitingModeShowOn; ?>"><?php echo $this->form->getInput('waitinglist_promotion'); ?></dd>
                 <dt><?php echo $this->form->getLabel('requestanswer'); ?></dt>
                 <dd><?php echo $this->form->getInput('requestanswer'); ?></dd>
                 <dt><?php echo $this->form->getLabel('seriesbooking'); ?></dt>
@@ -276,6 +288,7 @@ use Joomla\CMS\Date\Date;
 
 <!-- REGISTRATION END -->
 
+<?php echo $this->form->renderField('ticket_qr_mode', 'attribs'); ?>
 <?php if ($this->featurePolicy->allows(JemFeaturePolicy::FEATURE_NOTIFICATION_AUTOMATION)) : ?>
     <fieldset class="adminform jem-event-notifications">
         <legend><?php echo Text::_('COM_JEM_EVENT_NOTIFICATIONS'); ?></legend>

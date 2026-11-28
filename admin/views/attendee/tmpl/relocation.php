@@ -7,13 +7,23 @@ if (empty($this->row->id) || (int) $this->row->status !== 1 || !empty($this->row
     || empty($this->capacity->enabled) || !empty($this->commerceReadOnly)) {
     return;
 }
-$canFinance = Joomla\CMS\Factory::getApplication()->getIdentity()->authorise('jem.tickets.pay', 'com_jem');
+require_once JPATH_SITE . '/components/com_jem/classes/ticketservice.class.php';
+$canFinance = (new JemTicketService(Joomla\CMS\Factory::getContainer()->get('DatabaseDriver')))
+    ->canForEvent(Joomla\CMS\Factory::getApplication()->getIdentity(), 'pay', (int) $this->row->event);
 ?>
 <div class="card my-3" id="jem-relocation">
     <div class="card-body">
         <button type="button" class="btn btn-outline-primary" id="jem-relocation-open"><?php echo Text::_('COM_JEM_RELOCATION_TITLE'); ?></button>
         <div id="jem-relocation-panel" hidden>
             <p class="mt-3"><?php echo Text::_('COM_JEM_RELOCATION_HELP'); ?></p>
+            <?php
+            $seatSelectionEvent = Joomla\CMS\Factory::getContainer()->get('DatabaseDriver')
+                ->setQuery('SELECT id, venue_snapshot FROM #__jem_events WHERE id=' . (int) $this->row->event)->loadObject();
+            $seatSelectionRegistration = $this->row;
+            $seatSelectionAreas = $this->capacity->options;
+            $seatSelectionManage = true;
+            require JPATH_SITE . '/components/com_jem/common/views/tmpl/seat-selection.php';
+            ?>
             <label for="jem-relocation-reason" class="form-label"><?php echo Text::_('COM_JEM_RELOCATION_REASON'); ?></label>
             <textarea id="jem-relocation-reason" name="relocation_reason" class="form-control mb-3" maxlength="1000" rows="2"></textarea>
             <label for="jem-relocation-choice" class="form-label"><?php echo Text::_('COM_JEM_RELOCATION_FINANCIAL'); ?></label>

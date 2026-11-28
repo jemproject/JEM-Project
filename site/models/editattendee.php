@@ -7,6 +7,7 @@ use Joomla\CMS\Language\Text;
 require_once JPATH_ADMINISTRATOR . '/components/com_jem/models/attendee.php';
 require_once dirname(__DIR__) . '/classes/attendeeeditoraccess.class.php';
 require_once dirname(__DIR__) . '/classes/registrationcomment.class.php';
+require_once dirname(__DIR__) . '/classes/ticketservice.class.php';
 
 /** Frontend adapter to the existing attendee editor's catalogue and validated writer. */
 class JemModelEditattendee extends JemModelAttendee
@@ -92,7 +93,8 @@ class JemModelEditattendee extends JemModelAttendee
                     throw new DomainException('COM_JEM_RELOCATION_ALREADY_ENTERED');
                 }
             }
-            if ($priced && $changedPlaces && !$actor->authorise('jem.tickets.pay', 'com_jem')) {
+            if ($priced && $changedPlaces
+                && !(new JemTicketService($this->getDatabase()))->canForEvent($actor, 'pay', (int) $before->event)) {
                 throw new DomainException('COM_JEM_RELOCATION_FINANCE_PERMISSION');
             }
             if (!empty($before->invitation_key) && $changedPlaces) {

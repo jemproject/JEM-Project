@@ -63,6 +63,52 @@ final class InstallerSchemaParityTest extends TestCase
         }
     }
 
+    /**
+     * Keep nullable legacy rows until backfill, then satisfy Joomla with the final unique NOT NULL column.
+     * @return void
+     */
+    public function testLocatorUpdateAndPostflightAgreeWithJoomlaSchemaCheck(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/registrationidentity.class.php';
+        $install = file_get_contents(JEM_TEST_ROOT . '/admin/sql/install.mysql.utf8.sql');
+        foreach (['register', 'register_history'] as $name) {
+            self::assertSame(1, preg_match('/CREATE TABLE IF NOT EXISTS `#__jem_' . $name . '`.*?;/s', $install, $match));
+            $this->db->setQuery($match[0])->execute();
+        }
+        $this->db->setQuery('ALTER TABLE #__jem_register MODIFY reference VARCHAR(28) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL')->execute();
+        $row = (object) ['id' => 1, 'event' => 2, 'uid' => 3, 'places' => 2, 'status' => 1,
+            'waiting' => 0, 'uregdate' => '2024-01-02 03:04:05', 'uip' => '', 'comment' => 'Preserve legacy data', 'reference' => null];
+        $this->db->insertObject('#__jem_register', $row);
+        $sql = file_get_contents(JEM_TEST_ROOT . '/admin/sql/updates/mysql/5.1.0.sql');
+        self::assertSame(1, preg_match('/ALTER TABLE `#__jem_register` MODIFY `reference`[^;]+;/', $sql, $match));
+        $this->db->setQuery($match[0])->execute();
+        self::assertNull($this->db->setQuery('SELECT reference FROM #__jem_register WHERE id=1')->loadResult());
+        $installer = new com_jemInstallerScript();
+        $fingerprint = new ReflectionMethod($installer, 'registrationLegacyFingerprint');
+        $before = $fingerprint->invoke($installer, $this->db);
+        $stored = $this->db->setQuery('SELECT * FROM #__jem_register WHERE id=1')->loadObject();
+        $stored->event_title = 'Migration fixture';
+        (new ReflectionMethod($installer, 'backfillRegistrationRow'))->invoke($installer, $this->db, $stored);
+        (new ReflectionMethod($installer, 'finaliseRegistrationReferenceConstraint'))->invoke($installer, $this->db);
+        self::assertSame($before, $fingerprint->invoke($installer, $this->db));
+        $reference = $this->db->setQuery('SELECT reference FROM #__jem_register WHERE id=1')->loadResult();
+        self::assertTrue(JemRegistrationIdentity::isRegistrationReference($reference));
+        self::assertSame('NO', $this->db->getTableColumns('#__jem_register', false)['reference']->Null);
+        $change = new Joomla\CMS\Schema\ChangeItem\MysqlChangeItem($this->db, '5.1.0.sql', $match[0]);
+        self::assertSame(1, $change->check(), $change->checkQuery);
+        // A reinstall preserves the reference and its single historical baseline.
+        $this->db->setQuery($match[0])->execute();
+        $stored = $this->db->setQuery('SELECT * FROM #__jem_register WHERE id=1')->loadObject();
+        $stored->event_title = 'Migration fixture';
+        (new ReflectionMethod($installer, 'backfillRegistrationRow'))->invoke($installer, $this->db, $stored);
+        (new ReflectionMethod($installer, 'finaliseRegistrationReferenceConstraint'))->invoke($installer, $this->db);
+        self::assertSame($reference, $this->db->setQuery('SELECT reference FROM #__jem_register WHERE id=1')->loadResult());
+        self::assertSame(1, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register_history')->loadResult());
+        self::assertSame(1, $change->check(), $change->checkQuery);
+        $keys = $this->db->getTableKeys('#__jem_register');
+        self::assertCount(1, array_filter($keys, static fn($key): bool => $key->Key_name === 'idx_register_reference' && (int) $key->Non_unique === 0));
+    }
+
     /** Return sorted column and index definitions, ignoring physical column order. */
     private function schema(): array
     {

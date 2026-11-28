@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/attendeeeditoraccess.class.php';
+
 require_once dirname(__DIR__, 2) . '/helpers/detailmenu.php';
 
 use Joomla\CMS\Language\Text;
@@ -300,11 +302,9 @@ class JemViewEvent extends JemView
 
         // Check if user can edit attendees
         $isAuthor = $userId && ($userId == $item->created_by);
-        //$permissions->canEditAttendees = $isAuthor;
-        //new logic: user can edit events, suggested by jojo12
-        $permissions->canEditAttendees = $user->can('edit', 'event', $item->id, $item->created_by);
-        //suggestion by M59S to allow groupmembers too see line 230/231 too
-        $edit_att->canEditAttendees = $user->can('edit', 'event', $item->id, $item->created_by);
+        // Managing reservations is independent of authorship and event editing.
+        $permissions->canEditAttendees = JemAttendeeEditorAccess::canManage($user);
+        $edit_att->canEditAttendees = JemAttendeeEditorAccess::canManage($user);
 
         $this->permissions    = $permissions;
         $this->showeventstate = $permissions->canEditEvent || $permissions->canPublishEvent;
@@ -344,6 +344,16 @@ class JemViewEvent extends JemView
         $this->allowRegistration = $this->registrationWindowState === 'open'
             && $this->ageRegistrationMessage === '';
         $this->allowAnnulation           = $this->unregistrationWindowState === 'open';
+        require_once JPATH_SITE . '/components/com_jem/classes/registrationrebooking.class.php';
+        $this->selfCancellationCount = $this->showRegForm && $userId > 0
+            ? JemRegistrationRebooking::cancellations(Factory::getContainer()->get('DatabaseDriver'), (int) $item->id, $userId) : 0;
+        $this->hasCancellationHistory = is_object($registration) && (int) $registration->status === -1
+            && JemRegistrationRebooking::cancellations(Factory::getContainer()->get('DatabaseDriver'), (int) $item->id, $userId, false) > 0;
+        $this->rebookingBlocked = $this->selfCancellationCount >= JemRegistrationRebooking::LIMIT
+            && (!is_object($registration) || (int) $registration->status === -1);
+        if ($this->rebookingBlocked) {
+            $this->allowRegistration = false;
+        }
 
         // Timecheck for registration
         $eventStart = JemHelper::getUtcTimestamp($item->start_utc ?? '');
@@ -357,7 +367,7 @@ class JemViewEvent extends JemView
         $hasActiveRegistration = is_object($registration) && in_array((int) $registration->status, array(1, 2), true);
         $this->showRegistrationAction = $this->allowRegistration || $hasActiveRegistration;
         $this->showRegistrationAction = $this->showRegistrationAction
-            || $this->ageRegistrationMessage !== '';
+            || $this->ageRegistrationMessage !== '' || $this->rebookingBlocked;
 
         if (is_object($registration)){
             if($registration->status != 0) { // is the user already registered at the event

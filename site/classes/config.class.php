@@ -125,6 +125,13 @@ class JemConfig
             } catch (Exception $e) {}
         }
 
+        // The cashier identity selector is stored as JSON like other multi-value settings.
+        $identityFields = $data->desk_identity_fields ?? [];
+        if (is_string($identityFields)) {
+            $identityFields = json_decode($identityFields, true);
+        }
+        $data->desk_identity_fields = is_array($identityFields) ? array_values(array_filter(array_map('intval', $identityFields))) : [];
+
         // Convert the params field to an array.
         if (!empty($data->globalattribs)) {
             $registry = new Registry;

@@ -7,6 +7,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/attendeeeditoraccess.class.php';
+
 require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
 
 use Joomla\CMS\Factory;
@@ -33,10 +35,7 @@ class JemViewAttendeeregistrations extends JemView
             return;
         }
 
-        $canManageAttendees = $user->authorise('core.admin', 'com_jem')
-            || ($user->authorise('core.manage', 'com_jem')
-                && $user->authorise('jem.events.access', 'com_jem')
-                && $user->authorise('jem.attendees.manage', 'com_jem'));
+        $canManageAttendees = JemAttendeeEditorAccess::canManage($user);
 
         if (!$canManageAttendees) {
             throw new \Exception(Text::_('COM_JEM_ATTENDEE_REGISTRATIONS_NO_ACCESS'), 403);

@@ -152,24 +152,27 @@ final class BasicAdvancedPlaceholderTest extends TestCase
         $row = $xpath->query('//tr[td]')->item(0);
         self::assertNotNull($row);
         $cells = $xpath->query('./td', $row);
-        self::assertCount($options['showcategory'] ? 7 : 6, $cells);
-        $fallback = !$options['showtitle'] && (!$options['showvenue'] || $options['venue'] === '');
+        self::assertCount(5 + (int) $options['showtitle'] + (int) $options['showvenue'] + (int) $options['showcategory'], $cells);
+        self::assertCount(count($cells), $xpath->query('//thead/tr/th'));
+        $fallback = $options['showvenue'] && $options['venue'] === '';
+        $dateIndex = (int) $options['showtitle'];
+        $venueIndex = $dateIndex + 4;
         $minus = $xpath->query('//i[contains(@class, "fa-minus")]');
         self::assertCount($fallback ? 1 : 0, $minus);
         if ($fallback) {
             self::assertSame($tooltip, $minus->item(0)->getAttribute('title'));
-            self::assertCount(1, $xpath->query('.//i[contains(@class, "fa-minus")]', $cells->item(0)));
+            self::assertCount(1, $xpath->query('.//i[contains(@class, "fa-minus")]', $cells->item($venueIndex)));
             self::assertSame(2, $minus->item(0)->attributes->length, 'Only class and title attributes.');
             self::assertSame(0, $minus->item(0)->childElementCount);
         }
         self::assertStringNotContainsString('MOD_JEM_NO_LINK', $html);
         self::assertStringNotContainsString(self::KEY, $html);
         self::assertSame(substr_count($html, '<span'), substr_count($html, '</span>'));
-        self::assertSame('2026-11-02', trim($cells->item(1)->textContent));
-        self::assertSame('12:00', trim($cells->item(2)->textContent));
-        self::assertSame('2026-11-02', trim($cells->item(3)->textContent));
-        self::assertSame('13:00', trim($cells->item(4)->textContent));
-        $dateSpans = $xpath->query('./span', $cells->item(1));
+        self::assertSame('2026-11-02', trim($cells->item($dateIndex)->textContent));
+        self::assertSame('12:00', trim($cells->item($dateIndex + 1)->textContent));
+        self::assertSame('2026-11-02', trim($cells->item($dateIndex + 2)->textContent));
+        self::assertSame('13:00', trim($cells->item($dateIndex + 3)->textContent));
+        $dateSpans = $xpath->query('./span', $cells->item($dateIndex));
         self::assertCount(1, $dateSpans);
         self::assertSame(
             $options['highlight_featured'] && $options['featured'] ? 'event-title highlight_featured' : 'event-title',
@@ -178,7 +181,8 @@ final class BasicAdvancedPlaceholderTest extends TestCase
         $expectedLinks = [];
         if ($options['showtitle'] && $options['linkdet'] === 2) {
             $expectedLinks[] = '/event/7';
-        } elseif (!$options['showtitle'] && $options['showvenue'] && $options['venue'] !== '' && $options['linkloc'] === 1) {
+        }
+        if ($options['showvenue'] && $options['venue'] !== '' && $options['linkloc'] === 1) {
             $expectedLinks[] = '/venue/2';
         }
         if ($options['linkdet'] === 1) {

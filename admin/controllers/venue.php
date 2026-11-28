@@ -11,6 +11,7 @@ defined('_JEXEC') or die;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Plugin\PluginHelper;
+use Joomla\CMS\Uri\Uri;
 
 require_once (JPATH_COMPONENT_SITE.'/classes/controller.form.class.php');
 
@@ -19,6 +20,9 @@ require_once (JPATH_COMPONENT_SITE.'/classes/controller.form.class.php');
  */
 class JemControllerVenue extends JemControllerForm
 {
+    /** @var int|null Profile selected by the model after a successful save. */
+    private $savedCapacityProfileId = null;
+
     /**
      * @var    string  The prefix to use with controller messages.
      */
@@ -82,9 +86,14 @@ class JemControllerVenue extends JemControllerForm
     protected function getRedirectToItemAppend($recordId = null, $urlVar = 'id')
     {
         $append = parent::getRedirectToItemAppend($recordId, $urlVar);
-        $profileId = (int) $this->getModel()->getState('venue.capacity_profile_id', 0);
+        $formData = $this->input->post->get('jform', array(), 'array');
+        $profileId = $this->savedCapacityProfileId
+            ?? (int) ($formData['capacity_profile_id'] ?? $this->input->getInt('profile_id', 0));
         if ($profileId > 0) {
             $append .= '&profile_id=' . $profileId;
+        }
+        if ($this->input->getCmd('active_tab') === 'capacity') {
+            $append .= '&active_tab=capacity';
         }
 
         return $append;
@@ -101,6 +110,16 @@ class JemControllerVenue extends JemControllerForm
      * @return  void
      */
     protected function _postSaveHook($model, $validData = array()) {
+        $this->savedCapacityProfileId = (int) $model->getState('venue.capacity_profile_id', 0);
+        if ($this->getTask() === 'apply' && $this->savedCapacityProfileId > 0) {
+            // Joomla builds its redirect before this hook; use the saved model's profile identity.
+            $redirect = new Uri($this->redirect);
+            $redirect->setVar('profile_id', $this->savedCapacityProfileId);
+            if ($this->input->getCmd('active_tab') === 'capacity') {
+                $redirect->setVar('active_tab', 'capacity');
+            }
+            $this->setRedirect((string) $redirect);
+        }
         $isNew = $model->getState('venue.new');
         $id    = $model->getState('venue.id');
 

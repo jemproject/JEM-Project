@@ -60,7 +60,7 @@ final class AreaQuantityModelTest extends TestCase
 
     public function testExistingBookingUsesFinalTotalNotAdditionalPlaces(): void
     {
-        $this->db->registrations[15] = (object) ['id' => 91, 'event' => 15, 'uid' => 42, 'places' => 2, 'status' => 1, 'waiting' => 0];
+        $this->db->registrations[15] = (object) ['reference' => 'test-reservation-' . (string) (15), 'id' => 91, 'event' => 15, 'uid' => 42, 'places' => 2, 'status' => 1, 'waiting' => 0];
         $this->input->values['capacity_areas'] = [2,2];
         self::assertSame(91, $this->model->userregister());
         self::assertSame(4, JemRegistrationService::$writes[0][0]->places);
@@ -68,7 +68,7 @@ final class AreaQuantityModelTest extends TestCase
 
     public function testAreaLimitErrorsDoNotBreakPartialCancellation(): void
     {
-        $this->db->registrations[15] = (object) ['id' => 91, 'event' => 15, 'uid' => 42, 'places' => 4, 'status' => 1, 'waiting' => 0, 'revision' => 1];
+        $this->db->registrations[15] = (object) ['reference' => 'test-reservation-' . (string) (15), 'id' => 91, 'event' => 15, 'uid' => 42, 'places' => 4, 'status' => 1, 'waiting' => 0, 'revision' => 1];
         unset($this->db->events[15]->params); // The cancellation fingerprint serialises the event.
         JemRegistrationService::$capacities[15] = ['area:1' => 2, 'area:2' => 2];
         $this->input->values = ['reg_check' => -1, 'cancelplaces' => 2, 'cancel_capacity_areas' => ['area:1' => 1, 'area:2' => 1]];

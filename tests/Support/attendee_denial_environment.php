@@ -148,8 +148,9 @@ function methods(string $file, array $names): string
 /** @return void Load checkout guards and task bodies without booting Joomla or any plugins. */
 function loadGuards(): void
 {
+    require_once JEM_TEST_ROOT . '/site/classes/attendeeeditoraccess.class.php';
     $imports = 'namespace ' . __NAMESPACE__ . '; use Joomla\CMS\Factory; use Joomla\CMS\Router\Route;'
-        . ' use Joomla\CMS\Uri\Uri; use \Exception; use Joomla\CMS\Plugin\PluginHelper;';
+        . ' use Joomla\CMS\Uri\Uri; use \JemAttendeeEditorAccess; use \Exception; use Joomla\CMS\Plugin\PluginHelper;';
     foreach (['HtmlView' => 'html', 'PdfView' => 'raw'] as $class => $format) {
         eval($imports . 'class ' . $class . ' extends Boundary {'
             . methods('site/views/attendeeregistrations/view.' . $format . '.php', ['display']) . '}');

@@ -396,6 +396,16 @@ final class JemFactory
     }
 }
 
+/** Permission boundary for this rendering-only test; policy is covered separately. */
+final class JemAttendeeEditorAccess
+{
+    /** @param object $user Authenticated fixture. @return bool Whether the fixture may render. */
+    public static function canManage(object $user): bool
+    {
+        return $user->authorise('jem.registrations.manage', 'com_jem');
+    }
+}
+
 /** Registration view/model boundary with configurable records. */
 class HtmlView
 {

@@ -27,7 +27,7 @@ final class AreaCancellationModelTest extends TestCase
                 'seriesbooking' => 1, 'singlebooking' => 1, 'unregistra' => 1,
                 'minbookeduser' => 1, 'maxbookeduser' => 10,
             ];
-            $this->db->registrations[$id] = (object) [
+            $this->db->registrations[$id] = (object) ['reference' => 'test-reservation-' . (string) ($id),
                 'id' => $id + 76, 'uid' => 42, 'event' => $id, 'places' => 4, 'revision' => 2,
                 'status' => 1, 'waiting' => 0,
             ];

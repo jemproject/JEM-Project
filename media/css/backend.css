@@ -886,17 +886,19 @@ div.item-image div.controls img {
 
 .jem-capacity-profile-actions {
     display: flex;
-    flex: 0 1 auto;
+    flex: 1 1 100%;
     flex-wrap: wrap;
-    justify-content: center;
+    align-items: center;
+    justify-content: flex-start;
     gap: .5rem;
     min-width: 0;
 }
 
 .jem-capacity-profile-actions .form-select {
-    flex: 0 1 var(--jem-capacity-text-control-width);
-    width: var(--jem-capacity-text-control-width);
-    max-width: 100%;
+    flex: 1 1 16rem;
+    width: 16rem;
+    min-width: min(16rem, 100%);
+    max-width: var(--jem-capacity-text-control-width);
 }
 
 .jem-capacity-profile-actions .d-inline-block > .btn {
@@ -915,7 +917,7 @@ div.item-image div.controls img {
 .jem-capacity-profile-details {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
+    justify-content: flex-start;
     gap: .75rem 1rem;
     align-items: center;
 }
@@ -932,7 +934,7 @@ div.item-image div.controls img {
     min-width: 18rem;
 }
 
-.jem-capacity-profile-name > label {
+#jem-venue-capacity-editor .jem-capacity-profile-name > label {
     flex: 0 0 auto;
     margin: 0;
     white-space: nowrap;
@@ -956,7 +958,7 @@ div.item-image div.controls img {
     gap: .65rem;
 }
 
-.jem-capacity-profile-capacity > label {
+#jem-venue-capacity-editor .jem-capacity-profile-capacity > label {
     flex: 0 0 auto;
     margin: 0;
     white-space: nowrap;
@@ -1122,7 +1124,7 @@ div.item-image div.controls img {
     display: grid;
     grid-template-columns: minmax(14rem, 1fr) minmax(14rem, 1fr) auto;
     gap: .75rem;
-    align-items: end;
+    align-items: start;
 }
 
 .jem-capacity-media-grid > label > span:first-child {
@@ -1134,10 +1136,10 @@ div.item-image div.controls img {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    align-self: end;
+    align-self: start;
     width: 2.6rem;
     height: 2.6rem;
-    margin: 0;
+    margin: 1.75rem 0 0;
     padding: 0;
 }
 
@@ -1254,7 +1256,7 @@ div.item-image div.controls img {
 
     .jem-capacity-profile-actions {
         flex-basis: 100%;
-        justify-content: center;
+        justify-content: flex-start;
         max-width: none;
     }
 
@@ -1302,6 +1304,10 @@ div.item-image div.controls img {
     .jem-capacity-media-grid,
     .jem-capacity-area-row {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .jem-capacity-media-remove {
+        margin-top: 0;
     }
 
     .jem-capacity-area-description,
@@ -5065,4 +5071,80 @@ table.itemList.jem-hide-order-numbers [class*="-position"] {
     .jem-edit-type-form select:not([multiple]) {
         width: 100% !important;
     }
+}
+
+/* The selected configuration owns its actions, spaces, layouts and areas. */
+#jem-venue-capacity-editor .jem-capacity-selector-help {
+    flex-basis: 100%;
+    margin: 0;
+}
+
+#jem-venue-capacity-editor .jem-capacity-selector-label {
+    flex-basis: 100%;
+    margin: 0;
+    font-weight: 600;
+}
+
+.jem-capacity-profile-card > .jem-capacity-profile-toolbar {
+    border-bottom: 1px solid var(--border-color, #dfe3e7);
+    padding-bottom: .8rem;
+}
+
+.jem-capacity-selected-actions {
+    flex: 0 1 auto;
+}
+
+.jem-capacity-profile-card,
+.jem-capacity-profile-identity {
+    min-width: 0;
+}
+
+.jem-capacity-profile-card h2 {
+    overflow-wrap: anywhere;
+}
+
+#jem-venue-capacity-editor .jem-capacity-venue-toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+}
+
+#jem-venue-capacity-editor .jem-capacity-selector-help {
+    order: 2;
+    flex-basis: auto;
+}
+
+#jem-venue-capacity-editor .jem-capacity-selector-actions {
+    flex: 0 1 auto;
+    width: 100%;
+}
+
+#jem-venue-capacity-editor .jem-capacity-selector-label {
+    flex: 0 1 auto;
+}
+
+#jem-venue-capacity-editor .jem-capacity-selector-actions .form-select {
+    flex: 0 1 23rem;
+    max-width: 100%;
+    min-width: 0;
+}
+
+#jem-venue-capacity-editor .jem-capacity-add-profile {
+    margin-left: auto;
+}
+
+#jem-venue-capacity-editor .jem-capacity-media-grid {
+    align-items: start;
+}
+
+#jem-venue-capacity-editor .jem-capacity-media-grid > label {
+    display: block;
+    margin: 0;
+    padding: 0;
+}
+
+#jem-venue-capacity-editor .jem-capacity-media-grid > label > span:first-child {
+    line-height: 1.5;
+    margin: 0 0 .25rem;
 }

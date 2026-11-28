@@ -1,0 +1,84 @@
+.jem-seatplan-editor .seatplan-workspace { display: grid; grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); gap: 1.5rem; }
+.jem-seatplan-editor .seatplan-tools { padding: 1rem; border: 1px solid #b9c2cc; border-radius: .35rem; }
+.jem-seatplan-editor .seatplan-grid-fields { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: .6rem; }
+.jem-seatplan-editor details { margin-top: .75rem; }
+.jem-seatplan-editor summary { font-weight: 600; cursor: pointer; }
+.jem-seatplan-editor #seatplan-canvas { width: 100%; overflow: auto; border: 1px solid #a4adb7; background: #f7f9fc; touch-action: none; }
+.jem-seatplan-editor #seatplan-canvas svg { display: block; width: 100%; min-width: 500px; }
+.jem-seatplan-editor .seatplan-seat { cursor: grab; }
+.jem-seatplan-editor .seatplan-neighbour { cursor: pointer; }
+.jem-seatplan-editor .seatplan-neighbour-seats { fill: #64788b; opacity: .35; }
+.jem-seatplan-editor .seatplan-neighbour:is(:hover, :focus-visible) .seatplan-neighbour-seats { opacity: .55; }
+.jem-seatplan-editor .seatplan-seat text { fill: #10253b; pointer-events: none; font-size: 9px; text-anchor: middle; dominant-baseline: middle; }
+.jem-seatplan-editor .seatplan-seat :is(rect, .jem-seat-symbol) { fill: #dcebf6; stroke: #315e7c; stroke-width: 1.2; }
+.jem-seatplan-editor .seatplan-seat.is-disabled :is(rect, .jem-seat-symbol) { fill: #d4d4d4; stroke: #555; stroke-dasharray: 3 2; }
+.jem-seatplan-editor .seatplan-seat.is-auxiliary :is(rect, .jem-seat-symbol) { fill: #fff4d4; }
+.jem-seatplan-editor .seatplan-seat.is-selected :is(rect, .jem-seat-symbol) { stroke: #155dd6; stroke-width: 3; }
+.jem-seatplan-editor .seatplan-seat.has-error :is(rect, .jem-seat-symbol) { stroke: #b21b1b; fill: #ffe0e0; stroke-width: 3; }
+@media (max-width: 900px) { .jem-seatplan-editor .seatplan-workspace { grid-template-columns: 1fr; } }
+
+.jem-seatplan-editor .seatplan-guide { stroke: #ac28a9; stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 5 3; }
+.jem-seatplan-editor .seatplan-row-guide { fill: none; stroke: #65778a; stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 3 3; }
+.jem-seatplan-editor .seatplan-marquee { fill: #2675d8; fill-opacity: .12; stroke: #155dd6; stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+.jem-seatplan-editor .seatplan-workspace { grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr) minmax(14rem, 18rem); align-items: start; }
+.jem-seatplan-editor .seatplan-inspector { padding: 1rem; border: 1px solid #b9c2cc; border-radius: .35rem; }
+.jem-seatplan-editor .seatplan-tools, .jem-seatplan-editor .seatplan-inspector { min-width: 0; }
+.jem-seatplan-editor .seatplan-seat :is(rect, .jem-seat-symbol) { fill: var(--seat-fill, #dcebf6); stroke: var(--seat-stroke, #315e7c); }
+.jem-seatplan-editor .seatplan-seat.is-disabled :is(rect, .jem-seat-symbol) { fill: #d4d4d4; stroke: #555; }
+.jem-seatplan-editor .seatplan-seat.is-selected :is(rect, .jem-seat-symbol) { stroke: #155dd6; }
+.jem-seatplan-editor .seatplan-seat.has-error :is(rect, .jem-seat-symbol) { stroke: #b21b1b; fill: #ffe0e0; }
+.jem-seatplan-editor .seatplan-handle { fill: #fff; stroke: #155dd6; stroke-width: 1.5; cursor: crosshair; vector-effect: non-scaling-stroke; }
+.jem-seatplan-editor .seatplan-control { fill: #ffdd8a; stroke: #8e5800; }
+.jem-seatplan-editor .seatplan-decoration { cursor: grab; }
+.jem-seatplan-editor #seatplan-canvas.is-readonly :is(.seatplan-decoration, .seatplan-seat) { cursor: pointer; }
+.jem-seatplan-editor .seatplan-decoration.is-selected .jem-plan-object-shape { stroke: #155dd6; stroke-width: 3; }
+.jem-seatplan-editor .seatplan-decoration text { pointer-events: none; text-anchor: middle; dominant-baseline: middle; fill: #10253b; font-size: 14px; }
+@media (max-width: 1300px) { .jem-seatplan-editor .seatplan-workspace { grid-template-columns: 16rem minmax(0, 1fr); } .jem-seatplan-editor .seatplan-inspector { grid-column: 1 / -1; } }
+@media (max-width: 800px) { .jem-seatplan-editor .seatplan-workspace { grid-template-columns: 1fr; } .jem-seatplan-editor #seatplan-canvas svg { min-width: 0; min-height: 18rem; } }
+
+.jem-seatplan-editor .seatplan-numbering-field { grid-column: 1 / -1; width: 100%; }
+.jem-seatplan-editor .seatplan-grid-fields > label { display: flex; flex-direction: column; justify-content: space-between; gap: .3rem; min-width: 0; }
+.jem-seatplan-editor .seatplan-grid-fields input, .jem-seatplan-editor .seatplan-grid-fields select { max-width: 100%; }
+
+.jem-seatplan-editor .seatplan-layout-form > label { margin: 0; }
+.jem-seatplan-editor { container: seatplan-editor / inline-size; }
+@container seatplan-editor (max-width: 80rem) {
+    .jem-seatplan-editor .seatplan-workspace { grid-template-columns: 16rem minmax(0, 1fr); }
+    .jem-seatplan-editor .seatplan-inspector { grid-column: 1 / -1; }
+}
+@container seatplan-editor (max-width: 57rem) {
+    .jem-seatplan-editor .seatplan-workspace { grid-template-columns: minmax(0, 1fr); }
+}
+.jem-seatplan-editor .seatplan-drawing { min-width: 0; container-type: inline-size; }
+.jem-seatplan-editor .seatplan-shape-toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: .4rem; padding: .2rem .3rem; border: 1px solid #b9c2cc; border-radius: .35rem; }
+.jem-seatplan-editor .seatplan-tool-group { display: flex; align-items: center; gap: .15rem; margin-block: .1rem; }
+.jem-seatplan-editor .seatplan-tool-break { display: none; flex-basis: 100%; }
+@container (max-width: 43rem) { .jem-seatplan-editor .seatplan-tool-break:not(.seatplan-tool-break-narrow) { display: block; } }
+@media (max-width: 1100px) { .jem-seatplan-editor .seatplan-tool-break:not(.seatplan-tool-break-narrow) { display: block; } }
+@container (max-width: 27rem) { .jem-seatplan-editor .seatplan-tool-break { display: block; } }
+@media (max-width: 575px) { .jem-seatplan-editor .seatplan-tool-break { display: block; } }
+.jem-seatplan-editor .seatplan-tool { position: static; display: inline-flex; }
+.jem-seatplan-editor .seatplan-tool-button { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; padding: .25rem; }
+.jem-seatplan-editor .seatplan-tool-button svg { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.jem-seatplan-editor .seatplan-tool-button[aria-pressed="true"] { background: #dcebf6; color: #10253b; box-shadow: inset 0 0 0 2px #315e7c; }
+.jem-seatplan-editor .seatplan-tool-tooltip { position: absolute; z-index: 10; top: 100%; inset-inline-start: .5rem; width: max-content; max-width: calc(100% - 1rem); padding: .3rem .5rem; background: #10253b; color: #fff; border-radius: .2rem; font-size: .8rem; pointer-events: none; display: none; }
+.jem-seatplan-editor .seatplan-tool:hover .seatplan-tool-tooltip, .jem-seatplan-editor .seatplan-tool:focus-within .seatplan-tool-tooltip { display: block; }
+.jem-seatplan-editor .seatplan-block-preview { padding: .5rem; border: 1px solid #b9c2cc; border-radius: .3rem; }
+.jem-seatplan-editor #seatplan-preview { display: block; width: 100%; aspect-ratio: 13 / 8; background: #f7f9fc; }
+.jem-seatplan-editor .seatplan-group-border { fill: none; stroke: #155dd6; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-dasharray: 6 4; pointer-events: none; }
+.jem-seatplan-editor .seatplan-group-handle { cursor: nwse-resize; }
+
+.jem-seatplan-editor .seatplan-background-transparency { display: flex; align-items: center; gap: .2rem; margin-inline-start: .15rem; font-size: .8rem; }
+.jem-seatplan-editor .seatplan-background-transparency input { width: 3rem; min-width: 0; margin: 0; }
+.jem-seatplan-editor .seatplan-background-transparency output { min-width: 2rem; text-align: end; font-variant-numeric: tabular-nums; }
+@container (max-width: 20rem) { .jem-seatplan-editor .seatplan-background-transparency input { width: 2.25rem; } }
+@container (max-width: 18rem) { .jem-seatplan-editor .seatplan-tool-button { width: 1.75rem; } }
+
+.jem-seatplan-editor .seatplan-seat rect.jem-seat-hitbox { fill: transparent; stroke: none; }
+.jem-seatplan-editor .seatplan-decoration .jem-plan-object-hitbox { fill: transparent; stroke: none; }
+.jem-seatplan-editor .seatplan-symbol-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; }
+.jem-seatplan-editor .seatplan-symbol-options legend { grid-column: 1 / -1; font-size: 1rem; }
+.jem-seatplan-editor .seatplan-symbol-options label { display: flex; flex-direction: column; align-items: center; gap: .2rem; padding: .25rem; border: 1px solid #b9c2cc; border-radius: .25rem; cursor: pointer; font-size: .75rem; }
+.jem-seatplan-editor .seatplan-symbol-options label:has(input:checked) { border: 2px solid #155dd6; background: #eaf0f6; }
+.jem-seatplan-editor .seatplan-symbol-options svg { width: 2rem; height: 2rem; fill: #dcebf6; stroke: #315e7c; stroke-width: 1.2; }

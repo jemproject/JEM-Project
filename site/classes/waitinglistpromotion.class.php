@@ -24,6 +24,83 @@ final class JemWaitingListPromotion
     public const STRATEGY_FILL = 'fill';
 
     /**
+     * Resolve the event override, retaining the global policy for legacy events.
+     *
+     * @param object $event Event with JSON or array attribs.
+     * @param object $settings Global JEM settings used only when no override exists.
+     * @return string Automatic or manual promotion mode.
+     */
+    public static function eventMode(object $event, object $settings): string
+    {
+        $attribs = $event->attribs ?? [];
+        if (is_string($attribs)) {
+            $attribs = json_decode($attribs, true);
+        }
+        if (is_array($attribs) && array_key_exists('waitinglist_promotion', $attribs)) {
+            return $attribs['waitinglist_promotion'] === self::MODE_AUTOMATIC
+                ? self::MODE_AUTOMATIC : self::MODE_MANUAL;
+        }
+
+        return (int) ($settings->waitinglist_automatic ?? 1) === 1
+            ? self::MODE_AUTOMATIC : self::MODE_MANUAL;
+    }
+
+    /**
+     * Persist only the validated editor field, preserving old overrides on partial saves.
+     *
+     * @param array $data Submitted event data with normalised attribs.
+     * @param object|null $previous Existing event, or null for a new event.
+     * @return void
+     * @throws InvalidArgumentException When the submitted mode is not recognised.
+     */
+    public static function mergeEventMode(array &$data, ?object $previous): void
+    {
+        $stored = $previous->attribs ?? [];
+        if (is_string($stored)) {
+            $stored = json_decode($stored, true);
+        }
+        unset($data['attribs']['waitinglist_promotion']);
+        if (array_key_exists('waitinglist_promotion', $data)) {
+            $mode = $data['waitinglist_promotion'];
+            if (!in_array($mode, [self::MODE_AUTOMATIC, self::MODE_MANUAL], true)) {
+                throw new InvalidArgumentException('COM_JEM_WAITINGLIST_EVENT_MODE_INVALID');
+            }
+            $data['attribs']['waitinglist_promotion'] = $mode;
+        } elseif (is_array($stored) && array_key_exists('waitinglist_promotion', $stored)) {
+            $data['attribs']['waitinglist_promotion'] = $stored['waitinglist_promotion'];
+        } elseif (!$previous || empty($previous->id)) {
+            $data['attribs']['waitinglist_promotion'] = self::MODE_AUTOMATIC;
+        }
+        unset($data['waitinglist_promotion']);
+    }
+
+    /**
+     * Identify a stored zero/negative capacity that cannot represent this event mode.
+     *
+     * Classic registrations retain their legacy zero = unlimited meaning. Pricing,
+     * configured capacity, areas and numbered seats require a finite positive capacity.
+     * This check reports inconsistent data; it never changes capacity or reservations.
+     *
+     * @param object $event Event with maxplaces, pricing/capacity modes and venue snapshot.
+     * @return bool Whether an editor must correct the event's capacity configuration.
+     */
+    public static function hasInvalidCapacityConfiguration(object $event): bool
+    {
+        if ((int) ($event->maxplaces ?? 0) > 0) {
+            return false;
+        }
+
+        $snapshot = $event->venue_snapshot ?? [];
+        if (is_string($snapshot)) {
+            $snapshot = json_decode($snapshot, true);
+        }
+
+        return in_array((string) ($event->pricing_mode ?? 'classic'), ['single', 'multiple', 'priced'], true)
+            || in_array((string) ($event->capacity_mode ?? 'classic'), ['configured', 'areas'], true)
+            || (is_array($snapshot) && !empty($snapshot['seating']));
+    }
+
+    /**
      * Reconcile or manually promote waiting registrations for one event.
      *
      * The result defines success, promoted IDs, capacity before/after,
@@ -70,7 +147,12 @@ final class JemWaitingListPromotion
             $db->transactionStart();
 
             $query = $db->getQuery(true)
-                ->select(array('maxplaces', 'waitinglist', 'reservedplaces', 'pricing_mode', 'event_status'))
+                ->select(array(
+                    'maxplaces', 'waitinglist', 'reservedplaces', 'pricing_mode', 'capacity_mode', 'venue_snapshot', 'event_status', 'attribs',
+                    'dates', 'times', 'start_utc', 'timezone_mode', 'timezone', 'locid',
+                    'published', 'publish_up', 'publish_down',
+                    'registra', 'registra_from', 'registra_until',
+                ))
                 ->from($db->quoteName('#__jem_events'))
                 ->where($db->quoteName('id') . ' = ' . $eventId);
             $db->setQuery((string) $query . ' FOR UPDATE');
@@ -91,14 +173,65 @@ final class JemWaitingListPromotion
                 return $result;
             }
 
+            // Automatic reconciliation must not change attendance after the event starts.
+            // Use the event/venue/Joomla timezone policy; authorised manual corrections remain possible.
+            if ($mode === self::MODE_AUTOMATIC && !empty($event->dates)) {
+                $eventStart = JemHelper::getEventStartTimestamp($event);
+                if ($eventStart > 0 && time() >= $eventStart) {
+                    $result->success = true;
+                    $result->skipped = true;
+                    $result->reason = 'event_started';
+                    self::loadAvailability($result);
+                    $db->transactionCommit();
+                    return $result;
+                }
+            }
+
+            // Automatic reconciliation follows the stored UTC publication window.
+            // Explicit manual corrections retain their existing permission and capacity checks.
             if ($mode === self::MODE_AUTOMATIC
-                && !(int) ($jemsettings->waitinglist_automatic ?? 1)) {
+                && JemRegistrationAccessPolicy::invitationEventMessage($event)
+                    === 'COM_JEM_INVITATION_PUBLISH_FIRST') {
+                $result->success = true;
+                $result->skipped = true;
+                $result->reason = 'event_not_published';
+                self::loadAvailability($result);
+                $db->transactionCommit();
+                return $result;
+            }
+
+            if ($mode === self::MODE_AUTOMATIC
+                && self::eventMode($event, $jemsettings) === self::MODE_MANUAL) {
                 $result->success = true;
                 $result->skipped = true;
                 $result->reason = 'automatic_disabled';
                 self::loadAvailability($result);
                 $db->transactionCommit();
                 return $result;
+            }
+
+            if (self::hasInvalidCapacityConfiguration($event)) {
+                throw new RuntimeException('invalid_capacity_configuration');
+            }
+
+            // Automatic confirmation follows the signup window, including global Yes/No priority.
+            // Existing queue rows are retained; authorised manual corrections remain unchanged.
+            if ($mode === self::MODE_AUTOMATIC) {
+                $registrationSetting = (int) ($jemsettings->showfroregistra ?? 0);
+                $effectiveEvent = clone $event;
+                if ($registrationSetting === 1) {
+                    $effectiveEvent->registra = 1;
+                } elseif ($registrationSetting !== 2) {
+                    $effectiveEvent->registra = 0;
+                }
+                if (JemHelper::getEventRegistrationWindowState($effectiveEvent) !== 'open') {
+                    $result->success = true;
+                    $result->skipped = true;
+                    $result->reason = 'registration_window_closed';
+                    self::loadAvailability($result);
+                    $db->transactionCommit();
+                    return $result;
+                }
             }
 
             // A closed waiting list still allows manual resolution of existing waiting rows.
@@ -142,7 +275,7 @@ final class JemWaitingListPromotion
             $result->availableBefore = $available;
             $result->waitingBefore = count($waiting);
 
-            // Keep every stored waiting row in the counts, but only promote existing owners.
+            // Keep every stored waiting row in the counts; filter owner eligibility below.
             // uid=0 retains its existing guest/legacy behaviour.
             $eligibleWaiting = $waiting;
             $ownerIds = array_values(array_unique(array_filter(array_map(
@@ -154,6 +287,11 @@ final class JemWaitingListPromotion
                     ->select($db->quoteName('id'))
                     ->from($db->quoteName('#__users'))
                     ->whereIn($db->quoteName('id'), $ownerIds);
+                // Skip inactive accounts only for automatic promotion; preserve queue/history and uid=0.
+                if ($mode === self::MODE_AUTOMATIC) {
+                    $query->where($db->quoteName('block') . ' = 0')
+                        ->where('TRIM(COALESCE(' . $db->quoteName('activation') . ", '')) IN ('', '0')");
+                }
                 $db->setQuery($query);
                 $existingOwners = array_fill_keys(array_map('intval', (array) $db->loadColumn()), true);
                 foreach ($eligibleWaiting as $id => $registration) {
@@ -349,6 +487,18 @@ final class JemWaitingListPromotion
             $result->waitingAfter = $result->waitingBefore;
             $result->waitingListEnabled = (bool) $row->waitinglist;
             $result->maxPlaces = (int) $row->maxplaces;
+
+            if ($result->maxPlaces < 1) {
+                $query = $db->getQuery(true)
+                    ->select($db->quoteName(['maxplaces', 'pricing_mode', 'capacity_mode', 'venue_snapshot']))
+                    ->from($db->quoteName('#__jem_events'))
+                    ->where($db->quoteName('id') . ' = ' . (int) $result->eventId);
+                $db->setQuery($query);
+                $event = $db->loadObject();
+                if ($event && self::hasInvalidCapacityConfiguration($event)) {
+                    $result->configurationError = 'COM_JEM_EVENT_PRICING_ERROR_EXACT_CAPACITY';
+                }
+            }
         }
     }
 
@@ -374,6 +524,7 @@ final class JemWaitingListPromotion
             'forced' => false,
             'skipped' => false,
             'reason' => '',
+            'configurationError' => '',
             'waitingListEnabled' => false,
             'maxPlaces' => 0,
             'strategy' => self::STRATEGY_STRICT,

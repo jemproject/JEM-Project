@@ -1126,6 +1126,7 @@ class JemModelEvent extends ItemModel
         // -1 if user will not attend, 0 if invened/unknown, 1 if registeredm 2 if on waiting list
         try {
             $query = 'SELECT IF (status > 0, waiting + 1, status) AS status, id, uid, event, comment, places, revision, pricing_mode, invitation_key'
+                . ', reference, currency, subtotal_net, tax_total, grand_total'
                 . ' FROM #__jem_register'
                 . ' WHERE uid = ' . $this->_db->quote($userid)
                 . ' AND event = ' . $this->_db->quote($eventId);
@@ -1412,7 +1413,7 @@ class JemModelEvent extends ItemModel
                     'e.recurrence_type', 'e.recurrence_first_id', 'e.series_id',
                     'e.seriesbooking', 'e.singlebooking', 'e.minbookeduser', 'e.maxbookeduser',
                     'e.maxplaces', 'e.reservedplaces', 'e.waitinglist',
-                    'e.capacity_mode', 'e.pricing_mode', 'v.timezone AS venue_timezone',
+                    'e.capacity_mode', 'e.pricing_mode', 'e.venue_snapshot', 'v.timezone AS venue_timezone',
                 ))
                 ->from($db->quoteName('#__jem_events', 'e'))
                 ->join('INNER', $db->quoteName('#__jem_register', 'r')
@@ -1614,6 +1615,22 @@ class JemModelEvent extends ItemModel
             return false;
         }
         $capacityAllocations = (array) $app->input->post->get('capacity_areas', array(), 'array');
+        $seatSelection = null;
+        if ($status === JemRegistrationTransition::ATTENDING && $app->input->post->exists('seat_selection')) {
+            try {
+                $seatJson = $app->input->post->get('seat_selection', '', 'raw');
+                if (!is_string($seatJson) || strlen($seatJson) > 400000) {
+                    throw new InvalidArgumentException('COM_JEM_SEATING_INVALID_SELECTION');
+                }
+                $seatSelection = json_decode($seatJson, true, 2, JSON_THROW_ON_ERROR);
+                if (!is_array($seatSelection) || !array_is_list($seatSelection) || count($seatSelection) > 20000) {
+                    throw new InvalidArgumentException('COM_JEM_SEATING_INVALID_SELECTION');
+                }
+            } catch (Throwable $error) {
+                $this->setError(Text::_('COM_JEM_SEATING_INVALID_SELECTION'));
+                return false;
+            }
+        }
         $checkseries = $app->input->getString('reg_check_series', '0');
         $checkseries = ($checkseries === 'true' || $checkseries === 'on' || $checkseries === '1');
         $uid = (int) $user->get('id');
@@ -1903,6 +1920,8 @@ class JemModelEvent extends ItemModel
                 'allowWaiting' => true,
                 'requireNew'   => $status < 0 && !$isCancellation,
                 'capacityAllocations' => $status < 0 && !$isCancellation ? array() : $capacityAllocations,
+                // A chosen physical seat belongs to this occurrence, not every plan in the series.
+                'seatSelectionByEvent' => $seatSelection !== null ? [$eventId => $seatSelection] : [],
             ));
         } catch (Throwable $e) {
             if ($e->getMessage() === JemRegistrationService::CHANGE_UNAVAILABLE) {
@@ -1967,7 +1986,8 @@ class JemModelEvent extends ItemModel
             return false;
         }
         $service = new JemRegistrationService($this->_db);
-        $rows = $revisions = $allocations = $summary = $identity = array();
+        $rows = $revisions = $allocations = $summary = $identity = $seatSelections = $commercialLines = array();
+        $requestedItems = (array) $app->input->post->get('cancel_items', [], 'array');
         $unchangedResponseId = 0;
         try {
             foreach ($events as $event) {
@@ -1980,17 +2000,43 @@ class JemModelEvent extends ItemModel
                     continue;
                 }
                 $capacity = $service->capacityOptions($id, (int) $registration->id);
+                $commercial = null;
+                $eventAreas = $requestedAreas;
+                if (in_array((string) ($registration->pricing_mode ?? 'classic'), ['single', 'multiple', 'priced'], true)
+                    && ($quantity < (int) $registration->places || $requestedItems)) {
+                    require_once dirname(__DIR__) . '/classes/pricedcancellation.class.php';
+                    $items = JemPricedCancellation::items($this->_db, $registration);
+                    $eventItems = $requestedItems;
+                    if ($id === (int) $this->_registerid && $app->input->post->getInt('cancel_seats_present') === 1) {
+                        require_once dirname(__DIR__) . '/classes/seattariffs.class.php';
+                        $eventItems = JemSeatTariffs::cancellation($items, $app->input->post->get('cancel_seats', [], 'array')) ?? $eventItems;
+                    }
+                    $commercial = JemPricedCancellation::reduce($registration,
+                        $items, $quantity,
+                        $eventItems, $requestedAreas, (array) $capacity->current);
+                    $eventAreas = $commercial['cancelledAreas'];
+                    if ($quantity < (int) $registration->places) {
+                        $commercialLines[$id] = $commercial['lines'];
+                    }
+                }
                 $reduction = JemRegistrationCancellation::reduce(
-                    $event, $registration, $quantity, $requestedAreas, (array) $capacity->current
+                    $event, $registration, $quantity, $eventAreas, (array) $capacity->current
                 );
                 $row = (object) array('id' => (int) $registration->id, 'event' => $id, 'uid' => $uid,
                     'places' => $reduction['places'],
                     'comment' => $comment);
+                foreach ($commercial['fields'] ?? [] as $field => $value) {
+                    $row->$field = $value;
+                }
                 JemRegistrationTransition::applyLogicalStatus($row, $reduction['status']);
                 $rows[] = $row;
                 $revisions[$id] = max(1, (int) ($registration->revision ?? 1));
                 $allocations[$id] = $reduction['allocations'];
-                $areas = array();
+                $areas = $commercial['labels'] ?? [];
+                if ($commercial && $reduction['remaining'] > 0) {
+                    $areas[] = Text::sprintf('COM_JEM_PRICED_CANCELLATION_REMAINING_AMOUNT',
+                        $commercial['fields']['grand_total'] . ' ' . $registration->currency);
+                }
                 foreach ($capacity->options as $option) {
                     $key = $option['key'];
                     if (!empty($reduction['cancelledAreas'][$key])) {
@@ -1999,8 +2045,30 @@ class JemModelEvent extends ItemModel
                 }
                 $summary[] = array('eventId' => $id,
                     'label' => Text::sprintf('COM_JEM_CANCELLATION_EVENT', $id) . ' — ' . (string) $event->dates,
-                    'quantity' => $quantity, 'remaining' => $reduction['remaining'], 'areas' => $areas);
-                $identity[$id] = array($registration, $event, $reduction);
+                    'quantity' => $quantity, 'remaining' => $reduction['remaining'], 'areas' => array_values(array_unique($areas)));
+                if ($id === (int) $this->_registerid && $app->input->post->getInt('cancel_seats_present') === 1) {
+                    require_once JPATH_SITE . '/components/com_jem/classes/eventseating.class.php';
+                    $snapshot = json_decode((string) ($event->venue_snapshot ?? ''), true);
+                    if (($snapshot['seating']['schema'] ?? '') !== 'jem-event-seating/v1') {
+                        throw new InvalidArgumentException('COM_JEM_SEATING_INVALID_SELECTION');
+                    }
+                    $owned = (new JemEventSeating($this->_db))->ownedSeats($id, $snapshot, (int) $registration->id);
+                    $cancelled = $app->input->post->get('cancel_seats', [], 'array');
+                    $seatSelections[$id] = JemSeatAllocation::retainAfterCancellation($owned, $cancelled, $reduction['cancelledAreas']);
+                    $cancelledMap = array_fill_keys(array_map('intval', $cancelled), true);
+                    foreach ($owned as $seat) {
+                        if (isset($cancelledMap[$seat['id']])) {
+                            $summary[array_key_last($summary)]['areas'][] = (!empty($seat['zone']) ? $seat['zone'] . ' / ' : '')
+                                . Text::_('COM_JEM_SEATING_ROW') . ' ' . $seat['row']
+                                . ', ' . Text::_('COM_JEM_SEATING_SEAT') . ' ' . $seat['label'];
+                        }
+                    }
+                }
+                require_once JPATH_SITE . '/components/com_jem/classes/ticketservice.class.php';
+                $remainingRow = (object) array_merge((array) $registration, (array) $row);
+                (new JemTicketService($this->_db))->assertCancellationAdmissions($registration, $remainingRow,
+                    $seatSelections[$id] ?? null, $reduction['allocations'], $commercial['lines'] ?? []);
+                $identity[$id] = array($registration, $event, $reduction, $seatSelections[$id] ?? null, $commercial);
             }
             if (!$rows && $unchangedResponseId > 0) {
                 return $preview ? array('required' => false) : $unchangedResponseId;
@@ -2020,8 +2088,9 @@ class JemModelEvent extends ItemModel
             }
             $this->cancellationResults = $service->saveMany($rows, array(
                 'actorId' => $uid, 'source' => 'site.event.registration_response',
-                'respectPlaces' => true, 'allowWaiting' => false, 'requireExisting' => true,
+                'respectPlaces' => true, 'allowWaiting' => false, 'requireExisting' => true, 'protectAdmission' => true, 'cancellationWrite' => true,
                 'expectedRevisions' => $revisions, 'capacityAllocationsByEvent' => $allocations,
+                'seatSelectionByEvent' => $seatSelections, 'commercialLinesByEvent' => $commercialLines,
             ));
         } catch (Throwable $exception) {
             $key = $exception->getMessage();

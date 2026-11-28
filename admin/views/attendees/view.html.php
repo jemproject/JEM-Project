@@ -91,6 +91,9 @@ class JemViewAttendees extends JemAdminView
         $this->lists         = $lists;
         $this->event         = $event;
         $this->waitingListStatus = JemWaitingListPromotion::availability((int) $event->id);
+        if ($this->waitingListStatus->configurationError !== '') {
+            $app->enqueueMessage(Text::_($this->waitingListStatus->configurationError), 'warning');
+        }
         $this->isPriced = in_array(
             (string) ($event->pricing_mode ?? 'classic'),
             array('single', 'multiple', 'priced'),
