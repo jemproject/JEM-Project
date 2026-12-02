@@ -8,6 +8,8 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Version;
 use Joomla\Database\DatabaseDriver;
 
@@ -55,7 +57,41 @@ final class JemHousekeepingReports
         );
         $this->db->insertObject('#__jem_diagnostic_reports', $row);
 
-        return (int) $this->db->insertid();
+        $id = (int) $this->db->insertid();
+        self::logAssetFindings($report, $id);
+        return $id;
+    }
+
+    /**
+     * Write asset findings only for newly saved local runs, linked to the saved report.
+     * @param array $report Findings collected during this run.
+     * @param int $reportId Identifier of the saved report.
+     * @return void
+     */
+    private static function logAssetFindings(array $report, int $reportId): void
+    {
+        try {
+            if (!isset($report['acl_tree_ok']) || JemLog::getConfiguredLevel() === 0) {
+                return;
+            }
+            $context = ['report_id' => $reportId];
+            if ($report['acl_tree_ok']) {
+                $code = 'COM_JEM_TOOLS_ACL_TREE_OK';
+                JemLog::add(Text::_($code), 'Diagnostics', Log::INFO, $code, $context, false);
+                return;
+            }
+            foreach ($report['lines'] as $line) {
+                $code = $line['code'] ?? '';
+                if (!str_starts_with($code, 'COM_JEM_TOOLS_ACL_') || $code === 'COM_JEM_TOOLS_ACL_MIGRATION_PENDING') {
+                    continue;
+                }
+                $message = preg_replace('/[[:cntrl:]]+/u', ' ', $line['message']);
+                $priority = $line['severity'] === 'error' ? Log::ERROR : Log::WARNING;
+                JemLog::add($message, 'Diagnostics', $priority, $code, $context, false);
+            }
+        } catch (\Throwable) {
+            // The saved report remains available if the site logger cannot write.
+        }
     }
 
     public function load(int $id): ?array

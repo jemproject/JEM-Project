@@ -22,6 +22,8 @@ final class JemHousekeepingDiagnostics
 {
     /** Missing-file findings listed one by one; the rest are counted in one line. */
     private const FILE_LINES_LIMIT = 50;
+    private const ACL_COORDINATE_LIMIT = 20;
+    private const ACL_OWNERS_LIMIT = 8;
 
     private DatabaseDriver $db;
 
@@ -165,22 +167,44 @@ final class JemHousekeepingDiagnostics
             ->from($this->db->quoteName('#__assets'));
         $this->db->setQuery($query);
         $assets = (array) $this->db->loadAssocList('id');
+        $this->checkAssetTree($report, $assets);
+    }
 
+    /**
+     * Add the migration guard's verdict and any wider Joomla warning to the report.
+     * @param array $report Current diagnostic results.
+     * @param array $assets Structural columns only, from the same database read.
+     * @return void
+     */
+    private function checkAssetTree(array &$report, array $assets): void
+    {
+        $before = count($report['lines']);
         try {
-            JemAclAssetMigration::validateTree($assets);
+            JemAclAssetMigration::validateForJemMigration($assets);
         } catch (RuntimeException $error) {
             $this->add(
                 $report,
                 'error',
-                Text::sprintf('COM_JEM_TOOLS_ACL_TREE_INCONSISTENT', $error->getMessage()),
-                Text::_('COM_JEM_TOOLS_RECOMMEND_ACL_TREE'),
+                Text::sprintf('COM_JEM_TOOLS_ACL_TREE_BLOCKS_MIGRATION', $error->getMessage()),
+                Text::_('COM_JEM_TOOLS_RECOMMEND_ACL_BACKUP'),
                 '',
                 '',
                 'Joomla',
-                'COM_JEM_TOOLS_ACL_TREE_INCONSISTENT'
+                'COM_JEM_TOOLS_ACL_TREE_BLOCKS_MIGRATION'
             );
+            $this->reportDuplicateCoordinates($report, $assets);
         }
 
+        if (count($report['lines']) === $before) {
+            try {
+                JemAclAssetMigration::validateTree($assets);
+            } catch (RuntimeException $warning) {
+                $this->add(
+                    $report, 'warning', Text::sprintf('COM_JEM_TOOLS_ACL_FOREIGN_WARNING', $warning->getMessage()),
+                    Text::_('COM_JEM_TOOLS_RECOMMEND_ACL_TREE'), '', '', 'Joomla', 'COM_JEM_TOOLS_ACL_FOREIGN_WARNING'
+                );
+            }
+        }
         if (!in_array('com_jem', array_column($assets, 'name'), true)) {
             $this->add(
                 $report,
@@ -192,6 +216,49 @@ final class JemHousekeepingDiagnostics
                 'JEM',
                 'COM_JEM_TOOLS_ACL_COMPONENT_ASSET_MISSING'
             );
+        }
+        $report['acl_tree_ok'] = count($report['lines']) === $before;
+    }
+
+    /**
+     * Identify both ends of a collision, including lft against rgt, with bounded output.
+     * @param array $report Current diagnostic results.
+     * @param array $assets Rows already read from the Joomla assets table.
+     * @return void
+     */
+    private function reportDuplicateCoordinates(array &$report, array $assets): void
+    {
+        $counts = [];
+        foreach ($assets as $asset) {
+            foreach (['lft', 'rgt'] as $side) {
+                $value = (int) $asset[$side];
+                $counts[$value] = ($counts[$value] ?? 0) + 1;
+            }
+        }
+        $duplicates = array_filter($counts, static fn(int $count): bool => $count > 1);
+        if (!$duplicates) {
+            return;
+        }
+        ksort($duplicates, SORT_NUMERIC);
+        $shown = array_slice($duplicates, 0, self::ACL_COORDINATE_LIMIT, true);
+        $owners = array_fill_keys(array_keys($shown), []);
+        foreach ($assets as $asset) {
+            foreach (['lft', 'rgt'] as $side) {
+                $value = (int) $asset[$side];
+                if (isset($owners[$value]) && count($owners[$value]) < self::ACL_OWNERS_LIMIT) {
+                    $owners[$value][] = sprintf('#%d "%s" (%s)', (int) $asset['id'], $asset['name'], $side);
+                }
+            }
+        }
+        foreach ($shown as $value => $count) {
+            $message = Text::sprintf(
+                'COM_JEM_TOOLS_ACL_DUPLICATE_COORDINATE', $value, $count, count($owners[$value]), implode(', ', $owners[$value])
+            );
+            $this->add($report, 'error', $message, '', '', '', 'Joomla', 'COM_JEM_TOOLS_ACL_DUPLICATE_COORDINATE');
+        }
+        if (count($duplicates) > count($shown)) {
+            $message = Text::sprintf('COM_JEM_TOOLS_ACL_DUPLICATE_LIMIT', count($shown), count($duplicates));
+            $this->add($report, 'warning', $message, '', '', '', 'Joomla', 'COM_JEM_TOOLS_ACL_DUPLICATE_LIMIT');
         }
     }
 

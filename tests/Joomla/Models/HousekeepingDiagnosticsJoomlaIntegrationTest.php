@@ -13,6 +13,90 @@ require_once dirname(__DIR__) . '/JoomlaTestCase.php';
 #[PreserveGlobalState(false)]
 final class HousekeepingDiagnosticsJoomlaIntegrationTest extends JoomlaTestCase
 {
+    public function testAssetFindingsShowBothEndsOfCollisionsAndTheMigrationImpact(): void
+    {
+        self::bootJoomlaSite();
+        $admin = getenv('JEM_TEST_SOURCE') === '1' ? JEM_TEST_ROOT . '/admin' : JPATH_ADMINISTRATOR . '/components/com_jem';
+        require_once $admin . '/classes/housekeepingdiagnostics.class.php';
+        require_once $admin . '/classes/aclassetmigration.class.php';
+        $language = Factory::getLanguage();
+        $languageBase = getenv('JEM_TEST_SOURCE') === '1' ? $admin : JPATH_ADMINISTRATOR;
+        self::assertTrue($language->load('com_jem', $languageBase, 'en-GB', true));
+        $diagnostics = new JemHousekeepingDiagnostics();
+        $check = new ReflectionMethod($diagnostics, 'checkAssetTree');
+        $inspect = static function (array $rows) use ($diagnostics, $check): array {
+            $report = ['lines' => [], 'error' => 0, 'warning' => 0, 'notice' => 0];
+            $check->invokeArgs($diagnostics, [&$report, $rows]);
+            return $report;
+        };
+        $assets = [
+            ['id' => 1, 'name' => 'root.1', 'parent_id' => 0, 'level' => 0, 'lft' => 0, 'rgt' => 7],
+            ['id' => 2, 'name' => 'com_jem', 'parent_id' => 1, 'level' => 1, 'lft' => 1, 'rgt' => 2],
+            ['id' => 3, 'name' => 'com_contact', 'parent_id' => 1, 'level' => 1, 'lft' => 3, 'rgt' => 4],
+            ['id' => 17, 'name' => 'com_messages', 'parent_id' => 1, 'level' => 1, 'lft' => 5, 'rgt' => 6],
+        ];
+        $healthy = $inspect($assets);
+        self::assertTrue($healthy['acl_tree_ok']);
+        self::assertSame([], $healthy['lines']);
+        $assets[3]['level'] = 0;
+        $warning = $inspect($assets);
+        self::assertFalse($warning['acl_tree_ok']);
+        self::assertSame(0, $warning['error']);
+        self::assertSame('COM_JEM_TOOLS_ACL_FOREIGN_WARNING', $warning['lines'][0]['code']);
+        $assets[3]['lft'] = 4;
+        $assets[3]['rgt'] = 7;
+        $blocked = $inspect($assets);
+        self::assertSame('COM_JEM_TOOLS_ACL_TREE_BLOCKS_MIGRATION', $blocked['lines'][0]['code']);
+        self::assertCount(3, $blocked['lines']);
+        self::assertStringContainsString('#3 "com_contact" (rgt)', $blocked['lines'][1]['message']);
+        self::assertStringContainsString('#17 "com_messages" (lft)', $blocked['lines'][1]['message']);
+        self::assertStringContainsString('#1 "root.1" (rgt)', $blocked['lines'][2]['message']);
+        self::assertStringContainsString('#17 "com_messages" (rgt)', $blocked['lines'][2]['message']);
+    }
+
+    public function testAssetLogRecordsTheSavedRunAndHonoursDisabledLogging(): void
+    {
+        self::bootJoomlaSite();
+        $admin = getenv('JEM_TEST_SOURCE') === '1' ? JEM_TEST_ROOT . '/admin' : JPATH_ADMINISTRATOR . '/components/com_jem';
+        require_once $admin . '/classes/housekeepingreports.class.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/config.class.php';
+        require_once JPATH_SITE . '/components/com_jem/classes/log.class.php';
+        $write = new ReflectionMethod(JemHousekeepingReports::class, 'logAssetFindings');
+        $app = Factory::getApplication();
+        $dir = sys_get_temp_dir() . '/jem-acl-log-' . bin2hex(random_bytes(6));
+        self::assertTrue(mkdir($dir));
+        $oldPath = $app->get('log_path');
+        $settings = JemConfig::getInstance()->toRegistry();
+        $previousLevel = $settings->get('globalattribs.loglevel');
+        $file = $dir . '/jem.log.php';
+        try {
+            $app->set('log_path', $dir);
+            $settings->set('globalattribs.loglevel', 3);
+            $lines = [
+                ['code' => 'COM_JEM_TOOLS_ACL_MIGRATION_PENDING', 'severity' => 'error', 'message' => 'past error'],
+                ['code' => 'COM_JEM_TOOLS_ACL_DUPLICATE_COORDINATE', 'severity' => 'error', 'message' => "Coordinate 32\nasset 17"],
+            ];
+            $write->invoke(null, ['acl_tree_ok' => false, 'lines' => $lines], 42);
+            $write->invoke(null, ['acl_tree_ok' => true, 'lines' => []], 43);
+            self::assertFileExists($file);
+            $contents = file_get_contents($file);
+            self::assertStringContainsString('Coordinate 32 asset 17', $contents);
+            self::assertStringContainsString('"report_id":42', $contents);
+            self::assertStringContainsString('"report_id":43', $contents);
+            self::assertStringNotContainsString('past error', $contents);
+            $settings->set('globalattribs.loglevel', 0);
+            $write->invoke(null, ['acl_tree_ok' => false, 'lines' => $lines], 44);
+            self::assertSame($contents, file_get_contents($file));
+        } finally {
+            $settings->set('globalattribs.loglevel', $previousLevel);
+            $app->set('log_path', $oldPath);
+            if (is_file($file)) {
+                unlink($file);
+            }
+            rmdir($dir);
+        }
+    }
+
     public function testExportWithoutNamesRedactsParentLayersAndDeduplicatesSharedWinners(): void
     {
         self::bootJoomlaSite();
