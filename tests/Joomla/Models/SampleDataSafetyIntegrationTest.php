@@ -29,10 +29,14 @@ final class SampleDataSafetyIntegrationTest extends TestCase
             if (str_starts_with($class, 'Joomla\\CMS\\')) {
                 $path = $root . '/libraries/src/' . str_replace('\\', '/', substr($class, 11)) . '.php';
                 if (is_file($path)) {
+                    // Windows can open a miscapitalised path that a case-sensitive host rejects.
+                    if (!in_array(basename($path), scandir(dirname($path)), true)) {
+                        throw new RuntimeException('Incorrect Joomla class filename for ' . $class);
+                    }
                     require_once $path;
                 }
             }
-        });
+        }, true, true);
         $this->directory = str_replace('\\', '/', sys_get_temp_dir()) . '/jem-sample-integration-' . bin2hex(random_bytes(8));
         mkdir($this->directory);
         define('JPATH_ROOT', $this->directory);
@@ -193,6 +197,15 @@ final class SampleDataSafetyIntegrationTest extends TestCase
             . " VALUES ('Existing cinema','cinema',1,62,'Preserve this type'), ('Music category','music',2,62,'Different entity')")->execute();
         $cinemaId = (int) $this->scalar("SELECT id FROM #__jem_types WHERE alias='cinema' AND entity=1");
         self::assertTrue($this->model->loadData(), implode('\n', JemHelper::$logs));
+        $clubTariffs = $this->db->setQuery(
+            "SELECT p.code FROM #__jem_event_prices AS p"
+            . " JOIN #__usergroups AS g ON g.id = p.user_group_id"
+            . " JOIN #__viewlevels AS v ON v.id = p.access_level_id"
+            . " WHERE g.title = 'Club Teatro (JEM demo)' AND v.title = g.title"
+            . " AND v.rules = CONCAT('[', g.id, ']') AND p.published = 1 AND p.event_id = 26"
+            . " ORDER BY p.code"
+        )->loadColumn();
+        self::assertSame(['jem-demo-central-club', 'jem-demo-left-club', 'jem-demo-right-club'], $clubTariffs);
         self::assertSame(2, (int) $this->scalar('SELECT COUNT(*) FROM #__jem_seat_plans WHERE published=1'));
         self::assertSame(3126, (int) $this->scalar('SELECT COUNT(*) FROM #__jem_seat_plan_seats'));
         self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM #__jem_event_seats'));
