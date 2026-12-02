@@ -10,7 +10,7 @@ defined('_JEXEC') or die;
 
 use Joomla\CMS\Component\ComponentHelper;
 
-use Joomla\CMS\Table\Viewlevel;
+use Joomla\CMS\Table\ViewLevel;
 
 use Joomla\CMS\Table\Usergroup;
 
@@ -379,7 +379,7 @@ class JemModelSampledata extends BaseDatabaseModel
         $levelId = (int) $db->setQuery('SELECT id FROM #__viewlevels WHERE title=' . $db->quote($title)
             . ' AND rules=' . $db->quote(json_encode([$groupId])))->loadResult();
         if (!$levelId) {
-            $level = new Viewlevel($db);
+            $level = new ViewLevel($db);
             $level->title = $title;
             $level->rules = json_encode([$groupId]);
             if (!$level->check() || !$level->store()) {
