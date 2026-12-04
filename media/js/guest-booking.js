@@ -52,6 +52,10 @@ document.querySelectorAll('[data-jem-guest-booking]').forEach((panel) => {
                             message.append(' ', link);
                             link.focus();
                         }
+                    } else if (result.manualSeatArea) {
+                        review = '';
+                        show(selection);
+                        selection.dispatchEvent(new CustomEvent('jem:manual-seats', {detail: result.manualSeatArea}));
                     } else if (result.restart) {
                         verify.reset();
                         show(identity);

@@ -49,6 +49,37 @@ final class SeatAllocationTest extends TestCase
         self::assertSame([3], JemSeatAllocation::choose($this->inventory(), ['area:1' => 1], 0, true));
     }
 
+    /** @param string $type Special seat type selected by a person. @return void */
+    #[DataProvider('specialSeatTypes')]
+    public function testSpecialSeatsRequireAnExplicitChoiceAndCanBeRetained(string $type): void
+    {
+        $positions = array_slice($this->inventory(), 0, 2);
+        $positions[0]['seat_type'] = $type;
+        $positions[1]['seat_type'] = 'standard';
+        self::assertSame([2], JemSeatAllocation::choose($positions, ['area:1' => 1], 0));
+        self::assertSame([1], JemSeatAllocation::choose($positions, ['area:1' => 1], 0, false, [1]));
+        $positions[0]['owner'] = 7;
+        self::assertSame([1, 2], JemSeatAllocation::choose($positions, ['area:1' => 2], 7));
+        $positions[0]['owner'] = 0;
+        $this->expectExceptionMessage('COM_JEM_SEATING_MANUAL_REQUIRED');
+        JemSeatAllocation::choose($positions, ['area:1' => 2], 0);
+    }
+
+    /** @return void A second, genuinely full area prevents offering a plan that cannot fit the booking. */
+    public function testFullAreaTakesPriorityOverManualFallback(): void
+    {
+        $positions = $this->inventory();
+        $positions[0]['seat_type'] = 'child';
+        $this->expectExceptionMessage('COM_JEM_SEATING_UNAVAILABLE');
+        JemSeatAllocation::choose($positions, ['area:1' => 2, 'area:2' => 4], 0);
+    }
+
+    /** @return array Seat types excluded from new automatic assignments. */
+    public static function specialSeatTypes(): array
+    {
+        return [['wheelchair'], ['companion'], ['child'], ['stroller']];
+    }
+
     public function testExistingPlacesAreRetainedBeforeFreeSeats(): void
     {
         self::assertSame([7], JemSeatAllocation::choose($this->inventory(), ['area:2' => 1], 9));

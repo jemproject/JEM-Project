@@ -118,6 +118,9 @@ class JemControllerTicketorder extends BaseController
             $key = $error->getMessage();
             $response = ['success' => false, 'message' => Text::_(str_starts_with($key, 'COM_JEM_') || str_starts_with($key, 'J')
                 ? $key : 'COM_JEM_ORDER_UNAVAILABLE')];
+            if ($error instanceof JemManualSeatSelectionRequired) {
+                $response['manualSeatArea'] = $error->area;
+            }
         } catch (Throwable $error) {
             $status = 400;
             $response = ['success' => false, 'message' => Text::_('COM_JEM_ORDER_REVIEW_CHANGED')];

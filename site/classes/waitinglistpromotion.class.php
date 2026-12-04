@@ -352,13 +352,8 @@ final class JemWaitingListPromotion
                 return $result;
             }
 
-            $promotedIds = array_map(static function ($registration) {
-                return (int) $registration->id;
-            }, $promoted);
-            $usedPlaces = array_sum(array_map(static function ($registration) {
-                return (int) $registration->places;
-            }, $promoted));
-
+            $promotedIds = [];
+            $usedPlaces = 0;
             $registrationService = new JemRegistrationService($db);
             $operationReference = JemRegistrationIdentity::generateOperationReference();
             $storedPromotions = array();
@@ -366,16 +361,37 @@ final class JemWaitingListPromotion
             foreach ($promoted as $before) {
                 $after = clone $before;
                 $after->waiting = 0;
-                $storedPromotions[] = $registrationService->saveLocked($before, $after, array(
-                    'actorId'           => $actorId,
-                    'source'            => $source,
-                    'action'            => 'promoted',
-                    'reasonCode'        => $effectiveForce ? 'manual_forced_promotion' : $mode . '_promotion',
-                    'forced'            => $effectiveForce,
-                    'operationReference'=> $operationReference,
-                ));
+                try {
+                    $storedPromotions[] = $registrationService->saveLocked($before, $after, array(
+                        'actorId'           => $actorId,
+                        'source'            => $source,
+                        'attendeeOperator'   => $mode === self::MODE_MANUAL ? Factory::getApplication()->getIdentity() : null,
+                        'action'            => 'promoted',
+                        'reasonCode'        => $effectiveForce ? 'manual_forced_promotion' : $mode . '_promotion',
+                        'forced'            => $effectiveForce,
+                        'operationReference'=> $operationReference,
+                    ));
+                } catch (JemManualSeatSelectionRequired $error) {
+                    if ($mode === self::MODE_MANUAL) {
+                        throw $error;
+                    }
+                    // No seat or history has been written for this candidate.
+                    if ($strategy === self::STRATEGY_STRICT) {
+                        break;
+                    }
+                    continue;
+                }
+                $promotedIds[] = (int) $before->id;
+                $usedPlaces += (int) $before->places;
             }
             $db->transactionCommit();
+            if (!$promotedIds) {
+                $result->success = true;
+                $result->availableAfter = $available;
+                $result->waitingAfter = count($waiting);
+                $result->reason = 'nothing_to_promote';
+                return $result;
+            }
             Factory::getCache('com_jem')->clean();
 
             // The state change is committed before external notifications.

@@ -25,6 +25,10 @@ final class TicketAuditBoundariesTest extends TestCase
             self::assertSame(0, $data[$case]['copied_orphan_seats']);
             self::assertSame(4, $data[$case]['old_event_inventory_count']);
         }
+        foreach (['front_center', 'center_center'] as $mode) {
+            self::assertSame('standard', $data['allocation'][$mode]['chosen_type']);
+            self::assertFalse($data['allocation'][$mode]['same_position_after_swapping_types']);
+        }
         self::assertSame(2, $data['draft_cleanup']['active_positions']);
         self::assertSame(4, $data['draft_cleanup']['published_positions']);
         self::assertSame(['a'], $data['draft_cleanup']['geometry_areas']);

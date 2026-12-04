@@ -85,6 +85,9 @@ class JemControllerTicketsale extends BaseController
             $status = $key === 'JERROR_ALERTNOAUTHOR' ? 403 : 400;
             $response = ['success' => false, 'message' => Text::_(str_starts_with($key, 'COM_JEM_') || $status === 403
                 ? $key : 'COM_JEM_DESK_UNAVAILABLE')];
+            if ($error instanceof JemManualSeatSelectionRequired) {
+                $response['manualSeatArea'] = $error->area;
+            }
         } catch (Throwable $error) {
             $status = 400;
             $response = ['success' => false, 'message' => Text::_('COM_JEM_DESK_UNAVAILABLE')];

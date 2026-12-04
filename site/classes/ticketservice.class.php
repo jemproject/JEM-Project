@@ -497,11 +497,18 @@ final class JemTicketService
      * Called by the registration writer while it owns event and registration locks.
      * @param object $before Existing reservation.
      * @param object $after Proposed reservation.
+     * @param object|null $attendeeOperator Authenticated staff member editing attendance, when applicable.
      * @return void
      */
-    public function reconcile(object $before, object $after): void
+    public function reconcile(object $before, object $after, ?object $attendeeOperator = null): void
     {
         $ledger = $this->ledger($before->reference);
+        $staffChange = $attendeeOperator !== null
+            && (JemRegistrationTransition::logicalStatus($before) !== JemRegistrationTransition::logicalStatus($after)
+                || (int) $before->places !== (int) $after->places);
+        if ($staffChange && !$ledger['paid'] && in_array($before->payment_state ?? '', ['paid', 'refund_pending'], true)) {
+            throw new DomainException('COM_JEM_TK_SETTLEMENT_REVIEW');
+        }
         if (!$ledger['paid'] && !$ledger['entered']) {
             return;
         }
@@ -516,12 +523,16 @@ final class JemTicketService
         if ($ledger['paid']) {
             $previous = JemTicketPolicy::payment($before, $ledger['paid']);
             $next = JemTicketPolicy::payment($after, $ledger['paid']);
+            if ($attendeeOperator !== null && ($staffChange || $previous['total'] !== $next['total'])
+                && !$this->canForEvent($attendeeOperator, 'pay', (int) $before->event)) {
+                throw new DomainException('COM_JEM_TK_PAID_CHANGE_PERMISSION');
+            }
             if (((int) $before->status === -1 && (int) $after->status !== -1)
                 || ($previous['refund'] > 0 && $next['total'] > $previous['total'])) {
                 // No refund settlement workflow exists yet; do not recycle possibly refunded money.
                 throw new DomainException('COM_JEM_TK_SETTLEMENT_REVIEW');
             }
-            $after->payment_state = JemTicketPolicy::payment($after, $ledger['paid'])['state'];
+            $after->payment_state = $next['state'];
             $after->external_payment_reference = $before->external_payment_reference;
         }
     }

@@ -55,6 +55,10 @@
             if (pan?.pointerId === event.pointerId) stopPan();
         }));
         const feedback = root.querySelector('[data-seat-feedback]');
+        const markers = {wheelchair: '\u267f', companion: '+', stroller: 'P', child: 'J'};
+        const specialLabel = seat => Object.hasOwn(markers, seat.type) ? (config.types?.[seat.type] || seat.type) : '';
+        const typeLegend = root.querySelector('[data-seat-types]');
+        const wheelchairNotice = root.querySelector('[data-wheelchair-notice]');
         const knownSeats = new Map();
         const summary = root.querySelector('[data-seat-summary]');
         const selected = new Map(config.owned.map((seat) => [seat.id, seat.area]));
@@ -80,6 +84,11 @@
         /** Update final per-area totals, including selections made in other sectors. */
         function synchronise() {
             field.value = JSON.stringify([...selected.keys()]);
+            if (wheelchairNotice) {
+                const hasWheelchairSpace = areaData?.seats.some(seat => seat.type === 'wheelchair')
+                    || [...selected.keys()].some(id => (knownSeats.get(id) || config.owned.find(seat => seat.id === id))?.type === 'wheelchair');
+                wheelchairNotice.hidden = !hasWheelchairSpace;
+            }
             if (summary) {
                 const groups = new Map();
                 for (const [id, key] of selected) {
@@ -121,7 +130,8 @@
                     group.seats.sort((a, b) => a.row.localeCompare(b.row, undefined, {numeric: true})
                         || a.label.localeCompare(b.label, undefined, {numeric: true}));
                     for (const seat of group.seats) {
-                        const label = `${config.labels.row} ${seat.row} · ${config.labels.seat} ${seat.label}`;
+                        const label = `${config.labels.row} ${seat.row} · ${config.labels.seat} ${seat.label}`
+                            + (specialLabel(seat) ? ' (' + specialLabel(seat) + ')' : '');
                         if (!order) {
                             const item = document.createElement('li'); item.textContent = label; seats.append(item); continue;
                         }
@@ -250,7 +260,7 @@
                 button.setAttribute('tabindex', available ? '0' : '-1');
                 button.setAttribute('aria-disabled', available ? 'false' : 'true');
                 button.setAttribute('aria-pressed', selected.has(seat.id) ? 'true' : 'false');
-                const label = `${seat.zone ? config.labels.zone + ' ' + seat.zone + ', ' : ''}${config.labels.row} ${seat.row}, ${config.labels.seat} ${seat.label}, ${seat.type}`;
+                const label = `${seat.zone ? config.labels.zone + ' ' + seat.zone + ', ' : ''}${config.labels.row} ${seat.row}, ${config.labels.seat} ${seat.label}, ${config.types?.[seat.type] || seat.type}`;
                 const title = document.createElementNS(ns, 'title');
                 title.textContent = `${label}: ${config.labels[fixed ? 'owned' : seat.state]}`;
                 button.setAttribute('aria-label', title.textContent);
@@ -267,6 +277,11 @@
                 text.textContent = seat.state === 'blocked' ? '\u00d7' : seat.label;
                 button.append(title, rect);
                 if (window.JemPlanShapes.seat(button, seat.symbol, seat.x, seat.y, width, height)) rect.classList.add('jem-seat-hitbox');
+                if (specialLabel(seat)) {
+                    const badge = element('text', {x: seat.x - width * .30, y: seat.y - height * .27,
+                        'font-size': Math.min(width, height) * .32, 'aria-hidden': 'true'}, markers[seat.type]);
+                    button.append(badge);
+                }
                 button.append(text);
                 const toggle = () => {
                     if (!available) return;
@@ -302,6 +317,11 @@
                 const rowKey = JSON.stringify([seat.zone || '', seat.row]);
                 if (!rowLabels.has(rowKey)) rowLabels.set(rowKey, []);
                 rowLabels.get(rowKey).push(seat);
+            }
+            const types = [...new Set(data.seats.map(seat => seat.type))].filter(type => Object.hasOwn(markers, type));
+            if (typeLegend) {
+                typeLegend.textContent = types.map(type => markers[type] + ' ' + (config.types?.[type] || type)).join(' · ');
+                typeLegend.hidden = types.length === 0;
             }
             // Extend the physical row, not the screen's horizontal axis. Curved labels retain the row radius.
             for (const row of rowLabels.values()) {
@@ -389,7 +409,10 @@
         /** Load public area outlines first; seat inventory is fetched only for the chosen area. */
         async function loadOverview() {
             if (overviewReady) {
-                if (area.value) load();
+                if (area.value) {
+                    navigation.highlightArea(area.value);
+                    load();
+                }
                 return;
             }
             const serial = ++overviewRequest;
@@ -412,8 +435,8 @@
                 overviewReady = true;
                 feedback.textContent = config.labels.area_select;
                 const areas = maps.flatMap(map => map.areas);
-                if (areas.length === 1) {
-                    area.value = areas[0].key;
+                if (areas.length === 1 || areas.some(item => item.key === area.value)) {
+                    if (areas.length === 1) area.value = areas[0].key;
                     navigation.highlightArea(area.value);
                     load();
                 }
@@ -435,6 +458,16 @@
             if (manual.checked) loadOverview();
             else request++;
         });
+        // The server identifies the affected sector. Only the visitor chooses the actual positions.
+        function openManualArea(key) {
+            if (![...area.options].some(option => option.value === key)) return;
+            area.value = key;
+            manual.checked = true;
+            manual.dispatchEvent(new Event('change', {bubbles: true}));
+            manual.focus();
+        }
+        form.addEventListener('jem:manual-seats', event => openManualArea(event.detail));
+        if (config.manualArea) openManualArea(config.manualArea);
         area.addEventListener('change', () => { navigation.highlightArea(area.value); load(); });
         zone.addEventListener('change', showZone);
         form.addEventListener('submit', (event) => {

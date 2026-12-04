@@ -35,7 +35,7 @@ final class JemEventSeating
             $layoutId = (int) ($space['layout']['id'] ?? 0);
             $plan = $this->db->setQuery('SELECT id, revision FROM #__jem_seat_plans WHERE published = 1'
                 . ' AND venue_layout_id = ' . $layoutId . ' ORDER BY revision DESC', 0, 1)->loadAssoc();
-            if (!$plan || empty($space['capacity_areas'])) {
+            if (!$plan) {
                 throw new DomainException('COM_JEM_SEATING_PUBLISHED_PLAN_REQUIRED');
             }
             $plans[$layoutId] = ['layout_id' => $layoutId, 'plan_id' => (int) $plan['id'], 'revision' => (int) $plan['revision']];
@@ -45,14 +45,14 @@ final class JemEventSeating
             $physicalCounts = [];
             $usableByArea = [];
             $activeAreas = [];
-            foreach ($space['capacity_areas'] as $area) {
+            foreach ($space['capacity_areas'] ?? [] as $area) {
                 if (!empty($area['published'])) {
                     $activeAreas[$area['code']] = true;
                 }
             }
             foreach ($rows as $row) {
                 if (!isset($activeAreas[$row['area_code']])) {
-                    throw new DomainException('COM_JEM_SEATING_INVALID_INVENTORY');
+                    throw new DomainException('COM_JEM_SEATING_PLAN_INACTIVE_AREA');
                 }
                 if (!empty($row['counts_capacity'])) {
                     $physicalCounts[$row['area_code']] = ($physicalCounts[$row['area_code']] ?? 0) + 1;
@@ -61,6 +61,9 @@ final class JemEventSeating
                     $counts[$row['area_code']] = ($counts[$row['area_code']] ?? 0) + 1;
                     $usableByArea[$row['area_code']][(int) $row['id']] = true;
                 }
+            }
+            if (empty($space['capacity_areas'])) {
+                throw new DomainException('COM_JEM_SEATING_PUBLISHED_PLAN_REQUIRED');
             }
             $layoutCapacity = 0;
             foreach ($space['capacity_areas'] as &$area) {
@@ -171,6 +174,9 @@ final class JemEventSeating
             $chosen = JemSeatAllocation::choose($inventory, $quantities, $registrationId, $reserved,
                 $selection, !empty($options['seatRelocation']));
         } catch (DomainException $error) {
+            if ($error instanceof JemManualSeatSelectionRequired) {
+                throw new JemManualSeatSelectionRequired($error->area, $eventId);
+            }
             $keepsConfirmed = $before && (int) $before->status === 1 && empty($before->waiting);
             if ($error->getMessage() !== 'COM_JEM_SEATING_UNAVAILABLE' || $selection !== null
                 || $reserved || $keepsConfirmed || empty($options['allowWaiting']) || empty($event->waitinglist)) {
@@ -490,7 +496,7 @@ final class JemEventSeating
                 $areas[(int) $space['layout']['id'] . ':' . $area['code']] = 'area:' . (int) $area['id'];
             }
         }
-        $rows = $this->db->setQuery('SELECT s.id, s.plan_id, s.seat_key, s.area_code, s.row_label, s.seat_label, p.venue_layout_id FROM #__jem_event_seats AS e'
+        $rows = $this->db->setQuery('SELECT s.id, s.plan_id, s.seat_key, s.area_code, s.row_label, s.seat_label, s.seat_type, p.venue_layout_id FROM #__jem_event_seats AS e'
             . ' INNER JOIN #__jem_seat_plan_seats AS s ON s.id = e.seat_id'
             . ' INNER JOIN #__jem_seat_plans AS p ON p.id = s.plan_id'
             . ' WHERE e.event_id = ' . $eventId . ' AND e.register_id = ' . $registrationId . ' ORDER BY s.id')->loadAssocList();
@@ -501,7 +507,7 @@ final class JemEventSeating
             if (!isset($areas[$key])) {
                 throw new DomainException('COM_JEM_SEATING_INVALID_INVENTORY');
             }
-            $result[] = ['id' => (int) $row['id'], 'zone' => $zones[(int) $row['plan_id'] . ':' . $row['seat_key']] ?? '', 'area' => $areas[$key], 'row' => $row['row_label'], 'label' => $row['seat_label']];
+            $result[] = ['id' => (int) $row['id'], 'type' => $row['seat_type'], 'zone' => $zones[(int) $row['plan_id'] . ':' . $row['seat_key']] ?? '', 'area' => $areas[$key], 'row' => $row['row_label'], 'label' => $row['seat_label']];
         }
 
         return $result;

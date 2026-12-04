@@ -110,6 +110,9 @@ class JemControllerGuestbooking extends BaseController
                     $quote = $pending['review']['quote'];
                     $data = ['review' => $pending['review_key'], 'message' => Text::sprintf('COM_JEM_GUEST_REVIEW_TOTAL',
                         (int) $quote['quantity'], $quote['grand_total'], $quote['currency'])];
+                    if (!empty($pending['review']['has_wheelchair_space'])) {
+                        $data['message'] .= ' ' . Text::_('COM_JEM_SEATING_WHEELCHAIR_NOTICE');
+                    }
                 } else {
                     if ($step === 'book' && (empty($pending['review_key']) || !hash_equals($pending['review_key'], $post->getString('review')))) {
                         throw new DomainException('COM_JEM_ORDER_REVIEW_CHANGED');
@@ -143,6 +146,9 @@ class JemControllerGuestbooking extends BaseController
             $status = $key === 'JERROR_ALERTNOAUTHOR' ? 403 : ($key === 'COM_JEM_GUEST_LIMIT' ? 429 : 400);
             $response = ['success' => false, 'message' => Text::_($key),
                 'restart' => $key === 'COM_JEM_GUEST_CODE_INVALID' && $step !== 'verify'];
+            if ($error instanceof JemManualSeatSelectionRequired) {
+                $response['manualSeatArea'] = $error->area;
+            }
             if ($key === 'COM_JEM_GUEST_ACCOUNT_LOGIN') {
                 unset($operations[$id]);
                 $session->set($sessionKey, $operations);

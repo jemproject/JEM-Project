@@ -25,10 +25,14 @@ $seatConfig = ['url' => Uri::root(true) . (Factory::getApplication()->isClient('
     . ($seatManage ? '&registration_id=' . $seatOwner : '')
     . (!empty($this->deskOperation) ? '&desk_sale=' . rawurlencode($this->deskOperation) : ''),
     'owned' => $seatService->ownedSeats((int) $seatEvent->id, $seatSnapshot, $seatOwner),
+    'manualArea' => Factory::getApplication()->getInput()->getString('jem_seat_area', ''),
     'manage' => $seatManage,
     'labels' => []];
 foreach (['LOADING', 'LOAD_FAILED', 'OWNED', 'AVAILABLE', 'UNAVAILABLE', 'SELECTED', 'ROW', 'SEAT', 'OCCUPIED', 'RESERVED', 'BLOCKED', 'NONE', 'KEYBOARD', 'ZONE', 'ZONE_SELECT', 'ZONE_UNASSIGNED', 'AREA_SELECT', 'PLAN_OVERVIEW', 'ZONE_MAP', 'SEAT_MAP', 'FLOOR'] as $seatLabel) {
     $seatConfig['labels'][strtolower($seatLabel)] = Text::_('COM_JEM_SEATING_' . $seatLabel);
+}
+foreach (['standard', 'wheelchair', 'companion', 'stroller', 'child'] as $type) {
+    $seatConfig['types'][$type] = Text::_('COM_JEM_SEATING_TYPE_' . strtoupper($type));
 }
 HTMLHelper::_('script', 'com_jem/seat-plan-shapes.js', ['version' => 'auto', 'relative' => true], ['defer' => true]);
 HTMLHelper::_('script', 'com_jem/seat-navigation.js', ['version' => 'auto', 'relative' => true], ['defer' => true]);
@@ -65,6 +69,7 @@ HTMLHelper::_('stylesheet', 'com_jem/seat-selection.css', ['version' => 'auto', 
             </section>
         </div>
         <p data-seat-feedback role="status" aria-live="polite"></p>
+        <p data-wheelchair-notice class="alert alert-warning" role="status" hidden><?php echo Text::_('COM_JEM_SEATING_WHEELCHAIR_NOTICE'); ?></p>
         <section data-seat-detail hidden>
         <h4 data-seat-detail-caption><?php echo Text::_('COM_JEM_SEATING_SEAT_MAP'); ?></h4>
         <p class="small"><?php echo Text::_('COM_JEM_SEATING_KEYBOARD'); ?></p>
@@ -81,6 +86,7 @@ HTMLHelper::_('stylesheet', 'com_jem/seat-selection.css', ['version' => 'auto', 
             <li><span class="jem-seat-swatch" data-state="<?php echo $seatState; ?>" aria-hidden="true"></span><?php echo Text::_('COM_JEM_SEATING_' . strtoupper($seatState)); ?></li>
             <?php endforeach; ?>
         </ul>
+        <p data-seat-types class="small" hidden></p>
         </section>
         <section data-seat-summary class="jem-seat-summary" aria-live="polite" hidden></section>
     </div>

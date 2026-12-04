@@ -632,7 +632,11 @@ class JemControllerEvent extends JemControllerForm
 
         if (!$register_id) {
             $msg = $model->getError();
-            $this->setRedirect(Route::_(JemHelperRoute::getEventRoute($id), false), $msg, 'error');
+            $target = JemHelperRoute::getEventRoute((int) $model->getState('registration.manualSeatEvent', $id));
+            if ($area = $model->getState('registration.manualSeatArea')) {
+                $target .= '&jem_seat_area=' . rawurlencode($area);
+            }
+            $this->setRedirect(Route::_($target, false), $msg, 'error');
             $this->redirect();
             return;
         }

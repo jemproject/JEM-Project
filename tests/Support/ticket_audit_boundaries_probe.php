@@ -139,7 +139,7 @@ try {
     foreach ($oldSnapshotWithInactive['spaces'][0]['capacity_areas'] as &$area) { if ($area['code'] === 'b') { $area['published'] = 0; } } unset($area);
     $results['orphan_pin_rejected'] = false;
     try { $seating->pin($oldSnapshotWithInactive); }
-    catch (DomainException $error) { $results['orphan_pin_rejected'] = $error->getMessage() === 'COM_JEM_SEATING_INVALID_INVENTORY'; }
+    catch (DomainException $error) { $results['orphan_pin_rejected'] = $error->getMessage() === 'COM_JEM_SEATING_PLAN_INACTIVE_AREA'; }
     $activeDocument = ['canvas' => ['width' => 300, 'height' => 200], 'polygon' => [], 'seats' => $plans->area($layoutId, $badPlanId, 'a')];
     $repaired = $plans->saveArea($layoutId, $badPlanId, (int) $badDraft['plan']['edit_version'], 'a', $activeDocument);
     $results['canonical_area_code'] = $db->setQuery('SELECT DISTINCT area_code FROM #__jem_seat_plan_seats WHERE plan_id=' . $badPlanId)->loadColumn();

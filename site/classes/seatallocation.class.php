@@ -6,6 +6,16 @@
  */
 defined('_JEXEC') or die;
 
+/** The requested group fits only if someone explicitly chooses a special position. */
+final class JemManualSeatSelectionRequired extends DomainException
+{
+    /** @param string $area Affected area key. @param int $eventId Occurrence whose plan must be opened. */
+    public function __construct(public readonly string $area, public readonly int $eventId = 0)
+    {
+        parent::__construct('COM_JEM_SEATING_MANUAL_REQUIRED');
+    }
+}
+
 /** Deterministic seat selection; callers must supply inventory read under the event lock. */
 final class JemSeatAllocation
 {
@@ -47,7 +57,7 @@ final class JemSeatAllocation
      * Reconcile a registration with its requested area quantities without moving other guests.
      *
      * Each inventory position contains id, area, disabled, counts_capacity, reserved and owner.
-     * The reserved pool is exclusively for reserved invitations. Accessible seats remain usable.
+     * The reserved pool is exclusively for reserved invitations. New automatic assignments use standard seats only.
      * Explicit selection is authoritative; an unavailable selection is never silently replaced.
      * Without an explicit selection, existing seats are retained before allocating free positions.
      *
@@ -109,6 +119,7 @@ final class JemSeatAllocation
                 $chosen[$id] = $position['area'];
             }
         } else {
+            $manualArea = null;
             foreach ($wanted as $area => $quantity) {
                 // Stable identities survive plan labels and registration revisions.
                 foreach ($owned[$area] ?? [] as $id) {
@@ -124,13 +135,21 @@ final class JemSeatAllocation
                 $available = array_filter($positions, static fn (array $position): bool =>
                     $position['area'] === $area && !isset($chosen[(int) $position['id']])
                     && self::available($position, $registrationId, $reserved));
-                foreach (self::automatic($available, $quantity) as $id) {
-                    $chosen[$id] = $area;
-                    $quantity--;
-                }
-                if ($quantity > 0) {
+                if (count($available) < $quantity) {
                     throw new DomainException('COM_JEM_SEATING_UNAVAILABLE');
                 }
+                $standard = array_filter($available, static fn (array $seat): bool =>
+                    ($seat['seat_type'] ?? $seat['type'] ?? 'standard') === 'standard');
+                if (count($standard) < $quantity) {
+                    $manualArea ??= $area;
+                    continue;
+                }
+                foreach (self::automatic($standard, $quantity) as $id) {
+                    $chosen[$id] = $area;
+                }
+            }
+            if ($manualArea !== null) {
+                throw new JemManualSeatSelectionRequired($manualArea);
             }
         }
         $actual = array_count_values($chosen);

@@ -105,14 +105,13 @@ class JemControllerAttendees extends BaseController
         }
         $this->assertCommerceMutationAllowedForEvent($eventid);
 
-        $total = count($cid);
-
         PluginHelper::importPlugin('jem');
         PluginHelper::importPlugin('actionlog', 'jem');
         $dispatcher = JemFactory::getDispatcher();
 
         $modelAttendeeList = $this->getModel('attendees');
         $modelAttendeeItem = $this->getModel('attendee');
+        $removed = 0;
         $releasedCapacity = false;
 
         // We need information about every entry to delete for mailer.
@@ -125,6 +124,7 @@ class JemControllerAttendees extends BaseController
                 continue;
             }
             if ($modelAttendeeList->remove(array($reg_id), $eventid)) {
+                $removed++;
                 JemRegistrationTransition::dispatchDeletionMail($dispatcher, $entry);
                 $dispatcher->triggerEvent('onJemAfterAttendeeDelete', array($entry));
                 $releasedCapacity = $releasedCapacity || JemRegistrationTransition::releasesCapacity($entry);
@@ -143,7 +143,7 @@ class JemControllerAttendees extends BaseController
         $cache = Factory::getCache('com_jem');
         $cache->clean();
 
-        $msg = $total . ' ' . Text::_('COM_JEM_REGISTERED_USERS_DELETED');
+        $msg = $removed ? $removed . ' ' . Text::_('COM_JEM_REGISTERED_USERS_DELETED') : null;
 
         $this->setRedirect('index.php?option=com_jem&view=attendees&eventid=' . $eventid, $msg);
     }

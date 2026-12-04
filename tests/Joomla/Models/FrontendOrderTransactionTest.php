@@ -341,6 +341,86 @@ final class FrontendOrderTransactionTest extends TestCase
         self::assertSame(1, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_ticket_operations')->loadResult());
     }
 
+    /** @return void Quantity-only reviews lead back to the affected sector before any inventory is written. */
+    public function testDeskAndPublicOrderOfferManualChoiceForSpecialSeats(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/desksale.class.php';
+        $event = $this->orderFixture();
+        $this->db->setQuery("UPDATE #__jem_seat_plan_seats SET seat_type='wheelchair' WHERE area_code='A' AND id>1")->execute();
+        $desk = new JemDeskSale($this->db);
+        $order = new JemFrontendOrder($this->db);
+        $free = static fn (array $input) => $desk->freeReview($event, ['areas' => ['area:1' => 2]] + $input);
+        $priced = fn (array $input) => $order->preview($event, $this->owner, ['prices' => [1 => 2]] + $input);
+        foreach ([$free, $priced] as $review) {
+            try {
+                $review([]);
+                self::fail('Special seating requires a manual choice.');
+            } catch (JemManualSeatSelectionRequired $error) {
+                self::assertSame('area:1', $error->area);
+            }
+            $result = $review(['seats' => '[1,2]']);
+            self::assertSame([1, 2], $result['seats']);
+            self::assertSame(['standard', 'wheelchair'], array_column($result['seating']['after'], 'seat_type'));
+        }
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_event_seats')->loadResult());
+    }
+
+    /** @return void Guest checkout warns only when its reviewed selection includes a space without a physical seat. */
+    public function testGuestWheelchairWarningFollowsTheReviewedSeats(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/guestbooking.class.php';
+        $event = $this->orderFixture();
+        $event->guestPriced = false;
+        $this->db->setQuery("UPDATE #__jem_seat_plan_seats SET seat_type='wheelchair' WHERE id=2")->execute();
+        $booking = new JemGuestBooking($this->db);
+        $review = new ReflectionMethod($booking, 'withSelection');
+        foreach (['[1]' => false, '[2]' => true] as $selection => $expectedWarning) {
+            $pending = $review->invoke($booking, [], $event, (object) ['id' => 0],
+                ['areas' => ['area:1' => 1], 'prices' => [], 'seats' => $selection]);
+            self::assertSame($expectedWarning, $pending['review']['has_wheelchair_space']);
+        }
+    }
+
+    /** @return void A recorded collection requires event finance rights for staff attendance changes. */
+    public function testStaffPaidCancellationUsesEventFinancePermission(): void
+    {
+        $event = $this->orderFixture();
+        $this->db->setQuery('CREATE TEMPORARY TABLE #__jem_cats_event_relations (itemid INT, catid INT)')->execute();
+        $this->db->setQuery('CREATE TEMPORARY TABLE #__jem_categories (id INT, access INT, published INT)')->execute();
+        $this->db->setQuery('INSERT INTO #__jem_categories VALUES (2,1,1)')->execute();
+        $this->db->setQuery('INSERT INTO #__jem_cats_event_relations VALUES (7,2)')->execute();
+        $order = new JemFrontendOrder($this->db);
+        $booking = $order->confirm($event, $this->owner, $order->preview($event, $this->owner,
+            ['prices' => [1 => 2], 'seats' => '[2,3]']))->after;
+        $this->insert('ticket_operations', ['operation_reference' => JemRegistrationIdentity::generateOperationReference(),
+            'registration_id' => $booking->id, 'registration_reference' => $booking->reference,
+            'event_id' => 7, 'action' => 'payment', 'amount' => '20.00', 'currency' => 'EUR', 'allocations' => '{}',
+            'occurred' => '2026-11-16 10:00:00', 'actor_user_id' => 99, 'fingerprint' => str_repeat('b', 64), 'registration_revision' => 1]);
+        $writer = new JemRegistrationService($this->db);
+        $this->actor->finance = false;
+        $options = ['actorId' => $this->actor->id, 'attendeeOperator' => $this->actor];
+        $writer->save((object) ['id' => $booking->id, 'event' => 7, 'comment' => 'Checked by organiser'], $options);
+        foreach (['remove', 'batch'] as $action) {
+            try {
+                if ($action === 'remove') {
+                    $writer->cancelByIds([$booking->id], 7, $options);
+                } else {
+                    $writer->setLogicalStatusByIds([$booking->id], 7, JemRegistrationTransition::INVITED, $options);
+                }
+                self::fail('A paid booking changed without the event finance permission.');
+            } catch (DomainException $error) {
+                self::assertSame('COM_JEM_TK_PAID_CHANGE_PERMISSION', $error->getMessage());
+            }
+        }
+        self::assertSame(2, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_event_seats')->loadResult());
+        self::assertSame(1, (int) $this->db->setQuery('SELECT status FROM #__jem_register')->loadResult());
+        $this->actor->finance = true;
+        $result = $writer->cancelByIds([$booking->id], 7, $options);
+        self::assertSame('refund_pending', $result[0]->after->payment_state);
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_event_seats')->loadResult());
+        self::assertSame(1, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_ticket_operations')->loadResult());
+    }
+
     /** @return void Legacy paid flags without a collection ledger require organiser review. */
     public function testUnknownHistoricalPaymentCannotBeSilentlyReduced(): void
     {

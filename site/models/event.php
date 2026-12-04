@@ -1572,6 +1572,10 @@ class JemModelEvent extends ItemModel
                 $errMsg = Text::_('COM_JEM_REGISTRATION_CHANGE_UNAVAILABLE');
                 return false;
             }
+            if (in_array($e->getMessage(), ['COM_JEM_TK_PAID_CHANGE_PERMISSION', 'COM_JEM_TK_SETTLEMENT_REVIEW'], true)) {
+                $errMsg = Text::_($e->getMessage());
+                return false;
+            }
             // we have a unique user-event key so registering twice will fail
             $errMsg = Text::_(($e->getCode() == 1062) ? 'COM_JEM_ALREADY_REGISTERED' : 'COM_JEM_ERROR_REGISTRATION') . ' [id: ' . $eventId  .']';
             return false;
@@ -1928,6 +1932,12 @@ class JemModelEvent extends ItemModel
                 $this->setError(Text::_('COM_JEM_REGISTRATION_CHANGE_UNAVAILABLE'));
                 return false;
             }
+            if ($e instanceof JemManualSeatSelectionRequired) {
+                $this->setState('registration.manualSeatArea', $e->area);
+                $this->setState('registration.manualSeatEvent', $e->eventId);
+                $this->setError(Text::_($e->getMessage()));
+                return false;
+            }
             $this->setError(Text::_('COM_JEM_ERROR_REGISTRATION') . ': ' . $e->getMessage());
             return false;
         }
@@ -2146,6 +2156,7 @@ class JemModelEvent extends ItemModel
         // IP
         $uip = JemHelper::getStoredIP();
 
+        $options['attendeeOperator'] = $user;
         $result = $this->_doRegister($eventId, $uid, $uip, $status, $places, $comment, $errMsg, $regid, $respectPlaces, $options);
 
         return $result;

@@ -321,6 +321,7 @@ class JemControllerAttendees extends BaseController
         $dispatcher = JemFactory::getDispatcher();
 
         $modelAttendeeItem = $this->getModel('attendee');
+        $removed = 0;
         $releasedCapacity = false;
 
         // We need information about every entry to delete for mailer.
@@ -334,6 +335,7 @@ class JemControllerAttendees extends BaseController
             }
 
             if ($modelAttendeeList->remove(array($reg_id), $id)) {
+                $removed++;
                 JemRegistrationTransition::dispatchDeletionMail($dispatcher, $entry);
                 $dispatcher->triggerEvent('onJemAfterAttendeeDelete', array($entry));
                 $releasedCapacity = $releasedCapacity || JemRegistrationTransition::releasesCapacity($entry);
@@ -352,7 +354,7 @@ class JemControllerAttendees extends BaseController
         $cache = Factory::getCache('com_jem');
         $cache->clean();
 
-        $msg = $total.' '.Text::_('COM_JEM_REGISTERED_USERS_DELETED');
+        $msg = $removed ? $removed . ' ' . Text::_('COM_JEM_REGISTERED_USERS_DELETED') : null;
 
         $this->setRedirect(Route::_('index.php?option=com_jem&view=attendees&id='.$id.'&Itemid='.$fid, false), $msg);
     }

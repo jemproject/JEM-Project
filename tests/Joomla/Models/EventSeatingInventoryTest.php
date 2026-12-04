@@ -123,7 +123,7 @@ final class EventSeatingInventoryTest extends TestCase
             self::assertArrayNotHasKey('owner', $seat);
             self::assertArrayNotHasKey('register_id', $seat);
         }
-        self::assertSame([['id' => 1, 'zone' => '', 'area' => 'area:11', 'row' => 'A', 'label' => '1']], $this->service->ownedSeats(1, $this->snapshot, 71));
+        self::assertSame([['id' => 1, 'type' => 'standard', 'zone' => '', 'area' => 'area:11', 'row' => 'A', 'label' => '1']], $this->service->ownedSeats(1, $this->snapshot, 71));
         self::assertSame([], $this->service->ownedSeats(1, $this->snapshot, 0));
         self::assertSame([], $this->service->ownedSeats(2, $this->snapshot, 71));
     }
@@ -273,6 +273,34 @@ final class EventSeatingInventoryTest extends TestCase
             [['venue_capacity_area_id' => 11, 'quantity' => 1]], ['allowWaiting' => true]);
         self::assertSame([], $decision['ids']);
         self::assertSame(1, $registration->waiting);
+    }
+
+    /** @return void Special seats left in a sector remain available for manual selection. */
+    public function testAutomaticBookingOpensManualChoiceWhenOnlySpecialSeatsRemain(): void
+    {
+        $this->db->setQuery("UPDATE #__jem_seat_plan_seats SET seat_type='wheelchair' WHERE id IN (1,2,3)")->execute();
+        $event = (object) ['id' => 1, 'venue_snapshot' => json_encode($this->snapshot), 'waitinglist' => 1];
+        $booking = (object) ['id' => 2, 'event' => 1, 'status' => 1, 'waiting' => 0, 'places' => 1];
+        $area = [['venue_capacity_area_id' => 11, 'quantity' => 1]];
+        try {
+            $this->service->prepare($event, null, $booking, $area, ['allowWaiting' => true]);
+            self::fail('Expected selection on the plan.');
+        } catch (JemManualSeatSelectionRequired $error) {
+            self::assertSame('area:11', $error->area);
+            self::assertSame(1, $error->eventId);
+        }
+        self::assertSame(0, $booking->waiting);
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_event_seats')->loadResult());
+        self::assertSame([1], $this->service->prepare($event, null, $booking, $area, ['seatSelection' => [1]])['ids']);
+    }
+
+    /** @return void The last area removed from a published plan gets an actionable message too. */
+    public function testPinWithAllSeatAreasRemoved(): void
+    {
+        $snapshot = $this->snapshot;
+        $snapshot['spaces'][0]['capacity_areas'] = [];
+        $this->expectExceptionMessage('COM_JEM_SEATING_PLAN_INACTIVE_AREA');
+        $this->service->pin($snapshot);
     }
 
     /** @return void Reserved invitations consume their held seats and keep them on acceptance. */

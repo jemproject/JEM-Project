@@ -297,15 +297,21 @@ class JemModelAttendees extends ListModel
                 throw new InvalidArgumentException('Event ID is required when cancelling registrations.');
             }
 
-            (new JemRegistrationService())->cancelByIds(
-                $cid,
-                (int) $eventId,
-                array(
-                    'actorId'    => (int) Factory::getApplication()->getIdentity()->id,
-                    'source'     => 'administrator.attendees.remove',
-                    'reasonCode' => 'manager_cancelled',
-                )
-            );
+            try {
+                (new JemRegistrationService())->cancelByIds(
+                    $cid,
+                    (int) $eventId,
+                    array(
+                        'actorId'    => (int) Factory::getApplication()->getIdentity()->id,
+                        'attendeeOperator' => Factory::getApplication()->getIdentity(),
+                        'source'     => 'administrator.attendees.remove',
+                        'reasonCode' => 'manager_cancelled',
+                    )
+                );
+            } catch (DomainException $e) {
+                $this->setError(Text::_($e->getMessage()));
+                return false;
+            }
         }
         return true;
     }

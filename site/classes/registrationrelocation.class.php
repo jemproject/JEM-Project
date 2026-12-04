@@ -89,6 +89,7 @@ final class JemRegistrationRelocation
             $after = clone $row;
             $after->places = $review['new_places'];
             $options = ['actorId' => (int) $actor->id, 'source' => $this->source,
+                'attendeeOperator' => $actor,
                 'action' => 'relocated', 'reasonCode' => $review['financial']['choice'],
                 'operationReference' => $operation, 'expectedRevision' => (int) $row->revision,
                 'requireExisting' => true, 'respectPlaces' => true, 'allowWaiting' => false,

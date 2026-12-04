@@ -302,7 +302,7 @@ final class JemRegistrationService
         }
         if (is_object($before)) {
             require_once __DIR__ . '/ticketservice.class.php';
-            (new JemTicketService($this->db))->reconcile($before, $after);
+            (new JemTicketService($this->db))->reconcile($before, $after, $options['attendeeOperator'] ?? null);
             $this->assertCancellationWindow($before, $after);
         }
         if (!empty($after->invitation_key)) {

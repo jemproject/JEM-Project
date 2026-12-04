@@ -388,6 +388,7 @@ class JemModelAttendee extends BaseDatabaseModel
         try {
             $result = (new JemRegistrationService())->save($after, array(
                 'actorId' => (int) Factory::getApplication()->getIdentity()->id,
+                'attendeeOperator' => Factory::getApplication()->getIdentity(),
                 'source'  => 'administrator.attendee.toggle',
                 'respectPlaces' => true,
             ));
@@ -548,6 +549,7 @@ class JemModelAttendee extends BaseDatabaseModel
                         ), array(
                             'requireExisting' => true,
                             'expectedRevision' => (int) ($data['_expected_revision'] ?? $before->revision),
+                            'attendeeOperator' => Factory::getApplication()->getIdentity(),
                             'source' => $this->editorSource('order_edit'),
                             'protectAdmission' => $this->protectAdmission(),
                         ));
@@ -568,6 +570,7 @@ class JemModelAttendee extends BaseDatabaseModel
                 JemRegistrationRelocation::requireReview($db, $before, (int) $status, $service->quoteCapacityAllocations($quote));
                 $options = array(
                     'actorId' => (int) Factory::getApplication()->getIdentity()->id,
+                    'attendeeOperator' => Factory::getApplication()->getIdentity(),
                     'source' => $id > 0 ? $this->editorSource('order_edit') : $this->editorSource('order_add'),
                     'protectAdmission' => $this->protectAdmission(),
                     'requestedStatus' => (int) $status,
@@ -661,6 +664,7 @@ class JemModelAttendee extends BaseDatabaseModel
                     JemRegistrationTransition::logicalStatus($row), $capacityAllocations);
                 $result = (new JemRegistrationService($db))->save($row, array(
                     'actorId' => (int) Factory::getApplication()->getIdentity()->id,
+                    'attendeeOperator' => Factory::getApplication()->getIdentity(),
                     'source'  => $this->editorSource('edit'),
                     'protectAdmission' => $this->protectAdmission(),
                     'respectPlaces' => true,
@@ -763,6 +767,7 @@ class JemModelAttendee extends BaseDatabaseModel
             try {
                 $stored = (new JemRegistrationService($db))->saveMany($pendingRows, array(
                     'actorId'      => (int) Factory::getApplication()->getIdentity()->id,
+                    'attendeeOperator' => Factory::getApplication()->getIdentity(),
                     'source'       => 'administrator.attendee.add',
                     'respectPlaces'=> true,
                     'allowWaiting' => true,
@@ -831,6 +836,7 @@ class JemModelAttendee extends BaseDatabaseModel
                 (int) $value,
                 array(
                     'actorId' => (int) Factory::getApplication()->getIdentity()->id,
+                    'attendeeOperator' => Factory::getApplication()->getIdentity(),
                     'source'  => 'administrator.attendees.batch',
                     'respectPlaces' => true,
                 )

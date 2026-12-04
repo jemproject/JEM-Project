@@ -591,6 +591,49 @@ final class WaitingListOwnerEligibilityTest extends TestCase
         }
     }
 
+    /** @return iterable Queue policies and the registrations that may receive an ordinary seat. */
+    public static function specialSeatQueueCases(): iterable
+    {
+        yield 'strict' => ['strict', []];
+        yield 'fill' => ['fill', [2]];
+    }
+
+    /** @param string $strategy Queue policy. @param array $expected Promoted registrations. @return void */
+    #[DataProvider('specialSeatQueueCases')]
+    public function testAutomaticPromotionNeverTakesSpecialSeats(string $strategy, array $expected): void
+    {
+        JemHelper::$strategy = $strategy;
+        $this->sql('CREATE TABLE #__jem_config (keyname VARCHAR(128) PRIMARY KEY, value TEXT)');
+        foreach (explode(';', file_get_contents(JEM_TEST_ROOT . '/admin/sql/seatplans.mysql.utf8.sql')) as $sql) {
+            if (trim($sql) !== '') {
+                $this->sql($sql);
+            }
+        }
+        $this->sql("INSERT INTO #__jem_seat_plans (id,venue_layout_id,revision,published,geometry,created,modified,created_by,modified_by)"
+            . " VALUES (1,1,1,1,'{}','2026-01-01','2026-01-01',1,1)");
+        $areas = [];
+        foreach ([1 => 'wheelchair', 2 => 'standard'] as $id => $type) {
+            $code = 'area' . $id;
+            $areas[] = ['id' => $id, 'code' => $code, 'name' => $code, 'published' => 1, 'capacity' => 1];
+            $this->sql("INSERT INTO #__jem_seat_plan_seats (id,plan_id,area_code,seat_key,row_label,seat_label,position_x,position_y,seat_type)"
+                . " VALUES ($id,1,'$code',LPAD('$id',32,'0'),'A','$id',20,30,'$type')");
+            $this->registration($id, 99 + $id);
+            $this->sql("INSERT INTO #__jem_register_capacity_allocations (register_id,registration_revision,event_id,venue_capacity_area_id,"
+                . "venue_layout_id,venue_layout_revision,area_code,area_name,space_code,space_name,quantity)"
+                . " VALUES ($id,1,1,$id,1,1,'$code','$code','room','Room',1)");
+        }
+        $snapshot = ['schema' => 'jem-venue-capacity/v1', 'spaces' => [['code' => 'room', 'name' => 'Room',
+            'layout' => ['id' => 1, 'revision' => 1, 'capacity' => 2], 'capacity_areas' => $areas]],
+            'seating' => ['schema' => 'jem-event-seating/v1', 'plans' => [['layout_id' => 1, 'plan_id' => 1]], 'reserved' => []]];
+        $this->sql("UPDATE #__jem_events SET maxplaces=2, capacity_mode='areas', venue_snapshot="
+            . $this->db->quote(json_encode($snapshot, JSON_THROW_ON_ERROR)) . ' WHERE id=1');
+        $result = $this->promote(['mode' => 'automatic']);
+        self::assertTrue($result->success, $result->reason);
+        self::assertSame($expected, $result->promotedIds);
+        self::assertSame($expected, array_map('intval', $this->db->setQuery('SELECT seat_id FROM #__jem_event_seats')->loadColumn()));
+        self::assertSame(1, $this->waiting(1));
+    }
+
     /** @return iterable<string, array{int, bool}> Available and occupied capacity-only areas. */
     public static function closedAreaCases(): iterable
     {

@@ -15,6 +15,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
 require_once __DIR__ . '/../classes/listlimit.class.php';
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Pagination\Pagination;
 use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
@@ -371,15 +372,21 @@ class JemModelAttendees extends BaseDatabaseModel
                 throw new InvalidArgumentException('Event ID is required when cancelling registrations.');
             }
 
-            (new JemRegistrationService($this->_db))->cancelByIds(
-                $cid,
-                (int) $eventId,
-                array(
-                    'actorId'    => (int) Factory::getApplication()->getIdentity()->id,
-                    'source'     => 'site.attendees.remove',
-                    'reasonCode' => 'manager_cancelled',
-                )
-            );
+            try {
+                (new JemRegistrationService($this->_db))->cancelByIds(
+                    $cid,
+                    (int) $eventId,
+                    array(
+                        'actorId'    => (int) Factory::getApplication()->getIdentity()->id,
+                        'attendeeOperator' => Factory::getApplication()->getIdentity(),
+                        'source'     => 'site.attendees.remove',
+                        'reasonCode' => 'manager_cancelled',
+                    )
+                );
+            } catch (DomainException $e) {
+                $this->setError(Text::_($e->getMessage()));
+                return false;
+            }
 
             // clear attendees cache
             $this->_data = null;

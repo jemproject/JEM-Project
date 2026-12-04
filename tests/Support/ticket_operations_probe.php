@@ -21,6 +21,19 @@ require $joomla . '/configuration.php';
 require $source . '/site/classes/ticketservice.class.php';
 require $source . '/site/classes/registrationservice.class.php';
 require $source . '/site/classes/ticketpdf.class.php';
+// Exercise the worktree cancellation policy without loading the installed copy of JEM.
+define('JEM_TEST_ROOT', $source);
+require $source . '/tests/Support/cancellation_window_methods.php';
+class JemHelper
+{
+    use JemCancellationWindowFixtureMethods;
+
+    /** @return object Default PDF settings for this isolated ticketing fixture. */
+    public static function config(): object
+    {
+        return (object) [];
+    }
+}
 $config = new JConfig();
 $connect = static fn ($name) => new Joomla\Database\Mysqli\MysqliDriver(['host' => $config->host, 'user' => $config->user,
     'password' => $config->password, 'database' => $name, 'prefix' => 't_']);
@@ -130,16 +143,16 @@ try {
     $reject(fn () => $writer->cancelByIds([3], 1, ['actorId' => 42, 'source' => 'ticket-test']), 'COM_JEM_TK_ADMITTED_LOCKED');
     $used = $service->lookup($priced->reference, 1, $operator);
     $check($used['confirmed'] && $used['entered'] === 1 && $used['payment']['refund'] === 1000, 'Used places and previous financial state remain intact');
-    $unused = $make(11, ['places' => 2, 'pricing_mode' => 'priced', 'grand_total' => '30.00', 'currency' => 'EUR']);
-    $unusedLine = clone $line; unset($unusedLine->id); $unusedLine->register_id = 11; $unusedLine->line_gross = '30.00';
+    $unused = $make(12, ['places' => 2, 'pricing_mode' => 'priced', 'grand_total' => '30.00', 'currency' => 'EUR']);
+    $unusedLine = clone $line; unset($unusedLine->id); $unusedLine->register_id = $unused->id; $unusedLine->line_gross = '30.00';
     $db->insertObject('#__jem_register_items', $unusedLine);
     $snapshot = $service->lookup($unused->reference, 1, $operator);
     $service->execute('payment', $input($snapshot, ['amount' => '30.00', 'currency' => 'EUR', 'method' => 'cash', 'receipt' => 'Desk 2']), $cashier);
-    $writer->cancelByIds([11], 1, ['actorId' => 42, 'source' => 'ticket-test']);
+    $writer->cancelByIds([$unused->id], 1, ['actorId' => 42, 'source' => 'ticket-test']);
     $cancelled = $service->lookup($unused->reference, 1, $operator);
     $check($cancelled['blocked'] === 'COM_JEM_TK_NOT_CONFIRMED' && $cancelled['payment']['refund'] === 3000, 'Unused paid cancellation preserves payment evidence');
     $check($cancelled['entered'] === 0, 'Only unused places may be cancelled');
-    $before = $db->setQuery('SELECT * FROM #__jem_register WHERE id=11')->loadObject();
+    $before = $db->setQuery('SELECT * FROM #__jem_register WHERE id=' . (int) $unused->id)->loadObject();
     $reactivated = clone $before; $reactivated->status = 1;
     $reject(fn () => $service->reconcile($before, $reactivated), 'COM_JEM_TK_SETTLEMENT_REVIEW');
     $pending = clone $before; $pending->status = 1; $pending->grand_total = '10.00';

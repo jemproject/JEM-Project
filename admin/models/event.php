@@ -5221,6 +5221,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                     );
                     $stored = (new JemRegistrationService($db))->save($data, array(
                         'actorId'    => (int) Factory::getApplication()->getIdentity()->id,
+                        'attendeeOperator' => Factory::getApplication()->getIdentity(),
                         'source'     => 'administrator.event.invitation',
                         'action'     => 'invited',
                         'reasonCode' => isset($regs[$user]) ? 'invitation_reactivated' : 'invitation_created',
@@ -5250,6 +5251,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                         $eventId,
                         array(
                             'actorId'    => (int) Factory::getApplication()->getIdentity()->id,
+                            'attendeeOperator' => Factory::getApplication()->getIdentity(),
                             'source'     => 'administrator.event.invitation',
                             'action'     => 'invitation_removed',
                             'reasonCode' => 'invitation_removed',

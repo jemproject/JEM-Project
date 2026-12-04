@@ -110,6 +110,7 @@ class JemModelEditattendee extends JemModelAttendee
                 JemRegistrationTransition::applyLogicalStatus($row, $status);
                 return (new JemRegistrationService())->save($row, ['requireExisting' => true,
                     'expectedRevision' => $revision, 'respectPlaces' => true, 'protectAdmission' => true,
+                    'attendeeOperator' => $actor,
                     'actorId' => (int) $actor->id, 'source' => $this->editorSource('edit')])->after;
             }
             return parent::store($data);

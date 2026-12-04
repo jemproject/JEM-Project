@@ -23,7 +23,7 @@ final class SeatPositionLabelsTest extends TestCase
         return $rows;
     }
 
-    /** @return void A descriptive type changes neither capacity nor manual/automatic eligibility. */
+    /** @return void Special positions count towards capacity and can be selected explicitly. */
     public function testDescriptiveTypesRemainSelectable(): void
     {
         $seats = $this->positions();
@@ -31,7 +31,7 @@ final class SeatPositionLabelsTest extends TestCase
         self::assertSame([], $result['errors']);
         self::assertSame(3, $result['physical']);
         self::assertSame(3, $result['usable']);
-        self::assertSame([1, 2, 3], JemSeatAllocation::choose($seats, ['area:1' => 3], 0, false));
+        self::assertSame([1], JemSeatAllocation::choose($seats, ['area:1' => 1], 0));
         self::assertSame([2, 3], JemSeatAllocation::choose($seats, ['area:1' => 2], 0, false, [2, 3]));
     }
 

@@ -28,6 +28,10 @@
                 if (action === 'confirm') body.set('review_key', key);
                 const response = await fetch(config.url + action, {method: 'POST', credentials: 'same-origin', body});
                 const result = await response.json();
+                if (!result.success && result.manualSeatArea) {
+                    reset();
+                    form.dispatchEvent(new CustomEvent('jem:manual-seats', {detail: result.manualSeatArea}));
+                }
                 if (!response.ok || !result.success) throw new Error(result.message || config.labels.failed);
                 if (action === 'confirm') {
                     window.location.assign(result.data.redirect);
@@ -57,6 +61,10 @@
                             cell.dataset.label = [config.labels.seat, config.labels.ticket, config.labels.price][index];
                         });
                     });
+                    const wheelchairNotice = form.querySelector('[data-wheelchair-notice]');
+                    if (wheelchairNotice && result.data.seats.some(seat => seat.seat_type === 'wheelchair')) {
+                        paragraph(wheelchairNotice.textContent);
+                    }
                     summary.append(table);
                     (quote.adjustment_items || []).forEach(line =>
                         paragraph(`${line.name} × ${line.quantity}: ${line.line_gross} ${quote.currency}`));
