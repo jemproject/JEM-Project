@@ -4139,21 +4139,22 @@ div#jem .inline-button-right {
     text-decoration: none;
 }
 
-#jem .btn,
+/* Registration choices use the template's outline button colours in every state. */
+#jem .btn:not(:where(details[name="jem-registration-method"] > summary)),
 #jem a.btn,
 #jem a.btn:link,
 #jem a.btn:visited {
     color: var(--bs-btn-color, #fff) !important;
 }
 
-#jem .btn:hover,
-#jem .btn:focus,
+#jem .btn:not(:where(details[name="jem-registration-method"] > summary)):hover,
+#jem .btn:not(:where(details[name="jem-registration-method"] > summary)):focus,
 #jem a.btn:hover,
 #jem a.btn:focus {
     color: var(--bs-btn-hover-color, var(--bs-btn-color, #fff)) !important;
 }
 
-#jem .btn:active,
+#jem .btn:not(:where(details[name="jem-registration-method"] > summary)):active,
 #jem a.btn:active {
     color: var(--bs-btn-active-color, var(--bs-btn-hover-color, var(--bs-btn-color, #fff))) !important;
 }

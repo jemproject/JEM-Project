@@ -270,7 +270,9 @@ final class TicketAdmissionConsistencyTest extends TestCase
         yield 'started-no-explicit-limit' => [1, -7200, 0, false];
         yield 'before-explicit-limit' => [2, 7200, 3600, true];
         yield 'expired-explicit-limit' => [2, 7200, -3600, false];
-        yield 'missing-required-limit' => [2, 7200, 0, false];
+        yield 'empty-limit-uses-default-before-cutoff' => [2, 7200, 0, true];
+        yield 'empty-limit-uses-default-after-cutoff' => [2, 1800, 0, false];
+        yield 'default-inside-last-hour' => [1, 1800, 0, false];
         yield 'expired-start-and-limit' => [2, -7200, -3600, false];
         yield 'backend-explicit-limit-after-event-start' => [2, -7200, 3600, true];
         yield 'ignore-stale-limit-in-unlimited-mode' => [1, -7200, 3600, false];
@@ -328,12 +330,14 @@ final class TicketAdmissionConsistencyTest extends TestCase
     {
         $event = (object) ['dates' => '2026-07-15', 'times' => '12:00:00', 'timezone_mode' => 'joomla', 'unregistra' => 1];
         $start = (new DateTimeImmutable('2026-07-15 10:00:00', new DateTimeZone('UTC')))->getTimestamp();
-        self::assertTrue(JemHelper::isEventUnregistrationOpen($event, $start - 1));
+        self::assertTrue(JemHelper::isEventUnregistrationOpen($event, $start - 3601));
+        self::assertFalse(JemHelper::isEventUnregistrationOpen($event, $start - 3600));
         self::assertFalse(JemHelper::isEventUnregistrationOpen($event, $start));
         $event->timezone_mode = 'custom';
         $event->timezone = 'America/New_York';
         $start = (new DateTimeImmutable('2026-07-15 16:00:00', new DateTimeZone('UTC')))->getTimestamp();
-        self::assertTrue(JemHelper::isEventUnregistrationOpen($event, $start - 1));
+        self::assertTrue(JemHelper::isEventUnregistrationOpen($event, $start - 3601));
+        self::assertFalse(JemHelper::isEventUnregistrationOpen($event, $start - 3600));
         self::assertFalse(JemHelper::isEventUnregistrationOpen($event, $start));
     }
 
