@@ -232,6 +232,15 @@ use Joomla\CMS\Date\Date;
                     <dt><?php echo $this->form->getLabel('reginvitedonly'); ?></dt>
                     <dd><?php echo $this->form->getInput('reginvitedonly'); ?></dd>
                 <?php endif; ?>
+                <?php if ($this->permissions->canConfigureGuestBooking) : ?>
+                    <dt><?php echo $this->form->getLabel('guest_booking', 'attribs'); ?></dt>
+                    <dd>
+                        <?php echo $this->form->getInput('guest_booking', 'attribs'); ?>
+                        <?php if ($this->jemsettings->regallowinvitation == 1) : ?>
+                            <small class="form-text d-block"><?php echo Text::_('COM_JEM_GUEST_INVITATION_ONLY_HINT'); ?></small>
+                        <?php endif; ?>
+                    </dd>
+                <?php endif; ?>
                 <dt><?php echo $this->form->getLabel('unregistra'); ?></dt>
                 <dd><?php echo $this->form->getInput('unregistra'); ?></dd>
                 <dt>

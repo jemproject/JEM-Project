@@ -1295,6 +1295,12 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
 
         require_once JPATH_SITE . '/components/com_jem/classes/waitinglistpromotion.class.php';
         try {
+            if (!$backend) {
+                require_once JPATH_SITE . '/components/com_jem/classes/guestbookingsettings.class.php';
+                $canConfigure = !empty($jemsettings->showfroregistra)
+                    && JemGuestBookingSettings::canConfigure(JemFactory::getUser(), $existingEvent);
+                $data['attribs'] = JemGuestBookingSettings::frontendAttributes($data['attribs'], $existingEvent, $canConfigure);
+            }
             JemWaitingListPromotion::mergeEventMode($data, $existingEvent ?: null);
         } catch (InvalidArgumentException $error) {
             $this->setError(Text::_($error->getMessage()));

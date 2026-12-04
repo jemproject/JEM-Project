@@ -681,6 +681,12 @@
 
     <fields name="attribs">
         <fieldset name="ticket_document_options">
+            <field name="guest_booking" type="list" default="0" validate="options"
+                   label="COM_JEM_GUEST_OPTION" description="COM_JEM_GUEST_OPTION_DESC">
+                <option value="0">JNO</option>
+                <option value="1">COM_JEM_GUEST_OPTION_FREE</option>
+                <option value="2">COM_JEM_GUEST_OPTION_DESK</option>
+            </field>
             <field name="ticket_qr_mode" type="list" default="reservation" validate="options"
                 label="COM_JEM_TK_QR_MODE" description="COM_JEM_TK_QR_MODE_DESC">
                 <option value="reservation">COM_JEM_TK_QR_RESERVATION</option>

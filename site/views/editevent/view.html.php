@@ -259,6 +259,8 @@ class JemViewEditevent extends JemView
         $this->user = $user;
         $permissions = new stdClass();
         $permissions->canAddVenue = $user->can('add', 'venue');
+        require_once JPATH_SITE . '/components/com_jem/classes/guestbookingsettings.class.php';
+        $permissions->canConfigureGuestBooking = JemGuestBookingSettings::canConfigure($user, $item);
         $this->permissions = $permissions;
 
         if ($params->get('enable_category') == 1) {
