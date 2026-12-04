@@ -62,8 +62,8 @@ class JemControllerGuestbooking extends BaseController
             $post = $app->input->post;
             $id = $post->getInt('event_id');
             $session = $app->getSession();
-            $key = 'com_jem.guest_booking';
-            $operations = array_filter((array) $session->get($key, []),
+            $sessionKey = 'com_jem.guest_booking';
+            $operations = array_filter((array) $session->get($sessionKey, []),
                 static fn (array $item): bool => $item['expires'] >= time());
             $db = Factory::getContainer()->get('DatabaseDriver');
             $service = new JemGuestBooking($db);
@@ -77,7 +77,7 @@ class JemControllerGuestbooking extends BaseController
                 unset($operations[$id]);
                 $operations = array_slice($operations, -4, null, true);
                 $operations[$id] = $pending;
-                $session->set($key, $operations);
+                $session->set($sessionKey, $operations);
                 $data = ['operation' => $pending['operation'], 'message' => Text::_('COM_JEM_GUEST_CODE_SENT')];
                 if (!$pending['staged']) {
                     $quote = $pending['review']['quote'];
@@ -106,7 +106,7 @@ class JemControllerGuestbooking extends BaseController
                     $pending = $service->select($pending, $guest, $selection);
                     $pending['review_key'] = bin2hex(random_bytes(16));
                     $operations[$id] = $pending;
-                    $session->set($key, $operations);
+                    $session->set($sessionKey, $operations);
                     $quote = $pending['review']['quote'];
                     $data = ['review' => $pending['review_key'], 'message' => Text::sprintf('COM_JEM_GUEST_REVIEW_TOTAL',
                         (int) $quote['quantity'], $quote['grand_total'], $quote['currency'])];
@@ -118,7 +118,7 @@ class JemControllerGuestbooking extends BaseController
                     $sent = !empty($pending['sent']);
                     if (!$sent && (int) ($pending['last_delivery'] ?? 0) <= time() - 30) {
                         $operations[$id]['last_delivery'] = time();
-                        $session->set($key, $operations);
+                        $session->set($sessionKey, $operations);
                         try {
                             $ticket = (new JemTicketService($db))->guestBookingDocument($row);
                             $sent = (new JemDeskSale($db))->mail('onJemGuestBookingTickets', [$row->guest_email, $ticket]);
@@ -126,7 +126,7 @@ class JemControllerGuestbooking extends BaseController
                             JemHelper::addLogEntry('Guest ticket delivery failed: ' . get_class($mailError), __METHOD__, Log::WARNING);
                         }
                         $operations[$id]['sent'] = $sent;
-                        $session->set($key, $operations);
+                        $session->set($sessionKey, $operations);
                     }
                     $data = ['confirmed' => true, 'sent' => $sent, 'message' => Text::sprintf(
                         $sent ? 'COM_JEM_GUEST_RESERVED' : 'COM_JEM_GUEST_DELIVERY_FAILED', $row->reference)];
@@ -143,6 +143,11 @@ class JemControllerGuestbooking extends BaseController
             $status = $key === 'JERROR_ALERTNOAUTHOR' ? 403 : ($key === 'COM_JEM_GUEST_LIMIT' ? 429 : 400);
             $response = ['success' => false, 'message' => Text::_($key),
                 'restart' => $key === 'COM_JEM_GUEST_CODE_INVALID' && $step !== 'verify'];
+            if ($key === 'COM_JEM_GUEST_ACCOUNT_LOGIN') {
+                unset($operations[$id]);
+                $session->set($sessionKey, $operations);
+                $response['loginRequired'] = true;
+            }
         }
         http_response_code($status);
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);

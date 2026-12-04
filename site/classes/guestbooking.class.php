@@ -218,6 +218,11 @@ final class JemGuestBooking
         if (!$valid) {
             throw new DomainException('COM_JEM_GUEST_CODE_INVALID');
         }
+        // A verified email does not authenticate its Joomla account. Completed operations may still return their receipt.
+        if (empty($row->registration_id) && $db->setQuery('SELECT id FROM #__users WHERE email='
+            . $db->quote($pending['email']), 0, 1)->loadResult()) {
+            throw new DomainException('COM_JEM_GUEST_ACCOUNT_LOGIN');
+        }
         return $row;
     }
 

@@ -42,7 +42,17 @@ document.querySelectorAll('[data-jem-guest-booking]').forEach((panel) => {
                 const result = await response.json();
                 message.textContent = result.success ? result.data.message : result.message;
                 if (!result.success) {
-                    if (result.restart) {
+                    if (result.loginRequired) {
+                        operation = review = '';
+                        verify.reset();
+                        show(null);
+                        const login = panel.closest('.jem-registration-methods')?.querySelector('[data-jem-account-login]');
+                        if (login) {
+                            const link = login.cloneNode(true);
+                            message.append(' ', link);
+                            link.focus();
+                        }
+                    } else if (result.restart) {
                         verify.reset();
                         show(identity);
                     }
