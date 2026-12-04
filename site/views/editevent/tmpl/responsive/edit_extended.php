@@ -311,9 +311,13 @@ use Joomla\CMS\Date\Date;
         const optionalFields  = document.getElementById('optional-fields');
         const optionalLimited = document.getElementById('optional-limited');
 
+        if (!registraSelect || !optionalFields || !optionalLimited) {
+            return;
+        }
+
         const updateOptionalFieldsVisibility = () => {
             const selectedValue = registraSelect.value;
-            if (selectedValue === '1') {
+            if (selectedValue === '1' || (selectedValue === '0' && registraSelect.form.dataset.jemRegistrationMode === '1')) {
                 optionalFields.style.display  = 'block';
                 optionalLimited.style.display = 'none';
             } else if (selectedValue === '2') {

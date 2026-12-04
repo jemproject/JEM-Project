@@ -87,7 +87,9 @@ final class NotificationSiteRoutingTest extends TestCase
     public function testLoginReturnAndSingleHtmlEscaping(string $file): void
     {
         $source = file_get_contents(JEM_TEST_ROOT . '/' . $file);
-        self::assertSame(1, preg_match('/\$urlLogin\s*= Route::_\([^\r\n]+;.*?(?=\$urlRegister\s*=)/s', $source, $match));
+        self::assertStringContainsString('/common/views/tmpl/registration-login.php', $source);
+        $source = file_get_contents(JEM_TEST_ROOT . '/site/common/views/tmpl/registration-login.php');
+        self::assertSame(1, preg_match('/\$urlLogin\s*= Route::_\([^\r\n]+;\s*\$urlLogin\s*\.=[^\r\n]+;/', $source, $match));
         $returnUrl = 'https://example.test/subsite/event?search=>>>???&lang=es-ES';
         $run = eval('namespace ' . __NAMESPACE__ . '; use ' . __NAMESPACE__ . '\\NotificationRouteBoundary as Route;'
             . 'return static function ($returnUrl) { ' . $match[0] . ' return $urlLogin; };');

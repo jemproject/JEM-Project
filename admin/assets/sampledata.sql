@@ -156,7 +156,10 @@ INSERT INTO `#__jem_cats_event_relations` VALUES (21, 3, 18, 0);
 UPDATE `#__jem_events` SET `attribs` = '{"attachments_layout":"row","links_layout":"row","links_order":"image_icon_text"}' WHERE `id` = 1;
 UPDATE `#__jem_events` SET `attribs` = '{"attachments_layout":"column","links_layout":"column","links_order":"icon_text_image"}' WHERE `id` = 2;
 UPDATE `#__jem_events` SET `attribs` = '{"attachments_layout":"row","links_layout":"row","links_order":"icon_image_text"}' WHERE `id` = 3;
-UPDATE `#__jem_events` SET `attribs` = '{"attachments_layout":"column","links_layout":"column","links_order":"text_image_icon"}' WHERE `id` = 5;
+-- Rock Punk at Crash demonstrates free general admission with either a Joomla account or verified guest email.
+UPDATE `#__jem_events` SET `maxplaces` = 100, `maxbookeduser` = 4,
+    `attribs` = '{"attachments_layout":"column","links_layout":"column","links_order":"text_image_icon","guest_booking":1}'
+WHERE `id` = 5 AND `alias` = 'rock-punk';
 UPDATE `#__jem_events` SET `attribs` = '{"attachments_layout":"row","links_layout":"row","links_order":"image_text_icon"}' WHERE `id` = 6;
 UPDATE `#__jem_events` SET `attribs` = '{"attachments_layout":"column","links_layout":"row","links_order":"text_icon_image"}' WHERE `id` = 8;
 

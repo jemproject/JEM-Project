@@ -545,6 +545,19 @@ final class JemTicketService
         return $this->snapshot($event, $row, ['pay' => false, 'admit' => false], (int) $row->uid, $languageTag);
     }
 
+    /** @param object $row Stored reservation from a verified guest operation. @return array Private data for its confirmation email. */
+    public function guestBookingDocument(object $row): array
+    {
+        // The writer returns only changed fields. Read database defaults and committed payment state for the PDF.
+        $row = $this->db->setQuery('SELECT * FROM #__jem_register WHERE id=' . (int) $row->id
+            . ' AND event=' . (int) $row->event . ' AND uid IS NULL AND guest_verified_at IS NOT NULL')->loadObject();
+        if (!$row || (int) $row->status !== 1 || !empty($row->waiting)) {
+            throw new DomainException('COM_JEM_TK_NOT_CONFIRMED');
+        }
+        $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=' . (int) $row->event)->loadObject();
+        return $this->snapshot($event, $row, ['pay' => false, 'admit' => false], 0);
+    }
+
     /**
      * Load private PDF data for an authenticated owner or authorised operator.
      * @param string $reference Reservation locator. @param int $eventId Event ID.

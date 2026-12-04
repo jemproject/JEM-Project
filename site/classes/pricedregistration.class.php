@@ -248,6 +248,11 @@ final class JemPricedRegistrationService
             $after->guest_email = $registrationData['guest_email'] ?? null;
             $options['deskWrite'] = true;
         }
+        if ($context->isGuestBooking((int) $quote['event_id'])) {
+            $after->guest_name = $registrationData['guest_name'];
+            $after->guest_email = $registrationData['guest_email'];
+            $options['guestVerifiedAt'] = $registrationData['guest_verified_at'];
+        }
         $after->places = (int) $quote['quantity'];
         $after->comment = (string) ($registrationData['comment'] ?? ($after->comment ?? ''));
         $after->uip = (string) ($registrationData['uip'] ?? ($after->uip ?? ''));

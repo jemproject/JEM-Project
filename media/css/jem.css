@@ -1848,6 +1848,34 @@ div#jem div.register.jem-registration-compact dd.registration {
     text-align: center;
 }
 
+#jem :where(form) .control-group {
+    margin-bottom: .75rem;
+}
+
+#jem .jem-registration-methods {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: .75rem;
+    align-items: start;
+}
+
+#jem .jem-registration-methods details, #jem details.jem-registration-account {
+    min-width: 0;
+    text-align: start;
+}
+
+#jem .jem-registration-methods summary, #jem details.jem-registration-account > summary {
+    display: block;
+    cursor: pointer;
+    width: 100%;
+}
+
+#jem .jem-registration-methods details[open] > summary, #jem details.jem-registration-account[open] > summary {
+    margin-bottom: .75rem;
+}
+
+#jem .jem-registration-methods form[hidden] { display: none; }
+
 div#jem .jem-registration-login-prompt {
     text-align: center;
 }
@@ -4455,3 +4483,5 @@ div#jem .jem-custom-field-group__field-value {
     cursor: not-allowed;
     pointer-events: auto;
 }
+
+div#jem form dl.jem-dl, div#jem form dl.jem-dl-long { row-gap: 7.5px; }

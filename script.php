@@ -1243,6 +1243,29 @@ CREATE TABLE IF NOT EXISTS `#__jem_ticket_sales` (
 ) ENGINE=InnoDB;
 SQL
         )->execute();
+        $db->setQuery(<<<'SQL'
+CREATE TABLE IF NOT EXISTS `#__jem_guest_codes` (
+    `operation_reference` varchar(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `event_id` int unsigned NOT NULL,
+    `email_hash` char(64) CHARACTER SET ascii NOT NULL,
+    `network_hash` char(64) CHARACTER SET ascii NOT NULL,
+    `otp_hash` char(64) CHARACTER SET ascii DEFAULT NULL,
+    `otp_attempts` tinyint unsigned NOT NULL DEFAULT 0,
+    `otp_sent_at` datetime NOT NULL,
+    `otp_expires` datetime NOT NULL,
+    `verified_at` datetime DEFAULT NULL,
+    `consumed_at` datetime DEFAULT NULL,
+    `registration_id` int unsigned DEFAULT NULL,
+    PRIMARY KEY (`operation_reference`),
+    KEY `idx_guest_email_time` (`email_hash`,`otp_sent_at`),
+    KEY `idx_guest_network_time` (`network_hash`,`otp_sent_at`),
+    KEY `idx_guest_code_time` (`otp_sent_at`)
+) ENGINE=InnoDB;
+SQL
+        )->execute();
+        if (!isset($db->getTableColumns('#__jem_register', false)['guest_verified_at'])) {
+            $db->setQuery('ALTER TABLE #__jem_register ADD COLUMN guest_verified_at datetime NULL DEFAULT NULL')->execute();
+        }
         $columns = $db->getTableColumns('#__jem_ticket_operations', false);
         if (!isset($columns['seat_ids'])) {
             $db->setQuery('ALTER TABLE #__jem_ticket_operations ADD COLUMN seat_ids TEXT NULL DEFAULT NULL AFTER allocations')->execute();
@@ -4317,6 +4340,7 @@ SQL
             '#__jem_links',
             '#__jem_registration_history',
             '#__jem_ticket_operations',
+            '#__jem_guest_codes',
             '#__jem_ticket_sales',
             '#__jem_register_history',
             '#__jem_reminders',

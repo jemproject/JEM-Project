@@ -210,6 +210,18 @@ final class JemRegistrationAccessPolicy
         return 'open';
     }
 
+    /** Return the effective frontend cancellation deadline in UTC seconds. */
+    public static function unregistrationDeadline(int $mode, int $eventStart, int $until): int
+    {
+        if (!in_array($mode, [1, 2], true)) {
+            return 0;
+        }
+        if ($mode === 2 && $until > 0) {
+            return $eventStart > 0 ? min($eventStart, $until) : $until;
+        }
+        return $eventStart > 0 ? max(1, $eventStart - 3600) : 0;
+    }
+
     /**
      * Resolve a cancellation window. A configured deadline can only shorten,
      * never extend, the time before the event starts.
@@ -228,7 +240,8 @@ final class JemRegistrationAccessPolicy
             return 'closed';
         }
 
-        if ($mode === 2 && ($until < 1 || $now >= $until)) {
+        $deadline = self::unregistrationDeadline($mode, $eventStart, $until);
+        if ($deadline > 0 && $now >= $deadline) {
             return 'closed';
         }
 
@@ -294,6 +307,10 @@ final class JemRegistrationAccessPolicy
             return self::deny(self::REGISTRATION_CLOSED, $statusMessage);
         }
 
+        if ($status > 0 && self::needsRegistrationCapacity($settings, $event)) {
+            return self::deny(self::REGISTRATION_CLOSED, 'COM_JEM_EVENT_REGISTRATION_CAPACITY_UNAVAILABLE');
+        }
+
         if (!$registrationOpen) {
             return self::deny(self::REGISTRATION_CLOSED, 'COM_JEM_EVENT_REGISTRATION_CLOSED');
         }
@@ -324,6 +341,18 @@ final class JemRegistrationAccessPolicy
         }
 
         return false;
+    }
+
+    /**
+     * Check the effective capacity of an event that accepts registrations.
+     *
+     * @param object $settings JEM settings, including the global registration mode.
+     * @param object $event Event with its registration mode and capacity.
+     * @return bool Whether the organiser must set a positive maximum number of places.
+     */
+    public static function needsRegistrationCapacity($settings, $event): bool
+    {
+        return self::registrationIsEnabled($settings, $event) && (int) self::value($event, 'maxplaces', 0) < 1;
     }
 
     private static function registrationIsEnabled($settings, $event): bool

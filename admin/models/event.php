@@ -1666,9 +1666,16 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $data['publish_down'] = null;
         }
 
-        // if the 'registra' field does not exist or is null, set it to the value from jem settings
-        if(!isset($data['registra'])) {
-            $data['registra'] =$jemsettings->showfroregistra;
+        // A form can omit registration fields. Use the existing event or the new-event default.
+        $data['registra'] ??= $existingEvent->registra ?? ((int) $jemsettings->showfroregistra === 1 ? 1 : 0);
+        $registrationEvent = (object) [
+            'registra' => $data['registra'],
+            'maxplaces' => $data['maxplaces'] ?? $existingEvent->maxplaces ?? 0,
+        ];
+        if (JemRegistrationAccessPolicy::needsRegistrationCapacity($jemsettings, $registrationEvent)) {
+            $this->setError(Text::_('COM_JEM_EVENT_REGISTRATION_CAPACITY_REQUIRED'));
+
+            return false;
         }
 
         // set to null if registration is empty

@@ -2150,6 +2150,25 @@ class plgJemMailer extends CMSPlugin
         return $result;
     }
 
+    /** @param string $email Guest mailbox. @param string $title Public event. @param string $code Short-lived code. @return bool Mail accepted. */
+    public function onJemGuestBookingCode(string $email, string $title, string $code): bool
+    {
+        $body = strtr(str_replace('\n', "\n", Text::_('PLG_JEM_MAILER_GUEST_CODE_BODY')),
+            ['{event}' => $title, '{code}' => $code]);
+        return $this->_send($email, Text::_('PLG_JEM_MAILER_GUEST_CODE_SUBJECT'), $body);
+    }
+
+    /** @param string $email Verified recipient. @param array $ticket Committed reservation. @return bool Documents accepted by mail transport. */
+    public function onJemGuestBookingTickets(string $email, array $ticket): bool
+    {
+        require_once JPATH_SITE . '/components/com_jem/classes/ticketpdf.class.php';
+        $body = strtr(Text::_('PLG_JEM_MAILER_GUEST_TICKET_BODY'),
+            ['{event}' => $ticket['event'], '{reference}' => $ticket['reference']]);
+        $error = '';
+        return $this->_send($email, Text::_('PLG_JEM_MAILER_GUEST_TICKET_SUBJECT'), $body, '', $error,
+            JemTicketPdf::attachments($ticket));
+    }
+
     /**
      * Send a short-lived desk OTP without storing its plaintext in notification history.
      * @param object $holder Existing account. @param object $event Desk event. @param string $code One-use code.

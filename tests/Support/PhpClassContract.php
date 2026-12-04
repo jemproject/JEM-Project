@@ -45,7 +45,7 @@ final class PhpClassContract
         }
         if (basename($bridge) === 'editattendee.json.php') {
             $expected = "<?php defined('_JEXEC') or die;"
-                . "if (!in_array(strtolower(Joomla\\CMS\\Factory::getApplication()->input->getCmd('task')), "
+                . "if (!in_array(strtolower(Joomla\\CMS\\Factory::getApplication()->input->getCmd('task', '')), "
                 . "['relocationpreview', 'relocationconfirm'], true)) {"
                 . "throw new RuntimeException('JERROR_ALERTNOAUTHOR', 403); }"
                 . "require_once __DIR__ . '/editattendee.php';";

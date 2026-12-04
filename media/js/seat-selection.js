@@ -12,7 +12,8 @@
         const zone = root.querySelector('[data-seat-zone]');
         const detail = root.querySelector('[data-seat-detail]');
         const navigation = new window.JemSeatNavigation(root, config.labels);
-        const order = form.matches('[data-jem-order]') && !JSON.parse(form.dataset.orderConfig).free ? JSON.parse(form.dataset.orderConfig) : null;
+        const configOrder = form.dataset.orderConfig ? JSON.parse(form.dataset.orderConfig) : null;
+        const order = configOrder?.prices?.length ? configOrder : null;
         const seatPrices = new Map(Object.entries(order?.existingSeats || {}).map(([id, price]) => [Number(id), String(price)]));
         const priceField = document.createElement('input');
         priceField.type = 'hidden'; priceField.name = 'seat_prices'; priceField.disabled = true;

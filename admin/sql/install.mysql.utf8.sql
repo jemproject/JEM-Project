@@ -530,6 +530,7 @@ CREATE TABLE IF NOT EXISTS `#__jem_register` (
     `price_locked_at` datetime NULL DEFAULT NULL,
     `external_payment_reference` varchar(255) NULL DEFAULT NULL,
     PRIMARY KEY (`id`),
+    `guest_verified_at` datetime NULL DEFAULT NULL,
     `guest_email` VARCHAR(254) NULL DEFAULT NULL,
     `guest_name` VARCHAR(255) NOT NULL DEFAULT '',
     `invitation_key` CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL,
@@ -1498,6 +1499,24 @@ CREATE TABLE IF NOT EXISTS `#__jem_event_seats` (
     PRIMARY KEY (`event_id`, `seat_id`),
     UNIQUE KEY `idx_event_seat_ticket` (`ticket_reference`),
     KEY `idx_event_seat_owner` (`register_id`, `event_id`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `#__jem_guest_codes` (
+    `operation_reference` varchar(28) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `event_id` int unsigned NOT NULL,
+    `email_hash` char(64) CHARACTER SET ascii NOT NULL,
+    `network_hash` char(64) CHARACTER SET ascii NOT NULL,
+    `otp_hash` char(64) CHARACTER SET ascii DEFAULT NULL,
+    `otp_attempts` tinyint unsigned NOT NULL DEFAULT 0,
+    `otp_sent_at` datetime NOT NULL,
+    `otp_expires` datetime NOT NULL,
+    `verified_at` datetime DEFAULT NULL,
+    `consumed_at` datetime DEFAULT NULL,
+    `registration_id` int unsigned DEFAULT NULL,
+    PRIMARY KEY (`operation_reference`),
+    KEY `idx_guest_email_time` (`email_hash`,`otp_sent_at`),
+    KEY `idx_guest_network_time` (`network_hash`,`otp_sent_at`),
+    KEY `idx_guest_code_time` (`otp_sent_at`)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS `#__jem_ticket_sales` (

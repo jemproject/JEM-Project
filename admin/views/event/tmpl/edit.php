@@ -26,6 +26,8 @@ JemHelper::loadCss('event-editor-advanced');
 $this->document->addScript(Uri::root(true) . '/media/com_jem/js/recurrence.js');
 
 $wa = $this->document->getWebAssetManager();
+$wa->registerAndUseScript('jem.event-registration-capacity', 'com_jem/event-registration-capacity.js', [], [], ['core']);
+Text::script('COM_JEM_EVENT_REGISTRATION_CAPACITY_REQUIRED');
 $wa->useScript('keepalive')
     ->useScript('form.validate')
     ->useScript('inlinehelp')
@@ -241,6 +243,9 @@ $this->document->addStyleDeclaration('
     Joomla.submitbutton = function(task)
     {
         var form = document.getElementById('event-form');
+        if (task != 'event.cancel' && !Joomla.Jem.validateRegistrationCapacity(form)) {
+            return false;
+        }
         if (task != 'event.cancel' && !document.formvalidator.isValid(form)) {
             jemRevealInvalidEventFields(form);
             return false;
@@ -268,7 +273,7 @@ $this->document->addStyleDeclaration('
         var $restOfList = $registraSelect.closest(".adminformlist").find("li:not(:first-child)");
         $registraSelect.on("change", function () {
             var selectedValue = parseInt($(this).val());
-            if (selectedValue === 0) {
+            if (selectedValue === 0 && this.form.dataset.jemRegistrationMode !== "1") {
                 $restOfList.hide();
             } else {
                 $restOfList.show();
@@ -468,7 +473,7 @@ $this->document->addStyleDeclaration('
 </script>
 <form
         action="<?php echo Route::_('index.php?option=com_jem&layout=edit&id='.(int) $this->item->id); ?>"
-        class="form-validate" method="post" name="adminForm" id="event-form" enctype="multipart/form-data"
+        data-jem-registration-mode="<?php echo (int) $this->jemsettings->showfroregistra; ?>" class="form-validate" method="post" name="adminForm" id="event-form" enctype="multipart/form-data"
         data-jem-category-custom-fields-form>
 
     <config>
@@ -720,15 +725,14 @@ $this->document->addStyleDeclaration('
             <?php //echo HTMLHelper::_('sliders.panel', Text::_('COM_JEM_FIELDSET_PUBLISHING'), 'publishing-details'); ?>
 
             <!-- RETRIEVING OF FIELDSET PUBLISHING -->
-            <?php $customFieldsAccordionOpen = true; ?>
             <div class="accordion" id="accordionEventForm">
                 <div class="accordion-item">
                     <h2 class="accordion-header" id="publishing-details-header">
-                        <button class="accordion-button<?php echo $customFieldsAccordionOpen ? ' collapsed' : ''; ?>" type="button" data-bs-toggle="collapse" data-bs-target="#publishing-details" aria-expanded="<?php echo $customFieldsAccordionOpen ? 'false' : 'true'; ?>" aria-controls="publishing-details">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#publishing-details" aria-expanded="false" aria-controls="publishing-details">
                             <?php echo Text::_('COM_JEM_FIELDSET_PUBLISHING'); ?>
                         </button>
                     </h2>
-                    <div id="publishing-details" class="accordion-collapse collapse<?php echo $customFieldsAccordionOpen ? '' : ' show'; ?>" aria-labelledby="publishing-details-header" data-bs-parent="#accordionEventForm">
+                    <div id="publishing-details" class="accordion-collapse collapse" aria-labelledby="publishing-details-header" data-bs-parent="#accordionEventForm">
                         <div class="accordion-body">
                             <ul class="adminformlist">
                                 <li><div class="label-form"><?php echo $this->form->renderfield('id'); ?></div></li>
@@ -743,11 +747,11 @@ $this->document->addStyleDeclaration('
                 </div>
                 <div class="accordion-item" data-jem-event-custom-fields>
                     <h2 class="accordion-header" id="custom-header">
-                        <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#custom" aria-expanded="true" aria-controls="custom">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#custom" aria-expanded="false" aria-controls="custom">
                             <?php echo Text::_('COM_JEM_CUSTOMFIELDS'); ?>
                         </button>
                     </h2>
-                    <div id="custom" class="accordion-collapse collapse show" aria-labelledby="custom-header" data-bs-parent="#accordionEventForm">
+                    <div id="custom" class="accordion-collapse collapse" aria-labelledby="custom-header" data-bs-parent="#accordionEventForm">
                         <div class="accordion-body">
                             <ul class="adminformlist">
                                 <?php
@@ -776,6 +780,8 @@ $this->document->addStyleDeclaration('
                         <div class="accordion-body">
                             <ul class="adminformlist" style="margin-bottom: 60px;">
                                 <li><div class="label-form"><?php echo $this->form->renderfield('registra'); ?></div></li>
+                                <li><div class="label-form"><?php echo $this->form->renderField('guest_booking', 'attribs'); ?></div></li>
+                                <li><div class="label-form"><?php echo $this->form->renderField('guest_booking_ip_limit', 'attribs'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('registra_from'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('registra_until'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('unregistra'); ?></div></li>

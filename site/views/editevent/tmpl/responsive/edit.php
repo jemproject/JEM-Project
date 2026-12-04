@@ -20,6 +20,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/categorycustomfields.clas
 $app = Factory::getApplication();
 $document = $app->getDocument();
 $wa = $document->getWebAssetManager();
+$wa->registerAndUseScript('jem.event-registration-capacity', 'com_jem/event-registration-capacity.js', [], [], ['core']);
+Text::script('COM_JEM_EVENT_REGISTRATION_CAPACITY_REQUIRED');
 $wa->useScript('keepalive')
     ->useScript('form.validate')
     ->useScript('showon');
@@ -750,6 +752,10 @@ $document->addStyleDeclaration('
 
 <script>
     Joomla.submitbutton = function(task) {
+        const form = document.getElementById('adminForm');
+        if (task !== 'event.cancel' && !Joomla.Jem.validateRegistrationCapacity(form)) {
+            return false;
+        }
         if (task == 'event.cancel' || document.formvalidator.isValid(document.getElementById('adminForm'))) {
             <?php //echo $this->form->getField('articletext')->save(); ?>
             Joomla.submitform(task);
@@ -834,10 +840,10 @@ $document->addStyleDeclaration('
             </h1>
         <?php endif; ?>
 
-        <form enctype="multipart/form-data" action="<?php echo Route::_('index.php?option=com_jem&a_id=' . (int) $this->item->id); ?>" method="post" name="adminForm" id="adminForm" class="form-validate" data-jem-form-mode data-jem-category-custom-fields-form>
+        <form enctype="multipart/form-data" action="<?php echo Route::_('index.php?option=com_jem&a_id=' . (int) $this->item->id); ?>" method="post" name="adminForm" id="adminForm" data-jem-registration-mode="<?php echo (int) $this->jemsettings->showfroregistra; ?>" class="form-validate" data-jem-form-mode data-jem-category-custom-fields-form>
 
             <div class="jem-editevent-toolbar">
-                <button type="submit" class="btn btn-primary" onclick="Joomla.submitbutton('event.save')"><?php echo Text::_('JSAVE') ?></button>
+                <button type="submit" class="btn btn-primary" onclick="return Joomla.submitbutton('event.save')"><?php echo Text::_('JSAVE') ?></button>
                 <button type="cancel" class="btn btn-secondary" onclick="Joomla.submitbutton('event.cancel')"><?php echo Text::_('JCANCEL') ?></button>
                 <button type="button" class="btn btn-outline-secondary jem-form-mode-toggle" data-jem-form-mode-toggle aria-pressed="false">
                     <?php echo Text::_('COM_JEM_ADVANCED'); ?>

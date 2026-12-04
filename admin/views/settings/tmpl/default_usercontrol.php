@@ -39,6 +39,7 @@ use Joomla\CMS\Language\Text;
             <ul class="adminformlist">
                 <li><div class="label-form"><?php echo $this->form->renderfield('showfroregistra'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('registration_reference_prefix'); ?></div></li>
+                <li><div class="label-form"><?php echo $this->form->renderField('guest_booking_ip_limit'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('desk_identity_fields'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('regallowinvitation'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('regallowcomments'); ?></div></li>

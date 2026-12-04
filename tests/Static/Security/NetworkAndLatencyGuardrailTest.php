@@ -10,6 +10,7 @@ final class NetworkAndLatencyGuardrailTest extends TestCase
         // Same-origin sector reads and editor writes. Stored event/venue ACL and POST tokens are checked server-side.
         'media/js/event-seat-picker.js:fetch',
         'media/js/frontend-order.js:fetch',
+        'media/js/guest-booking.js:fetch', // User-submitted, same-origin verification and reservation only.
         'media/js/seat-selection.js:fetch',
         'media/js/seatplan-editor.js:fetch',
         'admin/views/attendee/tmpl/default.php:fetch',

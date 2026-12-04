@@ -245,7 +245,9 @@ final class JemRegistrationService
             || ($oldStatus === JemRegistrationTransition::NOT_ATTENDING
                 && $newStatus !== JemRegistrationTransition::NOT_ATTENDING);
 
-        if ($requiresActiveUser && !(!empty($options['deskWrite']) && $after->uid === null && !empty($after->guest_name))) {
+        $externalBooking = (!empty($options['deskWrite']) || !empty($options['guestVerifiedAt']))
+            && $after->uid === null && !empty($after->guest_name);
+        if ($requiresActiveUser && !$externalBooking) {
             if (!empty($after->guest_email) && !empty($after->invitation_key)
                 && (!empty($options['invitationWrite']) || is_object($before))) {
                 JemInvitationPolicy::email($after->guest_email);
@@ -676,13 +678,19 @@ final class JemRegistrationService
                 }
             }
         }
-        if (!empty($options['deskWrite']) && empty($input->uid) && !$before) {
+        if ((!empty($options['deskWrite']) || !empty($options['guestVerifiedAt'])) && empty($input->uid) && !$before) {
             $after->guest_name = trim((string) ($input->guest_name ?? ''));
             $after->guest_email = !empty($input->guest_email) ? trim((string) $input->guest_email) : null;
             if ($after->guest_name === '' || mb_strlen($after->guest_name) > 255
                 || ($after->guest_email !== null && !filter_var($after->guest_email, FILTER_VALIDATE_EMAIL))) {
                 throw new DomainException('COM_JEM_DESK_GUEST_INVALID');
             }
+        }
+        if (!empty($options['guestVerifiedAt']) && !$before) {
+            if (empty($after->guest_email) || !empty($input->uid)) {
+                throw new DomainException('COM_JEM_GUEST_INVALID');
+            }
+            $after->guest_verified_at = $options['guestVerifiedAt'];
         }
         $deskGuest = !empty($options['deskWrite']) && empty($input->uid) && !empty($after->guest_name);
         $after->uid = !empty($after->guest_email) || $deskGuest ? null : (int) ($after->uid ?? 0);
@@ -1003,15 +1011,13 @@ final class JemRegistrationService
         $open = JemHelper::isEventUnregistrationOpen($event, $now);
         // Cancellation rule: after an event starts or finishes, only the backend
         // may cancel unused places, and only before an explicit cancellation deadline.
-        // Without that deadline, the event start remains the cutoff. The frontend
+        // Without an explicit deadline, cancellation closes one hour before the start. The frontend
         // always closes at event start; recorded admissions above can never be bypassed.
         // Trust Joomla's client, not a submitted source, actor ID or forced flag.
         if (!$open && $event && (int) $event->unregistra === 2) {
             $app = Factory::getApplication();
             if (method_exists($app, 'isClient') && $app->isClient('administrator')) {
-                $open = JemRegistrationAccessPolicy::unregistrationWindowState(
-                    2, 0, JemHelper::getUtcTimestamp($event->unregistra_until), $now
-                ) === 'open';
+                $open = JemHelper::getUtcTimestamp($event->unregistra_until) > $now;
             }
         }
         if (!$open) {

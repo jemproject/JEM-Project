@@ -27,33 +27,6 @@ if (in_array($layoutOverride, array('details', 'compact'), true)) {
     $eventLayout = $layoutOverride;
 }
 
-$renderRegistrationLoginActions = function ($urlLogin, $urlRegister) {
-    $allowUserRegistration = (bool) ComponentHelper::getParams('com_users')->get('allowUserRegistration', 0);
-    $urlLogin = htmlspecialchars($urlLogin, ENT_QUOTES, 'UTF-8');
-    $urlRegister = htmlspecialchars($urlRegister, ENT_QUOTES, 'UTF-8');
-
-    echo '<div class="jem-registration-login-prompt">';
-    echo '<p class="jem-registration-message">'
-        . Text::_($allowUserRegistration ? 'COM_JEM_LOGIN_OR_CREATE_ACCOUNT_FOR_REGISTER' : 'COM_JEM_LOGIN_REQUIRED_FOR_REGISTER')
-        . '</p>';
-    echo '<div class="jem-registration-buttons">';
-    echo '<button class="btn btn-sm btn-warning text-white px-4 py-2" type="button" onclick="location.href=\''
-        . $urlLogin
-        . '\'">'
-        . Text::_('COM_JEM_LOGIN')
-        . '</button>';
-
-    if ($allowUserRegistration) {
-        echo '<button class="btn btn-sm btn-secondary px-4 py-2" type="button" onclick="location.href=\''
-            . $urlRegister
-            . '\'">'
-            . Text::_('COM_JEM_CREATE_ACCOUNT')
-            . '</button>';
-    }
-
-    echo '</div>';
-    echo '</div>';
-};
 $registrationIntro = trim((string) $this->item->params->get('registration_intro', ''));
 $registrationFooter = trim((string) $this->item->params->get('registration_footer', ''));
 ?>
@@ -312,7 +285,12 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
     </dl>
     <?php echo $this->loadTemplate('ownplaces'); ?>
     <?php if (!empty($this->registrationStatusMessage)) : ?>
-        <p class="alert alert-warning" role="status"><?php echo Text::_($this->registrationStatusMessage); ?></p>
+        <p id="jem-booking-status" class="alert alert-warning" role="status">
+            <?php if ($isGuest && $this->showRegForm && !$this->print && $this->item->params->get('guest_booking', 0)) : ?>
+                <strong><?php echo Text::_('COM_JEM_GUEST_BOOK'); ?>.</strong>
+            <?php endif; ?>
+            <?php echo Text::_($this->registrationStatusMessage); ?>
+        </p>
     <?php endif; ?>
     <?php if ($eventLayout !== 'compact' && $showRegistrationAction) : ?>
         <hr />
@@ -324,18 +302,11 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
             <dt class="register registration jem-registration-action-label hasTooltip" data-original-title="<?php echo $registrationLabel; ?>"><?php echo $registrationLabel; ?>:</dt>
             <dd class="register registration">
                 <?php
-                $uri = Uri::getInstance();
-                $returnUrl = $uri->toString();
-                $urlLogin = Route::_('index.php?option=com_users&view=login', false);
-                // Append the encoded return after routing: Joomla may decode query values while building a route.
-                $urlLogin .= (str_contains($urlLogin, '?') ? '&' : '?') . 'return=' . rawurlencode(base64_encode($returnUrl));
-                $urlRegister = Route::_('index.php?option=com_users&view=registration', false);
-
                 if ($this->item->published != 1) {
                     echo Text::_('COM_JEM_WRONG_STATE_FOR_REGISTER');
                 } elseif (!$this->showRegForm) {
                     if (!$this->user->id) {
-                        $renderRegistrationLoginActions($urlLogin, $urlRegister);
+                        require JPATH_SITE . '/components/com_jem/common/views/tmpl/registration-login.php';
                     } else {
                         echo Text::_('COM_JEM_NOT_ALLOWED_TO_REGISTER');
                     }
@@ -358,10 +329,17 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
                                 </span>
                             <?php } ?>
 
-                            <?php $renderRegistrationLoginActions($urlLogin, $urlRegister); ?>
-                            <?php //insert Breezing Form hack here
-                            /*<input class="btn btn-secondary" type="button" value="<?php echo Text::_('COM_JEM_SIGNUPHERE_AS_GUEST'); ?>" onClick="window.location='/index.php?option=com_breezingforms&view=form&Itemid=6089&event=<?php echo $this->item->title; ?>&date=<?php echo $this->item->dates ?>&conemail=<?php echo $this->item->conemail ?>';"/>
-                            */?>
+                            <div class="jem-registration-login-prompt">
+                                <?php if (!empty($this->guestBookingOptions)) : ?>
+                                    <p><?php echo Text::_('COM_JEM_GUEST_CHOICE'); ?></p>
+                                <?php endif; ?>
+                                <div class="jem-registration-methods">
+                                    <?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/registration-login.php'; ?>
+                                    <?php if (!empty($this->guestBookingOptions)) {
+                                        require JPATH_SITE . '/components/com_jem/common/views/tmpl/guest-booking.php';
+                                    } ?>
+                                </div>
+                            </div>
                             <?php
                             break;
                         case 3:

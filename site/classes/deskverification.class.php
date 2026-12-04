@@ -25,7 +25,7 @@ final class JemDeskVerification
             throw new RuntimeException('COM_JEM_DESK_UNAVAILABLE');
         }
         return hash_hmac('sha256', implode('|', [$operation->operation_reference,
-            (int) $operation->actor_user_id, (int) $operation->event_id, (int) $operation->user_id,
+            (int) ($operation->actor_user_id ?? 0), (int) $operation->event_id, (int) ($operation->user_id ?? 0),
             $operation->email_hash, $code]), $secret);
     }
 

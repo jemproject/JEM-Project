@@ -5,6 +5,15 @@
  * @license    https://www.gnu.org/licenses/gpl-3.0 GNU/GPL
  */
 
+body.com_jem {
+    --jem-form-field-spacing: .75rem;
+    --jem-form-wrapper-spacing: 7.5px;
+}
+
+body.com_jem .control-group {
+    margin-bottom: var(--jem-form-field-spacing);
+}
+
 /** header icons **/
 .icon-48-archive {
     background-image: url(../images/icon-48-archive.svg);
@@ -3975,7 +3984,7 @@ a.label:focus {
 
 .label-form {
     float: left;
-    padding: 0px 0 10px 0;
+    padding: 0 0 var(--jem-form-wrapper-spacing, 10px) 0;
     min-width: 100px;
 }
 

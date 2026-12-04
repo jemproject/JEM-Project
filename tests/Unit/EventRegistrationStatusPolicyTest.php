@@ -26,7 +26,7 @@ final class EventRegistrationStatusPolicyTest extends TestCase
     #[DataProvider('statuses')]
     public function testEventStatusOverridesStaleRegistrationOpenFlag(string $status, bool $blocked): void
     {
-        $event = (object) ['event_status' => $status, 'registra' => 1, 'params' => new class {
+        $event = (object) ['event_status' => $status, 'registra' => 1, 'maxplaces' => 10, 'params' => new class {
             /** @return bool The authenticated visitor can view this event. */
             public function get($key, $default = null): bool { return $key === 'access-view'; }
         }];

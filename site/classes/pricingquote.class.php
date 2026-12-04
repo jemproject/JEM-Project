@@ -55,7 +55,8 @@ final class JemPricingQuoteContext
         private readonly int $excludedRegisterId,
         private readonly int $invitationEvent = 0,
         private readonly int $invitationCredit = 0,
-        private readonly int $deskEvent = 0
+        private readonly int $deskEvent = 0,
+        private readonly int $guestEvent = 0
     ) {
     }
 
@@ -130,6 +131,22 @@ final class JemPricingQuoteContext
     public function isDesk(int $eventId): bool
     {
         return $eventId > 0 && $this->deskEvent === $eventId;
+    }
+
+    /** @param object $guest Actual guest identity. @param int $id Eligible event. @param int $revision Price revision. @return self Public price context. */
+    public static function forGuestBooking(object $guest, int $id, int $revision): self
+    {
+        $base = self::fromIdentity($guest, $revision);
+        if ($base->userId !== 0 || $id < 1) {
+            throw new DomainException('COM_JEM_GUEST_CLOSED');
+        }
+        return new self(0, $revision, $base->accessLevels, $base->userGroups, 0, 0, 0, 0, $id);
+    }
+
+    /** @param int $id Event being priced. @return bool Whether public guest booking authorised this event. */
+    public function isGuestBooking(int $id): bool
+    {
+        return $id > 0 && $this->guestEvent === $id;
     }
 
     public function userId(): int
@@ -699,7 +716,8 @@ final class JemPricingQuoteService
         JemPricingQuoteContext $context,
         string $now
     ): void {
-        if ($context->userId() < 1 && !$context->isInvitation((int) $event['id']) && !$context->isDesk((int) $event['id'])) {
+        if ($context->userId() < 1 && !$context->isInvitation((int) $event['id']) && !$context->isDesk((int) $event['id'])
+            && !$context->isGuestBooking((int) $event['id'])) {
             throw new JemPricingQuoteException(
                 'login_required',
                 'A logged-in booking holder is required for a priced quote.'

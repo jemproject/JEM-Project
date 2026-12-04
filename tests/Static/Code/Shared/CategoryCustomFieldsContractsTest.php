@@ -167,19 +167,12 @@ final class CategoryCustomFieldsContractsTest extends TestCase
         self::assertStringNotContainsString('option=com_fields&amp;view=fields', $layout);
     }
 
-    public function testEventEditorOpensCustomFieldsAccordionByDefault(): void
+    public function testEventEditorStartsWithCustomFieldsCollapsed(): void
     {
         $template = $this->read('/admin/views/event/tmpl/edit.php');
 
-        self::assertStringContainsString('$customFieldsAccordionOpen = true;', $template);
-        self::assertStringContainsString(
-            'id="custom" class="accordion-collapse collapse show"',
-            $template
-        );
-        self::assertStringContainsString(
-            'class="accordion-collapse collapse<?php echo $customFieldsAccordionOpen',
-            $template
-        );
+        self::assertStringContainsString('data-bs-target="#custom" aria-expanded="false" aria-controls="custom"', $template);
+        self::assertStringContainsString('id="custom" class="accordion-collapse collapse"', $template);
     }
 
     public function testFrontendLegacyFieldTabsUseTheCustomFieldsLabel(): void

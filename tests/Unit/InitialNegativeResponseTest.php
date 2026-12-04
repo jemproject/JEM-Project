@@ -29,7 +29,7 @@ final class InitialNegativeResponseTest extends TestCase
                 'requestanswer' => 1, 'registra' => 1, 'registration_open' => true,
                 'unregistra' => 1, 'reginvitedonly' => 0, 'params' => new CancellationValues(['access-view' => true]),
                 'recurrence_type' => 0, 'recurrence_first_id' => 0, 'series_id' => 0,
-                'seriesbooking' => 0, 'singlebooking' => 1, 'minbookeduser' => 2, 'maxbookeduser' => 5,
+                'seriesbooking' => 0, 'maxplaces' => 20, 'singlebooking' => 1, 'minbookeduser' => 2, 'maxbookeduser' => 5,
             ];
         }
         $this->model = new CancellationEventModel();

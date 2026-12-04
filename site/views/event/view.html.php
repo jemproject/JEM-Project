@@ -341,7 +341,15 @@ class JemViewEvent extends JemView
         } elseif ($userId > 0 && $ageAccessState === JemAgeAccess::RESTRICTED) {
             $this->ageRegistrationMessage = 'COM_JEM_AGE_ACCESS_REGISTRATION_DENIED';
         }
-        $this->allowRegistration = $this->registrationWindowState === 'open'
+        $missingCapacity = JemRegistrationAccessPolicy::needsRegistrationCapacity($this->jemsettings, $item);
+        if ($this->showRegForm && !$this->print && $this->registrationStatusMessage === '') {
+            if ($missingCapacity) {
+                $this->registrationStatusMessage = 'COM_JEM_EVENT_REGISTRATION_CAPACITY_UNAVAILABLE';
+            } elseif ($this->registrationWindowState === 'closed') {
+                $this->registrationStatusMessage = 'COM_JEM_EVENT_REGISTRATION_CLOSED';
+            }
+        }
+        $this->allowRegistration = !$missingCapacity && $this->registrationWindowState === 'open'
             && $this->ageRegistrationMessage === '';
         $this->allowAnnulation           = $this->unregistrationWindowState === 'open';
         require_once JPATH_SITE . '/components/com_jem/classes/registrationrebooking.class.php';
@@ -415,6 +423,15 @@ class JemViewEvent extends JemView
             Text::script($key);
         }
 
+        if ($formhandler === 2 && $this->showRegForm && !$this->print && $item->params->get('guest_booking', 0)) {
+            require_once JPATH_COMPONENT_SITE . '/classes/guestbooking.class.php';
+            $service = new JemGuestBooking(Factory::getContainer()->get('DatabaseDriver'));
+            try {
+                $this->guestBookingOptions = $service->options((int) $item->id, $user);
+            } catch (DomainException $unavailable) {
+                $this->guestBookingOptions = [];
+            }
+        }
         $this->formhandler = $formhandler;
 
         // generate Metatags

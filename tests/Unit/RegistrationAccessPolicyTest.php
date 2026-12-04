@@ -18,6 +18,33 @@ final class RegistrationAccessPolicyTest extends TestCase
         self::assertSame('', $decision->getMessageKey());
     }
 
+    /** Check zero capacity for all global modes and both per-event booking modes. */
+    public function testCapacityIsRequiredOnlyForEffectiveRegistration(): void
+    {
+        foreach ([0, 1, 2] as $global) {
+            foreach ([0, 1, 2] as $mode) {
+                foreach ([0, 1] as $capacity) {
+                    self::assertSame($capacity === 0 && ($global === 1 || ($global === 2 && $mode !== 0)),
+                        JemRegistrationAccessPolicy::needsRegistrationCapacity(
+                            (object) ['showfroregistra' => $global],
+                            $this->event(true, ['registra' => $mode, 'maxplaces' => $capacity])
+                        )
+                    );
+                }
+            }
+        }
+    }
+
+    /** Legacy zero-capacity events must still allow an attendee to release an existing place. */
+    public function testZeroCapacityBlocksBookingAndPreservesCancellation(): void
+    {
+        $event = $this->event(true, ['maxplaces' => 0]);
+        self::assertSame('COM_JEM_EVENT_REGISTRATION_CAPACITY_UNAVAILABLE',
+            $this->decide(['event' => $event])->getMessageKey());
+        self::assertTrue($this->decide(['event' => $event, 'status' => -1,
+            'registration' => new RegistrationAccessValueStub(['id' => 91, 'status' => 1])])->isAllowed());
+    }
+
     public function testRegistrationAlwaysClosesWhenTheEventStarts(): void
     {
         self::assertSame('open', JemRegistrationAccessPolicy::registrationWindowState(1, 200, 0, 0, 199));
@@ -34,7 +61,10 @@ final class RegistrationAccessPolicyTest extends TestCase
 
     public function testCancellationAlwaysClosesAtTheEarliestBoundary(): void
     {
-        self::assertSame('open', JemRegistrationAccessPolicy::unregistrationWindowState(1, 200, 0, 199));
+        foreach ([1, 2] as $mode) {
+            self::assertSame('open', JemRegistrationAccessPolicy::unregistrationWindowState($mode, 7200, 0, 3599));
+            self::assertSame('closed', JemRegistrationAccessPolicy::unregistrationWindowState($mode, 7200, 0, 3600));
+        }
         self::assertSame('closed', JemRegistrationAccessPolicy::unregistrationWindowState(1, 200, 0, 200));
         self::assertSame('open', JemRegistrationAccessPolicy::unregistrationWindowState(2, 300, 200, 199));
         self::assertSame('closed', JemRegistrationAccessPolicy::unregistrationWindowState(2, 300, 200, 200));
@@ -193,6 +223,7 @@ final class RegistrationAccessPolicyTest extends TestCase
             'id' => 13,
             'registra' => 1,
             'reginvitedonly' => 0,
+            'maxplaces' => 10,
             'params' => new RegistrationAccessValueStub(array('access-view' => $accessView)),
         ), $overrides));
     }

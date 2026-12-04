@@ -675,6 +675,8 @@
             <option value="1">JYES</option>
             <option value="0">JNO</option>
         </field>
+        <field name="guest_booking_ip_limit" type="number" default="200" min="1" max="10000"
+               filter="integer" validate="number" label="COM_JEM_GUEST_SITE_LIMIT" description="COM_JEM_GUEST_SITE_LIMIT_DESC" />
         <field name="desk_identity_fields" type="deskidentityfields" multiple="true"
             label="COM_JEM_DESK_IDENTITY_FIELDS" description="COM_JEM_DESK_IDENTITY_FIELDS_DESC"
             layout="joomla.form.field.list-fancy-select" />

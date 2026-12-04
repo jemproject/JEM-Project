@@ -1028,9 +1028,8 @@ class JemHelper
     /**
      * Return the effective cancellation deadline in UTC.
      *
-     * The configured limit can shorten the window. It can never move the
-     * deadline beyond the event start, which is the default when no earlier
-     * limit was selected.
+     * Without an explicit deadline, cancellation closes one hour before the start.
+     * The frontend deadline is always bounded by the event start.
      */
     static public function getEventUnregistrationDeadline($event)
     {
@@ -1039,16 +1038,11 @@ class JemHelper
             return 0;
         }
 
-        $start = self::getEventStartTimestamp($event);
-        $configured = (int) ($event->unregistra ?? 0) === 2
-            ? self::getUtcTimestamp($event->unregistra_until ?? '')
-            : 0;
-
-        if ($start > 0 && $configured > 0) {
-            return min($start, $configured);
-        }
-
-        return $configured > 0 ? $configured : $start;
+        return JemRegistrationAccessPolicy::unregistrationDeadline(
+            (int) $event->unregistra,
+            self::getEventStartTimestamp($event),
+            self::getUtcTimestamp($event->unregistra_until ?? '')
+        );
     }
 
     /**
@@ -3078,6 +3072,11 @@ class JemHelper
                         return;
                     }
                     JemHelper::addLogEntry('  do cleanup...', __METHOD__);
+
+                    if (!$recurrenceRoot && in_array($db->getPrefix() . 'jem_guest_codes', $db->getTableList(), true)) {
+                        $db->setQuery('DELETE FROM #__jem_guest_codes WHERE otp_sent_at<='
+                            . $db->quote(gmdate('Y-m-d H:i:s', $now - 3600)))->execute();
+                    }
 
                     // trigger an event to let plugins handle whatever cleanup they want to do.
                     if (!$recurrenceRoot && PluginHelper::importPlugin('jem')) {

@@ -23,7 +23,7 @@ final class AreaQuantityModelTest extends TestCase
         JemFactory::$user = new CancellationValues(['id' => 42, 'guest' => 0, 'block' => 0]);
         $this->db->events[15] = (object) [
             'id' => 15, 'dates' => '2030-12-01', 'capacity_mode' => 'areas', 'minbookeduser' => 2,
-            'maxbookeduser' => 4, 'recurrence_type' => 0, 'series_id' => 0, 'registra' => 1,
+            'maxplaces' => 20, 'maxbookeduser' => 4, 'recurrence_type' => 0, 'series_id' => 0, 'registra' => 1,
             'published' => 1, 'registration_open' => true, 'params' => new CancellationValues(['access-view' => true]),
         ];
         $this->model = new CancellationEventModel();

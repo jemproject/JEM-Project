@@ -325,7 +325,7 @@ final class JemDeskSale
      * @param object $event Current event. @param array $input Quantities and optional seat identifiers.
      * @return array Server-owned review using the same presentation shape as priced admissions.
      */
-    private function freeReview(object $event, array $input): array
+    public function freeReview(object $event, array $input): array
     {
         $capacity = (new JemRegistrationService($this->db))->capacityOptions((int) $event->id);
         $quantities = [];
