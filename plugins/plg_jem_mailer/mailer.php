@@ -1545,20 +1545,31 @@ class plgJemMailer extends CMSPlugin
      */
     private function _ticketAttachments($spec, string $recipientType, string $receiver, string $languageTag = ''): array
     {
-        if ($recipientType !== 'user' || (int) $spec->recipient_user_id < 1) {
+        if ($recipientType !== 'user') {
             return [];
         }
         $db = Factory::getContainer()->get('DatabaseDriver');
         $row = $db->setQuery('SELECT * FROM #__jem_register WHERE id=' . (int) $spec->registration_id)->loadObject();
-        $owner = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById((int) $spec->recipient_user_id);
-        if (!$row || (int) $row->revision !== (int) $spec->revision || (int) $row->uid !== (int) $owner->id
-            || (int) $row->status !== 1 || (int) $row->waiting || (int) $owner->block
-            || strcasecmp(trim($receiver), trim((string) $owner->email)) !== 0) {
+        if (!$row || (int) $row->revision !== (int) $spec->revision || (int) $row->uid !== (int) $spec->recipient_user_id
+            || (int) $row->status !== 1 || (int) $row->waiting) {
             return [];
         }
+        if ($row->uid) {
+            $owner = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById((int) $row->uid);
+            if ((int) $owner->id !== (int) $row->uid || $owner->block || strcasecmp(trim($receiver), trim((string) $owner->email)) !== 0) {
+                return [];
+            }
+        } elseif (empty($row->guest_verified_at) || empty($row->guest_email)
+            || strcasecmp(trim($receiver), trim($row->guest_email)) !== 0) {
+            return [];
+        }
+
         require_once JPATH_SITE . '/components/com_jem/classes/ticketservice.class.php';
         require_once JPATH_SITE . '/components/com_jem/classes/ticketpdf.class.php';
-        $ticket = (new JemTicketService($db))->document($row->reference, (int) $row->event, $owner, $languageTag);
+        $service = new JemTicketService($db);
+        $ticket = $row->uid
+            ? $service->document($row->reference, (int) $row->event, $owner, $languageTag)
+            : $service->guestBookingDocument($row, $languageTag);
         return JemTicketPdf::attachments($ticket, $languageTag);
     }
 

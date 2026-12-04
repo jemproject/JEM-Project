@@ -545,17 +545,26 @@ final class JemTicketService
         return $this->snapshot($event, $row, ['pay' => false, 'admit' => false], (int) $row->uid, $languageTag);
     }
 
-    /** @param object $row Stored reservation from a verified guest operation. @return array Private data for its confirmation email. */
-    public function guestBookingDocument(object $row): array
+    /**
+     * Load the current documents for the verified guest and reservation revision.
+     * @param object $row Stored reservation returned by the guest booking or notification workflow.
+     * @param string $languageTag Recipient language, or empty for the current request.
+     * @return array Private data for the reservation and admission PDFs.
+     */
+    public function guestBookingDocument(object $row, string $languageTag = ''): array
     {
-        // The writer returns only changed fields. Read database defaults and committed payment state for the PDF.
-        $row = $this->db->setQuery('SELECT * FROM #__jem_register WHERE id=' . (int) $row->id
+        // The writer returns only changed fields. Read the committed defaults and payment state.
+        $stored = $this->db->setQuery('SELECT * FROM #__jem_register WHERE id=' . (int) $row->id
             . ' AND event=' . (int) $row->event . ' AND uid IS NULL AND guest_verified_at IS NOT NULL')->loadObject();
-        if (!$row || (int) $row->status !== 1 || !empty($row->waiting)) {
+        if (!$stored || (int) $stored->status !== 1 || !empty($stored->waiting) || (int) $stored->revision !== (int) $row->revision
+            || strcasecmp((string) $stored->guest_email, (string) $row->guest_email) !== 0) {
             throw new DomainException('COM_JEM_TK_NOT_CONFIRMED');
         }
-        $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=' . (int) $row->event)->loadObject();
-        return $this->snapshot($event, $row, ['pay' => false, 'admit' => false], 0);
+        $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=' . (int) $stored->event)->loadObject();
+        if (!$event) {
+            throw new DomainException('COM_JEM_TK_NOT_FOUND');
+        }
+        return $this->snapshot($event, $stored, ['pay' => false, 'admit' => false], 0, $languageTag);
     }
 
     /**
