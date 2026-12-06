@@ -1,167 +1,73 @@
-function initialize() {
+/**
+ * @package    JEM
+ * @copyright  (C) 2013-2026 joomlaeventmanager.net
+ * @license    https://www.gnu.org/licenses/gpl-3.0 GNU/GPL
+ */
 
-    /* coordinates */
-    var lat = document.getElementById('latitude').value;
-    var long = document.getElementById('longitude').value;
+(function (window, document) {
+    'use strict';
 
-    /* address */
-    var title = document.getElementById('venue').value;
-    var city = document.getElementById('city').value;
-    var postalCode = document.getElementById('postalCode').value;
-    var street = document.getElementById('street').value;
+    function markerStyle(maps, data) {
+        if (data.typeIcon) {
+            var probe = document.createElement('span');
+            probe.className = data.typeIcon;
+            probe.hidden = true;
+            document.body.appendChild(probe);
+            var style = window.getComputedStyle(probe, '::before');
+            var glyph = style.content.replace(/^['"]|['"]$/g, '');
+            var fontFamily = style.fontFamily;
+            var fontWeight = style.fontWeight;
+            probe.remove();
 
-    var myLatlng = new google.maps.LatLng(lat, long);
-
-    var myMapOptions = {
-        zoom: 16
-        , center: myLatlng
-        , mapTypeId: google.maps.MapTypeId.ROADMAP
-        , disableDefaultUI: false
-    };
-
-    var map = new google.maps.Map(document.getElementById('map-canvas'), myMapOptions);
-
-    // check for zero
-    if (lat == 0.000000) {
-        lat = null;
-    }
-
-    if (long == 0.000000) {
-        long = null;
-    }
-
-    /* check to see if we've lat+long
-    /* if we've it then we can use the coordinates to center the map
-     */
-    if (lat && long) {
-        var marker = new google.maps.Marker({
-            position: myLatlng,
-            map: map,
-            title: title,
-            visible: true,
-            icon: "https://chart.apis.google.com/chart?chst=d_map_pin_letter_withshadow&chld=•|FF0000|000000"
-        });
-
-        var boxText = document.createElement("div");
-        boxText.style.cssText = "border: 1px solid black; margin-top: 8px; background: yellow; padding: 5px;";
-        function escapeHTML(str) {
-        return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
+            if (glyph && glyph !== 'none' && glyph !== 'normal') {
+                return {
+                    icon: {
+                        path: 'M16 0C7.16 0 0 7.16 0 16c0 12 16 28 16 28s16-16 16-28C32 7.16 24.84 0 16 0z',
+                        fillColor: data.typeColor,
+                        fillOpacity: 1,
+                        strokeColor: '#ffffff',
+                        strokeWeight: 2,
+                        anchor: new maps.Point(16, 44),
+                        labelOrigin: new maps.Point(16, 16)
+                    },
+                    label: {text: glyph, color: data.typeIconColor, fontFamily: fontFamily, fontWeight: fontWeight}
+                };
+            }
         }
-        boxText.innerHTML = "<strong>" + escapeHTML(title) + "</strong><br>" +
-                    escapeHTML(street) + "<br>" +
-                    escapeHTML(postalCode) + "<br>" +
-                    escapeHTML(city);
 
-        var myOptions = {
-            content: boxText
-            , disableAutoPan: false
-            , maxWidth: 0
-            , pixelOffset: new google.maps.Size(-140, -120)
-            , zIndex: null
-            , boxStyle: {
-                background: "url('tipbox.gif') no-repeat"
-                , opacity: 0.75
-                , width: "280px"
-            }
-            , closeBoxMargin: "10px 2px 2px 2px"
-            , closeBoxURL: "https://www.google.com/intl/en_us/mapfiles/close.gif"
-            , infoBoxClearance: new google.maps.Size(1, 1)
-            , isHidden: false
-            , pane: "floatPane"
-            , enableEventPropagation: false
+        return {
+            icon: {url: data.marker, scaledSize: new maps.Size(32, 32), anchor: new maps.Point(16, 32)}
         };
-
-
-        google.maps.event.addListener(marker, "click", function (e) {
-            ib.open(map, this);
-        });
-
-        var ib = new InfoBox(myOptions);
-        // ib.open(map, marker);  /* disabled infobox to popup at default */
-
-    } else {
-
-        geocoder = new google.maps.Geocoder();
-        var address = street + "," + postalCode + "," + city;
-
-        geocoder.geocode({'address': address}, function (results, status) {
-            if (status == google.maps.GeocoderStatus.OK) {
-                // Geocoding-status is ok, but we want to retrieve an exact address
-
-                if (results[0].geometry.location_type) {
-
-                    //In this case it creates a marker, but you can get the lat and lng from the location.LatLng
-                    map.setCenter(results[0].geometry.location);
-
-                    var marker = new google.maps.Marker({
-                        map: map,
-                        position: results[0].geometry.location,
-                        icon: "https://chart.apis.google.com/chart?chst=d_map_pin_letter_withshadow&chld=•|FF0000|000000"
-                    });
-
-                    var boxText = document.createElement("div");
-                    boxText.style.cssText = "border: 1px solid black; margin-top: 8px; background: yellow; padding: 5px;";
-                    function escapeHTML(str) {
-                    return str
-                        .replace(/&/g, '&amp;')
-                        .replace(/</g, '&lt;')
-                        .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;')
-                        .replace(/'/g, '&#039;');
-                    }
-                    boxText.innerHTML = "<strong>" + escapeHTML(title) + "</strong><br>" +
-                        escapeHTML(street) + "<br>" +
-                        escapeHTML(postalCode) + "<br>" +
-                        escapeHTML(city);
-
-                    var myOptions = {
-                        content: boxText
-                        , disableAutoPan: false
-                        , maxWidth: 0
-                        , pixelOffset: new google.maps.Size(-140, -120)
-                        , zIndex: null
-                        , boxStyle: {
-                            background: "url('tipbox.gif') no-repeat"
-                            , opacity: 0.75
-                            , width: "280px"
-                        }
-                        , closeBoxMargin: "10px 2px 2px 2px"
-                        , closeBoxURL: "https://www.google.com/intl/en_us/mapfiles/close.gif"
-                        , infoBoxClearance: new google.maps.Size(1, 1)
-                        , isHidden: false
-                        , pane: "floatPane"
-                        , enableEventPropagation: false
-                    };
-
-
-                    google.maps.event.addListener(marker, "click", function (e) {
-                        ib.open(map, this);
-                    });
-
-                    var ib = new InfoBox(myOptions);
-                    // ib.open(map, marker); /* disabled infobox to popup at default */
-                } else {
-                    error();
-                }
-            } else {
-                /*alert("Geocode was not successful for the following reason: " + status);*/
-                error();
-            }
-        });
     }
 
-}
+    window.jemInitGoogleDetailMaps = function () {
+        var maps = window.google.maps;
 
+        document.querySelectorAll('.jem-google-detail-map').forEach(function (element) {
+            var data = element.dataset;
+            var position = {lat: Number(data.latitude), lng: Number(data.longitude)};
 
-function error() {
-    /*var text = "<div style='text-align: center;'><h1 >Attention!</h1><p>no valid data to load the map</p></div>";*/
-    var text = "";
-    document.getElementById('map-canvas').innerHTML = text;
-}
+            var map = new maps.Map(element, {center: position, zoom: 14});
+            var marker = new maps.Marker(Object.assign({
+                map: map,
+                position: position,
+                title: data.title
+            }, markerStyle(maps, data)));
 
-google.maps.event.addDomListener(window, 'load', initialize);
+            var content = document.createElement('div');
+            var title = document.createElement('strong');
+            title.textContent = data.title;
+            content.appendChild(title);
+            if (data.address) {
+                var address = document.createElement('div');
+                address.textContent = data.address;
+                content.appendChild(address);
+            }
+
+            var infoWindow = new maps.InfoWindow({content: content, disableAutoPan: true});
+            marker.addListener('click', function () {
+                infoWindow.open({map: map, anchor: marker});
+            });
+        });
+    };
+}(window, document));

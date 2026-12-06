@@ -54,14 +54,14 @@ class JemControllerFrontendmenu extends BaseController
         $rootId = $this->createMenuItem($menutype, array('JEM'), 'JEM', 'jem-frontend', '#', 1, 'heading', 0, array('jem'));
 
         $groups = array(
-            'events'     => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_EVENTS', 'COM_JEM_MENU_EVENTS'), 'Events', 'events', '#', $rootId, 'url', 0),
-            'calendars'  => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_CALENDARS', 'COM_JEM_PDF_CALENDARS'), 'Calendars', 'calendars', '#', $rootId, 'url', 0),
-            'venues'     => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_VENUES', 'COM_JEM_MENU_VENUES'), 'Venues', 'venues', '#', $rootId, 'url', 0),
-            'categories' => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_CATEGORIES', 'COM_JEM_MENU_CATEGORIES'), 'Categories', 'categories', '#', $rootId, 'url', 0),
-            'types'      => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_TYPES', 'COM_JEM_MENU_TYPES'), 'Types', 'types', '#', $rootId, 'url', 0),
-            'management' => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_MANAGEMENT'), 'Management', 'management', '#', $rootId, 'url', 0, array(), $specialAccessId),
-            'user'       => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_USER_AREA'), 'User Area', 'user-area', '#', $rootId, 'url', 0),
-            'modules'    => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_MODULES'), 'Modules', 'modules', '#', $rootId, 'url', 0),
+            'events'     => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_EVENTS', 'COM_JEM_MENU_EVENTS'), 'Events', 'events', '#', $rootId, 'heading', 0),
+            'calendars'  => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_CALENDARS', 'COM_JEM_PDF_CALENDARS'), 'Calendars', 'calendars', '#', $rootId, 'heading', 0),
+            'venues'     => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_VENUES', 'COM_JEM_MENU_VENUES'), 'Venues', 'venues', '#', $rootId, 'heading', 0),
+            'categories' => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_CATEGORIES', 'COM_JEM_MENU_CATEGORIES'), 'Categories', 'categories', '#', $rootId, 'heading', 0),
+            'types'      => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_TYPES', 'COM_JEM_MENU_TYPES'), 'Types', 'types', '#', $rootId, 'heading', 0),
+            'management' => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_MANAGEMENT'), 'Management', 'management', '#', $rootId, 'heading', 0, array(), $specialAccessId),
+            'user'       => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_USER_AREA'), 'User Area', 'user-area', '#', $rootId, 'heading', 0),
+            'modules'    => $this->createMenuItem($menutype, array('COM_JEM_FRONTEND_MENU_GROUP_MODULES'), 'Modules', 'modules', '#', $rootId, 'heading', 0),
         );
 
         $items = array(

@@ -394,13 +394,14 @@ $renderVenueCompact = function ($venueaccess, $includeAddress = true) use ($para
                 $mapUrl = 'https://nominatim.openstreetmap.org/ui/search.html?q=' . urlencode(implode(', ', $addressParts));
             }
         } else {
-            if ($hasCoordinates) {
-                $mapUrl = 'https://maps.google.' . $params->get('event_tld', 'com') . '/maps?hl=' . $params->get('event_lg', 'en')
-                    . '&q=loc:' . urlencode($this->item->latitude) . ',+' . urlencode($this->item->longitude);
-            } else {
-                $mapUrl = 'https://www.google.' . $params->get('event_tld', 'com') . '/maps/place/' . urlencode(implode(', ', $addressParts))
-                    . '?hl=' . $params->get('event_lg', 'en');
-            }
+            $query = $hasCoordinates
+                ? $this->item->latitude . ',' . $this->item->longitude
+                : implode(', ', $addressParts);
+            $mapUrl = JemOutput::googleMapsSearchUrl(
+                $query,
+                (string) $params->get('event_tld', 'com'),
+                (string) $params->get('event_lg', 'en')
+            );
         }
 
         $links[] = '<a class="venue_mapicon" target="_blank" href="' . $this->escape($mapUrl) . '">' . Text::_('COM_JEM_MAP_LINK') . '</a>';
@@ -1449,22 +1450,10 @@ $renderVenueCompact = function ($venueaccess, $includeAddress = true) use ($para
                         <?php endif; ?>
                     </dl>
 
-                    <?php if ($params->get('event_show_mapserv') == 2 || $params->get('event_show_mapserv') == 5) : ?>
+                    <?php if (in_array((int) $params->get('event_show_mapserv'), [2, 3, 5], true)) : ?>
                         <div class="jem-map">
                             <?php echo JemOutput::mapicon($this->item, 'event', $params); ?>
                         </div>
-                    <?php endif; ?>
-
-                    <?php if ($params->get('event_show_mapserv') == 3) : ?>
-                        <input type="hidden" id="latitude" value="<?php echo $this->escape($this->item->latitude); ?>">
-                        <input type="hidden" id="longitude" value="<?php echo $this->escape($this->item->longitude); ?>">
-                        <input type="hidden" id="venue" value="<?php echo $this->escape($this->item->venue); ?>">
-                        <input type="hidden" id="street" value="<?php echo $this->escape($this->item->street); ?>">
-                        <input type="hidden" id="city" value="<?php echo $this->escape($this->item->city); ?>">
-                        <input type="hidden" id="state" value="<?php echo $this->escape($this->item->state); ?>">
-                        <input type="hidden" id="postalCode" value="<?php echo $this->escape($this->item->postalCode); ?>">
-
-                        <?php echo JemOutput::mapicon($this->item, 'event', $params); ?>
                     <?php endif; ?>
                 <?php endif; /* event_show_detailsadress */ ?>
 

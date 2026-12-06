@@ -1391,6 +1391,25 @@ static public function lightbox() {
         return JemVenueMapPolicy::resolve($display, $globalMapService, $allowMenuOverride);
     }
 
+    private static function googleMapsDomain(string $domain): string
+    {
+        $domain = strtolower(trim($domain));
+
+        return preg_match('/^[a-z]{2,6}(?:\.[a-z]{2})?$/D', $domain) ? $domain : 'com';
+    }
+
+    /**
+     * Build the external Google Maps link for a coordinate pair or address.
+     */
+    public static function googleMapsSearchUrl(string $query, string $domain = 'com', string $language = 'en'): string
+    {
+        return 'https://www.google.' . self::googleMapsDomain($domain) . '/maps/search/?' . http_build_query([
+            'api' => 1,
+            'query' => $query,
+            'hl' => trim($language) ?: 'en',
+        ], '', '&', PHP_QUERY_RFC3986);
+    }
+
     /**
      * Creates the map output.
      *
@@ -1403,7 +1422,6 @@ static public function lightbox() {
      */
     static public function mapicon($data, $view, $params, $presentation = '')
     {
-        $app = Factory::getApplication();
         $settings = JemHelper::globalattribs();
         $paramGet = static function ($source, string $name, $default = null) {
             if (is_object($source) && method_exists($source, 'get')) {
@@ -1500,69 +1518,55 @@ static public function lightbox() {
         switch ($mapserv)
         {
             case 1:
-                // google map link
-                if ($hasCoordinates) {
-                    $url = 'https://maps.google.'.$paramGet($params, $tld, 'com').'/maps?hl='.$paramGet($params, $lg, 'en').'&q=loc:'.$data->latitude.',+'.$data->longitude.'&amp;ie=UTF8&amp;t=m&amp;z=14&amp;iwloc=B';
-                } else {
-                $url = 'https://www.google.'.$paramGet($params, $tld, 'com').'/maps/place/'.htmlentities($data->street.',+'.$data->postalCode.'+'.$data->city.'+'.$data->country).'?hl='.$paramGet($params, $lg, 'en').'+('.$data->venue.')'; }
-
+            case 2:
+            case 3:
+                $domain = self::googleMapsDomain((string) $paramGet($params, $tld, 'com'));
+                $language = trim((string) $paramGet($params, $lg, 'en')) ?: 'en';
+                $address = $hasAddress ? implode(', ', [
+                    trim($data->street),
+                    trim($data->postalCode) . ' ' . trim($data->city),
+                    trim($data->country),
+                ]) : '';
+                $query = $hasCoordinates ? $latitude . ',' . $longitude : $address;
                 $label = Text::sprintf('COM_JEM_LINK_TO_GOOGLE_MAP', $data->venue);
+
+                if ((int) $mapserv !== 1) {
+                    $apiKey = trim((string) $paramGet($params, 'global_googleapi', $paramGet($settings, 'global_googleapi', '')));
+
+                    if ((int) $mapserv === 3 && $apiKey !== '' && $hasCoordinates) {
+                        $output = '<div class="venue_map">' . self::googleDetailMapCanvas(
+                            $data,
+                            $latitude,
+                            $longitude,
+                            $label,
+                            $apiKey,
+                            $language
+                        ) . '</div>';
+                        break;
+                    }
+
+                    // Google can draw a coordinate pin without providing a place details card.
+                    $embedUrl = 'https://maps.google.' . $domain . '/maps?' . http_build_query([
+                        'hl' => $language,
+                        'q' => $hasAddress ? $address : $query,
+                        'z' => $hasCoordinates ? 14 : 15,
+                        'output' => 'embed',
+                    ], '', '&', PHP_QUERY_RFC3986);
+                    $output = '<div class="venue_map"><iframe width="500" height="250" src="'
+                        . self::escapeHtmlAttribute($embedUrl) . '" title="' . self::escapeHtmlAttribute($label)
+                        . '" frameborder="0" scrolling="no" marginheight="0" marginwidth="0"></iframe></div>';
+                    break;
+                }
+
+                $url = self::googleMapsSearchUrl($query, $domain, $language);
                 $output = $renderVenueMapLink($url, $label);
                 if ($output === null) {
-                    $message = Text::_('COM_JEM_MAP').':';
-                    $attributes = ' rel="{handler: \'iframe\', size: {x: 800, y: 500}}" latitude="" longitude=""';
-                    $output = '<dt class="venue_mapicon">'.$message.'</dt><dd class="venue_mapicon"><a class="flyermodal mapicon jem-map-button" title="'.Text::_('COM_JEM_MAP').'" target="_blank" href="'.$url.'"'.$attributes.'>'.$mapimage.'&nbsp;'.$label.'</a></dd>';
+                    $message = self::escapeHtmlAttribute(Text::_('COM_JEM_MAP'));
+                    $output = '<dt class="venue_mapicon">' . $message . ':</dt><dd class="venue_mapicon">'
+                        . '<a class="flyermodal mapicon jem-map-button" title="' . $message . '" target="_blank" rel="noopener" href="'
+                        . self::escapeHtmlAttribute($url) . '">' . $mapimage . '&nbsp;'
+                        . htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</a></dd>';
                 }
-                break;
-
-            case 2:
-                // include iframe
-                if ($hasCoordinates) {
-                    $url = 'https://maps.google.'.$paramGet($params, $tld, 'com').'/maps?width=100%25&amp;height=600&amp;hl='.$paramGet($params, $lg, 'en').'&q=loc:'.$data->latitude.',+'.$data->longitude.'&amp;ie=UTF8&amp;t=m&amp;z=14&amp;iwloc=B&amp;output=embed';
-                }
-                else {
-                    $url = 'https://maps.google.'.$paramGet($params, $tld, 'com').'/maps?hl='.$paramGet($params, $lg, 'en').'&q='.urlencode($data->street.',+'.$data->postalCode.'+'.$data->city.'+'.$data->country).'&ie=UTF8&z=15&iwloc=B&output=embed';
-                }
-
-                $output = '<div class="venue_map"><iframe width="500" height="250" src="'.$url.'" frameborder="0" scrolling="no" marginheight="0" marginwidth="0" ></iframe></div>';
-                break;
-
-            case 3:
-                // include Google map with API3
-                // NOT WORKING YET 2023-05
-                # https://developers.google.com/maps/documentation/javascript/tutorial
-                $api = $paramGet($params, 'global_googleapi');
-                $clientid = $paramGet($params, 'global_googleclientid');
-                $output = '';
-
-                if (empty($api) && empty($clientid)) {
-                    break;
-                } else {
-                    $api = trim($api);
-                    $clientid = trim($clientid);
-                }
-
-                $document   = $app->getDocument();
-
-                # do we have a client-ID?
-                if ($clientid) {
-                    $document->addScript('https://maps.googleapis.com/maps/api/js?client='.$clientid.'&sensor=false&v=3.15');
-                } else {
-                    # do we have an api-key?
-                    if ($api) {
-                        $document->addScript('https://maps.googleapis.com/maps/api/js?key='.$api.'&sensor=false');
-                    } else {
-                        $document->addScript('https://maps.googleapis.com/maps/api/js?sensor=false');
-                    }
-                }
-
-                JemHelper::loadCss('googlemap');
-
-                 $wa = $app->getDocument()->getWebAssetManager();
-                 $wa->registerScript('jem.infobox', 'com_jem/infobox.js')->useScript('jem.infobox');
-                 $wa->registerScript('jem.googlemap', 'com_jem/googlemap.js')->useScript('jem.googlemap');
-
-                $output = '<div id="map-canvas" class="map_canvas"/></div>';
                 break;
 
             case 4:
@@ -1665,6 +1669,57 @@ static public function lightbox() {
             break;
         }
         return $output;
+    }
+
+    private static function googleDetailMapCanvas(
+        object $venue,
+        string $latitude,
+        string $longitude,
+        string $label,
+        string $apiKey,
+        string $language
+    ): string {
+        $typeIcon = trim((string) ($venue->type_icon ?? ''));
+        $typeIcon = preg_match('/^[a-zA-Z0-9_-]+(?:\s+[a-zA-Z0-9_-]+)*$/', $typeIcon) ? $typeIcon : '';
+        $typeColor = trim((string) ($venue->type_color ?? ''));
+        $typeColor = preg_match('/^#[0-9a-fA-F]{6}$/', $typeColor) ? strtolower($typeColor) : '#d9ddb5';
+        $address = implode(', ', array_filter([
+            trim((string) ($venue->street ?? '')),
+            trim(($venue->postalCode ?? '') . ' ' . ($venue->city ?? '')),
+            trim((string) ($venue->country ?? '')),
+        ], 'strlen'));
+
+        JemHelper::loadCss('googlemap');
+        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        if (!$wa->assetExists('script', 'jem.googlemap')) {
+            $wa->registerScript('jem.googlemap', 'media/com_jem/js/googlemap.js', [], ['defer' => true]);
+            $apiUrl = 'https://maps.googleapis.com/maps/api/js?' . http_build_query([
+                'key' => $apiKey,
+                'language' => $language,
+                'loading' => 'async',
+                'callback' => 'jemInitGoogleDetailMaps',
+            ], '', '&', PHP_QUERY_RFC3986);
+            $wa->registerScript('jem.googlemap.api', $apiUrl, [], ['defer' => true], ['jem.googlemap']);
+        }
+        $wa->useScript('jem.googlemap.api');
+
+        $attributes = [
+            'data-latitude' => $latitude,
+            'data-longitude' => $longitude,
+            'data-title' => $venue->venue,
+            'data-address' => $address,
+            'data-marker' => JemMapHelper::resolveMarkerUrl(''),
+            'data-type-icon' => $typeIcon,
+            'data-type-color' => $typeColor,
+            'data-type-icon-color' => JemHelper::getContrastTextColor($typeColor) ?: '#ffffff',
+            'aria-label' => $label,
+        ];
+        $html = '<div class="jem-google-detail-map" role="region"';
+        foreach ($attributes as $name => $value) {
+            $html .= ' ' . $name . '="' . htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
+        }
+
+        return $html . '></div>';
     }
 
     /**

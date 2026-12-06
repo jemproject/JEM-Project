@@ -63,7 +63,7 @@ final class FrontendMenuHierarchyTest extends TestCase
         self::assertStringContainsString('hidden="true"', $metadata);
     }
 
-    public function testGeneratedGroupsUseParentLinksThatMenuTemplatesCanNest(): void
+    public function testGeneratedGroupsUseMenuHeadingsForTheirChildren(): void
     {
         $controller = (string) file_get_contents(JEM_TEST_ROOT . '/admin/controllers/frontendmenu.php');
 
@@ -75,9 +75,10 @@ final class FrontendMenuHierarchyTest extends TestCase
             array('Types', 'types'),
             array('Management', 'management'),
             array('User Area', 'user-area'),
+            array('Modules', 'modules'),
         ) as $group) {
             self::assertStringContainsString(
-                "'" . $group[0] . "', '" . $group[1] . "', '#', \$rootId, 'url', 0",
+                "'" . $group[0] . "', '" . $group[1] . "', '#', \$rootId, 'heading', 0",
                 $controller
             );
         }
