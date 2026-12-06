@@ -324,13 +324,14 @@ $renderVenueCompact = function ($venueaccess, $includeAddress = true) use ($para
                 $mapUrl = 'https://nominatim.openstreetmap.org/ui/search.html?q=' . urlencode(implode(', ', $addressParts));
             }
         } else {
-            if ($hasCoordinates) {
-                $mapUrl = 'https://maps.google.' . $params->get('event_tld', 'com') . '/maps?hl=' . $params->get('event_lg', 'en')
-                    . '&q=loc:' . urlencode($this->item->latitude) . ',+' . urlencode($this->item->longitude);
-            } else {
-                $mapUrl = 'https://www.google.' . $params->get('event_tld', 'com') . '/maps/place/' . urlencode(implode(', ', $addressParts))
-                    . '?hl=' . $params->get('event_lg', 'en');
-            }
+            $query = $hasCoordinates
+                ? $this->item->latitude . ',' . $this->item->longitude
+                : implode(', ', $addressParts);
+            $mapUrl = JemOutput::googleMapsSearchUrl(
+                $query,
+                (string) $params->get('event_tld', 'com'),
+                (string) $params->get('event_lg', 'en')
+            );
         }
 
         $links[] = '<a class="venue_mapicon" target="_blank" href="' . $this->escape($mapUrl) . '">' . Text::_('COM_JEM_MAP_LINK') . '</a>';

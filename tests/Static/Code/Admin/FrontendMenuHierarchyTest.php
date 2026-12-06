@@ -6,7 +6,7 @@ use PHPUnit\Framework\TestCase;
 
 final class FrontendMenuHierarchyTest extends TestCase
 {
-    public function testGeneratedGroupsUseParentLinksThatMenuTemplatesCanNest(): void
+    public function testGeneratedGroupsUseMenuHeadingsForTheirChildren(): void
     {
         $controller = (string) file_get_contents(JEM_TEST_ROOT . '/admin/controllers/frontendmenu.php');
 
@@ -20,7 +20,7 @@ final class FrontendMenuHierarchyTest extends TestCase
             array('User Area', 'user-area'),
         ) as $group) {
             self::assertStringContainsString(
-                "'" . $group[0] . "', '" . $group[1] . "', '#', \$rootId, 'url', 0",
+                "'" . $group[0] . "', '" . $group[1] . "', '#', \$rootId, 'heading', 0",
                 $controller
             );
         }
