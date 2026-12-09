@@ -47,6 +47,7 @@ try {
         public function getTag(): string { return 'en-GB'; }
     };
     Joomla\CMS\Factory::$application = new class {
+        public function get(string $key, $default = null) { return $default; }
         public function getLanguage(): object { return Joomla\CMS\Factory::$language; }
         public function getIdentity(): object { return (object) ['id' => 99]; }
         public function getDispatcher(): object { return new Joomla\Event\Dispatcher(); }
@@ -75,6 +76,7 @@ try {
     }
     $db->setQuery($match[0])->execute();
     $db->setQuery("CREATE TABLE t_jem_events(id INT AUTO_INCREMENT PRIMARY KEY,title VARCHAR(255) NOT NULL DEFAULT '',"
+        . 'dates DATE,enddates DATE,times TIME,endtimes TIME,metadata TEXT,'
         . 'created DATETIME NULL,created_by INT DEFAULT 0,modified DATETIME NULL,modified_by INT DEFAULT 0) ENGINE=InnoDB')->execute();
     $db->setQuery("CREATE TABLE t_jem_categories(id INT PRIMARY KEY,alias VARCHAR(100),catname VARCHAR(100)) ENGINE=InnoDB")->execute();
     $db->setQuery("INSERT INTO t_jem_categories VALUES(1,'root','root'),(2,'two','2xyz'),(3,'three','3'),(4,'four','4'),(5,'five','5')")->execute();
@@ -224,7 +226,41 @@ try {
             $nonCsv[] = true;
         }
     }
-    echo json_encode(['cases'=>$report,'empty_relations'=>$emptyRelations,'empty_types'=>$emptyTypes,
+    // Import the normalized rows and field list from the external ICS preview together.
+    require_once $source . '/admin/controllers/import.php';
+    $calendar = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//JEM//Import test//EN"];
+    foreach ([1, 2, 3] as $day) {
+        $calendar[] = "BEGIN:VEVENT\r\nUID:rehearsal-$day@example.test\r\nDTSTAMP:20261001T120000Z"
+            . "\r\nSUMMARY:Rehearsal $day\r\nDTSTART:2026120{$day}T180000Z"
+            . "\r\nDTEND:2026120" . ($day + 1) . "T193000Z\r\nEND:VEVENT";
+    }
+    $calendar[] = 'END:VCALENDAR';
+    $file = tempnam(sys_get_temp_dir(), 'jem-ics-');
+    try {
+        file_put_contents($file, implode("\r\n", $calendar) . "\r\n");
+        $controller = (new ReflectionClass(JemControllerImport::class))->newInstanceWithoutConstructor();
+        $preview = (new ReflectionMethod($controller, 'buildExternalIcsPreview'))->invoke($controller, ['tmp_name' => $file], [
+            'mode' => 'standard', 'published' => 1, 'publish_up' => '', 'catid' => 2, 'type_id' => 0, 'locid' => 0,
+            'language' => '*', 'category_label' => 'Music', 'type_label' => '', 'venue_label' => '', 'language_label' => 'All',
+        ]);
+    } finally {
+        unlink($file);
+    }
+    $warnings = [];
+    set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+        $warnings[] = $message;
+        return true;
+    }, E_WARNING);
+    try {
+        $icsResult = $model->eventsimport($preview['record_fields'], $preview['records'], false);
+    } finally {
+        restore_error_handler();
+    }
+    $stored = $db->setQuery("SELECT e.title,e.dates,e.times,e.enddates,e.endtimes,r.catid FROM t_jem_events AS e"
+        . " LEFT JOIN t_jem_cats_event_relations AS r ON r.itemid=e.id WHERE e.title LIKE 'Rehearsal %' ORDER BY e.title")->loadRowList();
+    $ics = ['warnings' => $warnings, 'result' => $icsResult, 'rows' => $stored];
+
+    echo json_encode(['ics'=>$ics,'cases'=>$report,'empty_relations'=>$emptyRelations,'empty_types'=>$emptyTypes,
         'non_csv_invalid_rejected'=>$nonCsv,'category_name'=>$db->setQuery('SELECT catname FROM t_jem_categories WHERE id=2')->loadResult()],
         JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
 } finally {
