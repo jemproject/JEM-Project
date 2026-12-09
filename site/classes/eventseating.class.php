@@ -260,7 +260,7 @@ final class JemEventSeating
      * @param array $planIds Authoritative plan IDs read from a snapshot or stored seats.
      * @return array Labels keyed by plan ID and stable seat key.
      */
-    public function zoneLabels(array $planIds): array
+    public function zoneLabels(array $planIds, ?array &$restrictedSeats = null): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $planIds), static fn (int $id): bool => $id > 0)));
         if (!$ids) {
@@ -273,6 +273,9 @@ final class JemEventSeating
             $geometry = json_decode((string) $plan['geometry'], true);
             foreach ($geometry['areas'] ?? [] as $area) {
                 foreach ($area['drawing']['appearance'] ?? [] as $key => $appearance) {
+                    if ($restrictedSeats !== null && !empty($appearance['restricted_view'])) {
+                        $restrictedSeats[(int) $plan['id'] . ':' . $key] = true;
+                    }
                     if (is_string($appearance['zone'] ?? null) && $appearance['zone'] !== '') {
                         $result[(int) $plan['id'] . ':' . $key] = $appearance['zone'];
                     }
@@ -322,9 +325,7 @@ final class JemEventSeating
             . ' INNER JOIN #__jem_seat_plans AS p ON p.id = s.plan_id AND p.published = 1'
             . ' LEFT JOIN #__jem_event_seats AS e ON e.seat_id = s.id AND e.event_id = ' . $eventId
             . ' WHERE s.plan_id IN (' . implode(',', array_map('intval', $plans)) . ')' . $sector . ' ORDER BY s.id')->loadAssocList();
-        $zones = $this->zoneLabels($plans);
         foreach ($rows as &$row) {
-            $row['zone'] = $zones[(int) $row['plan_id'] . ':' . $row['seat_key']] ?? '';
             $key = (int) $row['venue_layout_id'] . ':' . $row['area_code'];
             if (!isset($areaKeys[$key])) {
                 throw new DomainException('COM_JEM_SEATING_INVALID_INVENTORY');
@@ -346,7 +347,16 @@ final class JemEventSeating
         foreach ($groups as $group) {
             $first = $group[0];
             $geometry = json_decode($documents[$first['plan_id']]['geometry'], true) ?: [];
-            $policy = $geometry['areas'][$first['area_code']]['drawing']['assignment'] ?? [];
+            $drawing = $geometry['areas'][$first['area_code']]['drawing'] ?? [];
+            foreach ($group as &$position) {
+                $appearance = $drawing['appearance'][$position['seat_key']] ?? [];
+                $position['zone'] = $appearance['zone'] ?? '';
+                if (!empty($appearance['restricted_view'])) {
+                    $position['restricted_view'] = true;
+                }
+            }
+            unset($position);
+            $policy = $drawing['assignment'] ?? [];
             array_push($rows, ...JemSeatAssignmentPolicy::score($group, $policy));
         }
         return $rows;
@@ -471,6 +481,7 @@ final class JemEventSeating
                 'width' => (float) ($appearance[$seat['seat_key']]['width'] ?? $seat['seat_size']),
                 'height' => (float) ($appearance[$seat['seat_key']]['height'] ?? $seat['seat_size']),
                 'symbol' => $appearance[$seat['seat_key']]['symbol'] ?? 'none',
+                'restricted_view' => !empty($seat['restricted_view']),
                 'fill' => $appearance[$seat['seat_key']]['fill'] ?? '#ffffff',
                 'stroke' => $appearance[$seat['seat_key']]['stroke'] ?? '#265b83', 'state' => $state, 'selectable' => $available];
         }
@@ -501,13 +512,17 @@ final class JemEventSeating
             . ' INNER JOIN #__jem_seat_plans AS p ON p.id = s.plan_id'
             . ' WHERE e.event_id = ' . $eventId . ' AND e.register_id = ' . $registrationId . ' ORDER BY s.id')->loadAssocList();
         $result = [];
-        $zones = $this->zoneLabels(array_column($rows, 'plan_id'));
+        $restrictedSeats = [];
+        $zones = $this->zoneLabels(array_column($rows, 'plan_id'), $restrictedSeats);
         foreach ($rows as $row) {
             $key = (int) $row['venue_layout_id'] . ':' . $row['area_code'];
             if (!isset($areas[$key])) {
                 throw new DomainException('COM_JEM_SEATING_INVALID_INVENTORY');
             }
-            $result[] = ['id' => (int) $row['id'], 'type' => $row['seat_type'], 'zone' => $zones[(int) $row['plan_id'] . ':' . $row['seat_key']] ?? '', 'area' => $areas[$key], 'row' => $row['row_label'], 'label' => $row['seat_label']];
+            $position = (int) $row['plan_id'] . ':' . $row['seat_key'];
+            $result[] = ['id' => (int) $row['id'], 'type' => $row['seat_type'], 'zone' => $zones[$position] ?? '',
+                'area' => $areas[$key], 'row' => $row['row_label'], 'label' => $row['seat_label']]
+                + (isset($restrictedSeats[$position]) ? ['restricted_view' => true] : []);
         }
 
         return $result;
@@ -521,6 +536,6 @@ final class JemEventSeating
     private static function audit(array $seats): array
     {
         return array_map(static fn (array $seat): array => array_intersect_key($seat,
-            array_flip(['id', 'area', 'venue_layout_id', 'area_code', 'zone', 'row_label', 'seat_label', 'seat_type'])), $seats);
+            array_flip(['id', 'area', 'venue_layout_id', 'area_code', 'zone', 'row_label', 'seat_label', 'seat_type', 'restricted_view'])), $seats);
     }
 }

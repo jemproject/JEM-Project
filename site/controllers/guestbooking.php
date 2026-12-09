@@ -113,6 +113,9 @@ class JemControllerGuestbooking extends BaseController
                     if (!empty($pending['review']['has_wheelchair_space'])) {
                         $data['message'] .= ' ' . Text::_('COM_JEM_SEATING_WHEELCHAIR_NOTICE');
                     }
+                    if (!empty($pending['review']['has_restricted_view'])) {
+                        $data['message'] .= ' ' . Text::_('COM_JEM_SEATING_RESTRICTED_NOTICE');
+                    }
                 } else {
                     if ($step === 'book' && (empty($pending['review_key']) || !hash_equals($pending['review_key'], $post->getString('review')))) {
                         throw new DomainException('COM_JEM_ORDER_REVIEW_CHANGED');

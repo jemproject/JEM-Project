@@ -583,6 +583,49 @@ class JemModelExport extends ListModel
         return $query;
     }
 
+    /** Export published seating plans in the context of their venue, layout revision and capacity areas. */
+    public function getVenuesWithPlans(): Generator
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $venueIds = $db->setQuery('SELECT id FROM #__jem_venues ORDER BY id')->loadColumn();
+        foreach ($venueIds as $venueId) {
+            $venue = $db->setQuery('SELECT * FROM #__jem_venues WHERE id = ' . (int) $venueId)->loadAssoc();
+            if (!$venue) {
+                continue;
+            }
+            $venue['profiles'] = $db->setQuery('SELECT * FROM #__jem_venue_capacity_profiles WHERE venue_id = '
+                . (int) $venueId . ' ORDER BY id')->loadAssocList();
+            $venue['profile_spaces'] = $db->setQuery('SELECT ps.* FROM #__jem_venue_profile_spaces AS ps'
+                . ' INNER JOIN #__jem_venue_capacity_profiles AS p ON p.id = ps.venue_profile_id'
+                . ' WHERE p.venue_id = ' . (int) $venueId . ' ORDER BY p.id, ps.ordering, ps.id')->loadAssocList();
+            $spaces = $db->setQuery('SELECT * FROM #__jem_venue_spaces WHERE venue_id = ' . (int) $venueId . ' ORDER BY id')->loadAssocList();
+            foreach ($spaces as &$space) {
+                $layouts = $db->setQuery('SELECT * FROM #__jem_venue_layouts WHERE venue_space_id = '
+                    . (int) $space['id'] . ' ORDER BY id')->loadAssocList();
+                foreach ($layouts as &$layout) {
+                    $layoutId = (int) $layout['id'];
+                    $layout['areas'] = $db->setQuery('SELECT * FROM #__jem_venue_capacity_areas WHERE venue_layout_id = '
+                        . $layoutId . ' ORDER BY ordering, id')->loadAssocList();
+                    $plans = $db->setQuery('SELECT id, revision, geometry FROM #__jem_seat_plans WHERE published = 1'
+                        . ' AND venue_layout_id = ' . $layoutId . ' ORDER BY revision')->loadAssocList();
+                    foreach ($plans as &$plan) {
+                        $plan['geometry'] = json_decode($plan['geometry'], false, 32, JSON_THROW_ON_ERROR);
+                        $plan['seats'] = $db->setQuery('SELECT seat_key, area_code, row_label, seat_label, position_x,'
+                            . ' position_y, seat_size, seat_type, disabled, counts_capacity FROM #__jem_seat_plan_seats'
+                            . ' WHERE plan_id = ' . (int) $plan['id'] . ' ORDER BY id')->loadAssocList();
+                    }
+                    unset($plan);
+                    $layout['plans'] = $plans;
+                }
+                unset($layout);
+                $space['layouts'] = $layouts;
+            }
+            unset($space);
+            $venue['spaces'] = $spaces;
+            yield $venue;
+        }
+    }
+
     /**
      * Returns a CSV file with Venues data
      * @return boolean

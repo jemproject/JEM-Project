@@ -59,6 +59,7 @@
         const specialLabel = seat => Object.hasOwn(markers, seat.type) ? (config.types?.[seat.type] || seat.type) : '';
         const typeLegend = root.querySelector('[data-seat-types]');
         const wheelchairNotice = root.querySelector('[data-wheelchair-notice]');
+        const restrictedNotice = root.querySelector('[data-restricted-notice]');
         const knownSeats = new Map();
         const summary = root.querySelector('[data-seat-summary]');
         const selected = new Map(config.owned.map((seat) => [seat.id, seat.area]));
@@ -89,6 +90,8 @@
                     || [...selected.keys()].some(id => (knownSeats.get(id) || config.owned.find(seat => seat.id === id))?.type === 'wheelchair');
                 wheelchairNotice.hidden = !hasWheelchairSpace;
             }
+            if (restrictedNotice) restrictedNotice.hidden = !areaData?.seats.some(seat => seat.restricted_view)
+                && ![...selected.keys()].some(id => (knownSeats.get(id) || config.owned.find(seat => seat.id === id))?.restricted_view);
             if (summary) {
                 const groups = new Map();
                 for (const [id, key] of selected) {
@@ -131,11 +134,13 @@
                         || a.label.localeCompare(b.label, undefined, {numeric: true}));
                     for (const seat of group.seats) {
                         const label = `${config.labels.row} ${seat.row} · ${config.labels.seat} ${seat.label}`
-                            + (specialLabel(seat) ? ' (' + specialLabel(seat) + ')' : '');
+                            + (specialLabel(seat) ? ' (' + specialLabel(seat) + ')' : '')
+                            + (seat.restricted_view ? ' (' + config.labels.restricted_view + ')' : '');
                         if (!order) {
                             const item = document.createElement('li'); item.textContent = label; seats.append(item); continue;
                         }
-                        const choices = order.prices.filter(price => 'area:' + price.venue_capacity_area_id === group.area);
+                        const choices = order.prices.filter(price => 'area:' + price.venue_capacity_area_id === group.area
+                            && (seat.restricted_view || !price.view_rule || price.view_rule === 'any'));
                         // Options already passed server ACL/group checks. Group offers take precedence.
                         const groupOffers = choices.filter(price => Number(price.user_group_id) > 0);
                         const defaults = choices.filter(price => Number(price.is_default) === 1);
@@ -262,7 +267,8 @@
                 button.setAttribute('aria-pressed', selected.has(seat.id) ? 'true' : 'false');
                 const label = `${seat.zone ? config.labels.zone + ' ' + seat.zone + ', ' : ''}${config.labels.row} ${seat.row}, ${config.labels.seat} ${seat.label}, ${config.types?.[seat.type] || seat.type}`;
                 const title = document.createElementNS(ns, 'title');
-                title.textContent = `${label}: ${config.labels[fixed ? 'owned' : seat.state]}`;
+                title.textContent = label + (seat.restricted_view ? ', ' + config.labels.restricted_view : '')
+                    + ': ' + config.labels[fixed ? 'owned' : seat.state];
                 button.setAttribute('aria-label', title.textContent);
                 const width = Number(seat.width || seat.size), height = Number(seat.height || seat.size);
                 rect.setAttribute('x', seat.x - width / 2);
@@ -277,6 +283,9 @@
                 text.textContent = seat.state === 'blocked' ? '\u00d7' : seat.label;
                 button.append(title, rect);
                 if (window.JemPlanShapes.seat(button, seat.symbol, seat.x, seat.y, width, height)) rect.classList.add('jem-seat-hitbox');
+                if (seat.restricted_view) button.append(element('path', {
+                    d: `M${seat.x},${seat.y - height / 2} h${width / 2} v${height / 2} Z`, fill: '#9a4f00', 'aria-hidden': 'true'
+                }));
                 if (specialLabel(seat)) {
                     const badge = element('text', {x: seat.x - width * .30, y: seat.y - height * .27,
                         'font-size': Math.min(width, height) * .32, 'aria-hidden': 'true'}, markers[seat.type]);

@@ -31,6 +31,7 @@ final class EventPriceCodeTest extends TestCase
         $this->db->setQuery('CREATE TABLE #__jem_event_prices (
             id INTEGER PRIMARY KEY AUTOINCREMENT,event_id INTEGER,capacity_pool_id INTEGER,
             code TEXT,name TEXT,description TEXT,amount TEXT,tax_rate_id INTEGER,quota INTEGER,
+            view_rule TEXT,view_base_amount TEXT,view_discount INTEGER,
             min_quantity INTEGER,max_quantity INTEGER,available_from TEXT,available_until TEXT,
             min_age INTEGER,max_age INTEGER,access_level_id INTEGER,user_group_id INTEGER,
             verification_mode TEXT,published INTEGER,ordering INTEGER,created TEXT,created_by INTEGER,
@@ -59,6 +60,18 @@ final class EventPriceCodeTest extends TestCase
     private function save(array $rows): void
     {
         (new ReflectionMethod(JemEventPricingCapacityService::class, 'savePriceRows'))->invoke(null, 7, $rows);
+    }
+
+    /** Restricted fares round once to the currency precision. */
+    public function testRestrictedPricesUseAFixedAmountOrRoundedEventDiscount(): void
+    {
+        $fixed = $this->normalise([$this->price(['view_rule' => 'fixed'])])[0];
+        self::assertSame('7.50', $fixed['amount']);
+        $percent = $this->normalise([$this->price(['view_rule' => 'percent', 'amount' => '7.55', 'view_discount' => 50])])[0];
+        self::assertSame('3.78', $percent['amount']);
+        self::assertSame('7.55', $percent['view_base_amount']);
+        $this->expectException(InvalidArgumentException::class);
+        $this->normalise([$this->price(['view_rule' => 'percent', 'view_discount' => 101])]);
     }
 
     /** @return iterable Inputs submitted by new forms, legacy forms and advanced-code editing. */

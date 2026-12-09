@@ -15,6 +15,7 @@
     let busy = false;
     let request = 0;
     let selection = new Set();
+    const changedSeatFields = new Set();
     let history = [];
     let future = [];
     let svg;
@@ -205,10 +206,31 @@
             if (!grid.has(key)) grid.set(key, []);
             grid.get(key).push(index);
         }
-        if (seats.filter(item => item.counts_capacity !== false).length > Number(areaDefinition()?.capacity || 0)) {
-            errors.push({code: 'capacity', seats: []});
-        }
+        errors.push(...capacityWarnings().map(detail => ({code: 'capacity', seats: [], detail})));
         return errors;
+    }
+
+    function capacityWarnings(added = 0) {
+        const active = areaDefinition();
+        if (!active) return [];
+        const physical = seats.filter(seat => seat.counts_capacity !== false).length + added;
+        const total = overview.areas.reduce((sum, item) =>
+            sum + (item === active ? physical : Number(item.counts?.physical || 0)), 0);
+        const warnings = [];
+        const layout = overview.layout;
+        const limits = [[active.name, physical, Number(active.capacity)], [layout.name, total, Number(layout.capacity)]];
+        if (Number(layout.venue_capacity) > 0) limits.push([layout.venue, total, Number(layout.venue_capacity)]);
+        for (const [name, count, limit] of limits) {
+            if (count > limit) {
+                warnings.push(capacityMessage(name, count, limit));
+            }
+        }
+        return warnings;
+    }
+
+    function capacityMessage(name, count, limit) {
+        const values = {name, count, limit, excess: count - limit};
+        return text('capacity_exceeded').replace(/\{(name|count|limit|excess)\}/g, (_, key) => values[key]);
     }
 
     /** Rotated-rectangle separating-axis check, equivalent to the server validator. */
@@ -230,10 +252,13 @@
         list.className = 'alert alert-danger mt-3';
         const codes = new Set();
         errors.forEach(error => {
-            if (codes.has(error.code)) return;
-            codes.add(error.code);
+            const description = error.detail || (error.code === 'capacity' && error.actual > error.expected
+                ? capacityMessage(error.name || areaDefinition()?.name || '', error.actual, error.expected)
+                : text(`error_${error.code}`));
+            if (codes.has(description)) return;
+            codes.add(description);
             const li = document.createElement('li');
-            li.textContent = text(`error_${error.code}`);
+            li.textContent = description;
             list.append(li);
         });
         get('errors').append(list);
@@ -440,12 +465,14 @@
             const group = node('g', {'data-key': seat.key, transform: transform(seat), tabindex: 0,
                 style: `--seat-fill:${seat.fill || '#dcebf6'};--seat-stroke:${seat.stroke || '#315e7c'}`,
                 role: 'button', 'aria-pressed': selection.has(seat.key) ? 'true' : 'false',
-                'aria-label': `${text('row')} ${seat.row}, ${text('seat')} ${seat.label}${seat.disabled ? ', ' + text('disabled') : ''}`,
+                'aria-label': `${text('row')} ${seat.row}, ${text('seat')} ${seat.label}${seat.disabled ? ', ' + text('disabled') : ''}`
+                    + (seat.restricted_view ? ', ' + text('restricted_view') : ''),
                 class: ['seatplan-seat', seat.disabled ? 'is-disabled' : '', seat.counts_capacity === false ? 'is-auxiliary' : '',
                     selection.has(seat.key) ? 'is-selected' : '', bad.has(index) ? 'has-error' : ''].filter(Boolean).join(' ')});
             const rect = node('rect', {x: -width / 2, y: -height / 2, width, height, rx: 3});
             group.append(rect);
             if (window.JemPlanShapes.seat(group, seat.symbol, 0, 0, width, height)) rect.classList.add('jem-seat-hitbox');
+            if (seat.restricted_view) group.append(node('path', {d: `M0,${-height / 2} h${width / 2} v${height / 2} Z`, fill: '#9a4f00'}));
             group.append(node('text', {x: 0, y: 0, transform: `rotate(${-Number(seat.angle || 0)})`, style: `font-size:${Math.min(width, height) * .5}px`}, seat.label));
             group.append(node('title', {}, `${seat.row} / ${seat.label} \u00b7 ${seat.type}`));
             svg.append(group); renderedItems.set(seat.key, group);
@@ -474,6 +501,7 @@
     }
 
     function selectedDetails() {
+        changedSeatFields.clear();
         const seat = seats.find(item => selection.has(item.key));
         get('selected').textContent = seat ? `${seat.row} / ${seat.label} (${selection.size})` : (get('help').getAttribute('aria-pressed') === 'true' ? text('select_seat') : text('no_selection'));
         const object = drawing.objects.find(item => selection.has(item.key));
@@ -487,6 +515,7 @@
             get('edit-fill').value = first.fill || '#dcebf6'; get('edit-stroke').value = first.stroke || '#315e7c';
         }
         get('edit-row').disabled = !seat || selection.size !== 1;
+        get('edit-restricted').disabled = !seat || !editable();
         get('edit-label').disabled = !seat || selection.size !== 1;
         if (!seat) return;
         get('edit-zone').value = seat.zone || '';
@@ -497,6 +526,9 @@
         get('edit-height').value = seat.height || seat.size || 16;
         document.querySelectorAll('[name="seatplan-symbol"]').forEach(input => { input.checked = input.value === (seat.symbol || 'none'); });
         get('edit-disabled').checked = seat.disabled;
+        const restricted = get('edit-restricted');
+        restricted.checked = !!seat.restricted_view;
+        restricted.indeterminate = seats.some(item => selection.has(item.key) && !!item.restricted_view !== restricted.checked);
         get('edit-counts').checked = seat.counts_capacity !== false;
     }
 
@@ -530,7 +562,8 @@
             || !Number.isFinite(spacing) || spacing < 16 || spacing > 20000) return null;
         const mode = get('numbering').value;
         const step = mode.startsWith('odd') || mode.startsWith('even') ? 2 : 1;
-        if ((mode.startsWith('odd') && start % 2 !== 1) || (mode.startsWith('even') && start % 2 !== 0)) return null;
+        const aisle = mode === 'centre_aisle';
+        if (((mode.startsWith('odd') || aisle) && start % 2 !== 1) || (mode.startsWith('even') && start % 2 !== 0)) return null;
         const descending = mode.includes('descending');
         const last = start + (columns - 1) * step * (descending ? -1 : 1);
         if (!Number.isSafeInteger(last) || last < 1) return null;
@@ -539,10 +572,14 @@
         if (![rotation, curve].every(Number.isFinite) || Math.abs(rotation) > 360
             || Math.abs(curve) > 20000) return null;
         const result = [];
+        const leftSeats = Math.ceil(columns / 2);
+        const span = columns - 1 + Number(aisle && columns > 1);
         for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
-            const dx = c * spacing;
-            const dy = r * Number(get('row-spacing').value) + (columns > 1 ? curve * Math.pow((c / (columns - 1) - 0.5) * 2, 2) : 0);
-            const number = start + c * step * (descending ? -1 : 1);
+            const position = c + Number(aisle && c >= leftSeats);
+            const dx = position * spacing;
+            const dy = r * Number(get('row-spacing').value) + (span ? curve * Math.pow((position / span - 0.5) * 2, 2) : 0);
+            let number = start + c * step * (descending ? -1 : 1);
+            if (aisle) number = c < leftSeats ? start + 2 * (leftSeats - 1 - c) : start + 1 + 2 * (c - leftSeats);
             result.push({row: rowName(get('first-row').value.trim() || 'A', r),
                 label: mode.startsWith('letters') ? letters(number) : String(number), type: 'standard', size: 16,
                 x: Math.round((dx * Math.cos(angle) - dy * Math.sin(angle)) * 100) / 100,
@@ -564,13 +601,15 @@
 
     /** Draw every pending seat in a bounded thumbnail without creating SVG/DOM per seat. */
     function renderBlockPreview() {
-        const signature = JSON.stringify([seats.length, ...generationFields.map(id => get(id).value)]);
+        const added = Number(get('rows').value) * Number(get('columns').value);
+        const warnings = editable() ? capacityWarnings(added) : [];
+        const signature = JSON.stringify([area, seats.length, warnings, ...generationFields.map(id => get(id).value)]);
         if (signature === previewSignature) return;
         previewSignature = signature;
         const pending = generatedBlock(), surface = get('preview'), ctx = surface.getContext('2d');
         ctx.clearRect(0, 0, surface.width, surface.height);
-        get('preview-info').textContent = pending ? text('preview_count').replace('%d', String(pending.length)) : text('invalid');
-        get('preview-info').classList.toggle('text-danger', !pending);
+        get('preview-info').textContent = pending ? [text('preview_count').replace('%d', String(pending.length)), ...warnings].join(' ') : text('invalid');
+        get('preview-info').classList.toggle('text-danger', !pending || warnings.length > 0);
         surface.dataset.count = String(pending?.length || 0);
         if (!pending) return;
         const bounds = groupBounds(pending), padding = 32;
@@ -599,6 +638,8 @@
         if (!editable() || showingOverview) return;
         const pending = generatedBlock();
         if (!pending) { message(text('invalid'), true); return; }
+        const warnings = capacityWarnings(pending.length);
+        if (warnings.length) { message(warnings.join(' '), true); return; }
         remember(); selection.clear(); editingShape = false; drawingOutline = false;
         viewport = null; // Keep the newly inserted block visible even after zooming elsewhere.
         pending.forEach(item => {
@@ -617,6 +658,8 @@
         if (!Number.isInteger(count) || count < 1 || count > 100 || seats.length + count > 20000
             || drawing.objects.length >= 100 || ![width, height].every(v => Number.isFinite(v) && v >= 40 && v <= 1000)
             || width + 80 > canvas.width || height + 80 > canvas.height) { message(text('invalid'), true); return; }
+        const warnings = capacityWarnings(count);
+        if (warnings.length) { message(warnings.join(' '), true); return; }
         const used = new Set([...seats.map(seat => seat.row.toLowerCase()), ...drawing.objects.map(item => item.label.toLowerCase())]);
         let number = 1; while (used.has('t' + number)) number++;
         const row = 'T' + number, cx = width / 2 + 40, cy = height / 2 + 40;
@@ -652,8 +695,13 @@
         render();
     });
 
+    get('edit').closest('details').addEventListener('change', event => {
+        changedSeatFields.add(event.target.id || event.target.name);
+    });
     get('edit').addEventListener('click', () => {
         if (!editable() || !selection.size) return;
+        // A bulk edit must preserve the individual properties of the other seats.
+        const applyField = field => selection.size === 1 || changedSeatFields.has('seatplan-edit-' + field);
         const width = Number(get('edit-width').value), height = Number(get('edit-height').value), angle = Number(get('edit-angle').value);
         if (![width, height].every(value => Number.isFinite(value) && value >= 8 && value <= 64) || !Number.isFinite(angle) || Math.abs(angle) > 360
             || !['x', 'y'].every(key => Number.isFinite(Number(get('edit-' + key).value)))) {
@@ -663,14 +711,23 @@
         seats.forEach(seat => {
             if (!selection.has(seat.key)) return;
             if (selection.size === 1) { seat.row = get('edit-row').value.trim(); seat.label = get('edit-label').value.trim(); }
-            seat.zone = get('edit-zone').value.trim();
-            seat.type = get('edit-type').value;
-            seat.width = width; seat.height = height; seat.size = Math.max(width, height);
-            seat.symbol = document.querySelector('[name="seatplan-symbol"]:checked')?.value || 'none';
-            seat.angle = Number(get('edit-angle').value);
+            if (applyField('zone')) seat.zone = get('edit-zone').value.trim();
+            if (applyField('type')) seat.type = get('edit-type').value;
+            if (applyField('width') || applyField('height')) {
+                if (applyField('width')) seat.width = width;
+                if (applyField('height')) seat.height = height;
+                seat.size = Math.max(seat.width || seat.size || 16, seat.height || seat.size || 16);
+            }
+            if (selection.size === 1 || changedSeatFields.has('seatplan-symbol')) {
+                seat.symbol = document.querySelector('[name="seatplan-symbol"]:checked')?.value || 'none';
+            }
+            if (applyField('angle')) seat.angle = angle;
             if (selection.size === 1) { seat.x = Number(get('edit-x').value); seat.y = Number(get('edit-y').value); }
-            seat.disabled = get('edit-disabled').checked;
-            seat.counts_capacity = seat.type === 'stroller' ? get('edit-counts').checked : true;
+            if (applyField('disabled')) seat.disabled = get('edit-disabled').checked;
+            if (applyField('restricted')) seat.restricted_view = get('edit-restricted').checked;
+            if (applyField('counts') || applyField('type')) {
+                seat.counts_capacity = seat.type === 'stroller' ? get('edit-counts').checked : true;
+            }
         });
         render();
     });
@@ -1189,7 +1246,13 @@
         busy = true; controls();
         try {
             const result = await api('publish', {plan_id: overview.plan.id, edit_version: overview.plan.edit_version});
-            if (!result.published) { showErrors(Object.values(result.errors).flat()); message(text('incomplete'), true); return; }
+            if (!result.published) {
+                showErrors(Object.entries(result.errors).flatMap(([code, errors]) => errors.map(error => ({
+                    ...error, name: error.name || overview.areas.find(item => item.code === code)?.name || overview.layout.name
+                }))));
+                message(text('incomplete'), true);
+                return;
+            }
             overview = result.overview; message(text('published')); render();
         } catch (error) { message(error.message, true); }
         finally { busy = false; controls(); }

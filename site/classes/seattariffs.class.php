@@ -98,6 +98,13 @@ final class JemSeatTariffs
             }
             sort($ids);
             $conditions = json_decode((string) ($lines[$offset]->condition_snapshot ?? ''), true) ?: [];
+            if (!empty($conditions['conditions']['restricted_view_only'])) {
+                foreach ($ids as $id) {
+                    if (empty($positions[$id]['restricted_view'])) {
+                        throw new InvalidArgumentException('COM_JEM_ORDER_SEAT_TARIFF_INVALID');
+                    }
+                }
+            }
             $conditions['seat_ids'] = $ids;
             $lines[$offset]->condition_snapshot = json_encode($conditions, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         }

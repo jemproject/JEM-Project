@@ -452,6 +452,10 @@ final class JemPricingQuoteService
         }
 
         foreach ($lines as &$line) {
+            if (!empty($line['conditions']['restricted_view_only'])
+                && ($inventoryState !== 'available' || !$event['numbered_seating'])) {
+                throw new JemPricingQuoteException('price_unavailable', 'This fare requires an available restricted-view seat.');
+            }
             $poolId = (int) ($line['capacity_pool_id'] ?? 0);
             if ($poolId > 0) {
                 $poolAvailable = max(
@@ -543,6 +547,8 @@ final class JemPricingQuoteService
         $countryCode = JemPricingCountry::normalise($event['pricing_country_code'] ?? '')
             ?: JemPricingCountry::forVenue($countryCode);
         $event['country_code'] = $countryCode;
+        $event['numbered_seating'] = ($snapshot['seating']['schema'] ?? '') === 'jem-event-seating/v1'
+            && !empty($snapshot['seating']['plans']);
         unset($event['venue_snapshot']);
 
         return $event;
@@ -950,6 +956,7 @@ final class JemPricingQuoteService
                 'access_level_id' => $price['access_level_id'] === null ? null : (int) $price['access_level_id'],
                 'user_group_id' => $price['user_group_id'] === null ? null : (int) $price['user_group_id'],
                 'verification_mode' => (string) $price['verification_mode'],
+                ...(($price['view_rule'] ?? 'any') !== 'any' ? ['restricted_view_only' => true] : []),
             ),
         );
     }

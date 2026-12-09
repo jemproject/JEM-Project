@@ -169,6 +169,7 @@ if (!is_array($selectedAssignmentIds)) {
         <fieldset class="adminform jem-event-price-options">
             <legend><?php echo Text::_('COM_JEM_EVENT_PRICE_OPTIONS'); ?></legend>
             <p class="text-muted"><?php echo Text::_('COM_JEM_EVENT_PRICE_OPTIONS_DESC'); ?></p>
+            <?php echo $this->form->renderField('restricted_view_discount'); ?>
             <div class="jem-event-price-toolbar">
                 <button type="button" class="btn btn-outline-secondary btn-sm jem-price-advanced-toggle" aria-expanded="false">
                     <?php echo Text::_('COM_JEM_EVENT_PRICE_SHOW_ADVANCED'); ?>

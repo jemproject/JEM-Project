@@ -73,6 +73,21 @@ class JemControllerExport extends AdminController
         jexit();
     }
 
+    public function exportVenuePlans(): void
+    {
+        Session::checkToken() or jexit('Invalid Token');
+        $this->assertCanExport();
+        $this->sendHeaders('JEM-venues-' . date('Ymd-His') . '.json', 'application/json; charset=utf-8');
+        echo '{"schema":"jem-venues/v1","venues":[';
+        $separator = '';
+        foreach ($this->getModel()->getVenuesWithPlans() as $venue) {
+            echo $separator, json_encode($venue, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $separator = ',';
+        }
+        echo ']}';
+        jexit();
+    }
+
     public function exportcatevents() {
         // Check for request forgeries
         Session::checkToken() or jexit('Invalid Token');

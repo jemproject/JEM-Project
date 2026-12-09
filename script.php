@@ -1148,6 +1148,12 @@ SQL;
             }
         }
         $prices = $db->getTableColumns('#__jem_event_prices');
+        foreach (['view_rule' => "VARCHAR(8) NOT NULL DEFAULT 'any'", 'view_base_amount' => 'DECIMAL(15,2) NULL',
+            'view_discount' => 'TINYINT UNSIGNED NULL'] as $name => $definition) {
+            if (!isset($prices[$name])) {
+                $db->setQuery('ALTER TABLE #__jem_event_prices ADD COLUMN ' . $db->quoteName($name) . ' ' . $definition)->execute();
+            }
+        }
         if (!isset($prices['is_default'])) {
             $db->setQuery('ALTER TABLE #__jem_event_prices ADD COLUMN is_default TINYINT(1) NOT NULL DEFAULT 0')->execute();
         }

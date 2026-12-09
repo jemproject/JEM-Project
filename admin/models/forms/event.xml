@@ -799,6 +799,7 @@
                 </field>
             </form>
         </field>
+        <field name="restricted_view_discount" type="number" min="0" max="100" step="1" default="0" label="COM_JEM_EVENT_RESTRICTED_DISCOUNT" />
         <field name="event_prices" type="subform"
             layout="joomla.form.field.subform.repeatable"
             multiple="true"
@@ -818,6 +819,11 @@
                     label="COM_JEM_EVENT_PRICE_DESCRIPTION" />
                 <field name="amount" type="number" min="0" step="0.01" default="0.00"
                     label="COM_JEM_EVENT_PRICE_AMOUNT" />
+                <field name="view_rule" type="list" label="COM_JEM_EVENT_PRICE_SEAT_VIEW" default="any">
+                    <option value="any">COM_JEM_EVENT_PRICE_ANY_VIEW</option>
+                    <option value="fixed">COM_JEM_EVENT_PRICE_RESTRICTED_FIXED</option>
+                    <option value="percent">COM_JEM_EVENT_PRICE_RESTRICTED_PERCENT</option>
+                </field>
                 <field name="tax_rate_id" type="taxrateoptions"
                     label="COM_JEM_EVENT_PRICE_TAX_RATE" />
                 <field name="capacity_pool_id" type="capacitypooloptions"

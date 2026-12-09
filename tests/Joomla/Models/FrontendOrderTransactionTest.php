@@ -156,6 +156,24 @@ final class FrontendOrderTransactionTest extends TestCase
         self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_ticket_operations')->loadResult());
     }
 
+    public function testRestrictedViewFareIsBoundToTheMarkedSeatAtConfirmation(): void
+    {
+        $event = $this->orderFixture();
+        $key = str_pad('3', 32, '0', STR_PAD_LEFT);
+        $geometry = ['areas' => ['A' => ['drawing' => ['appearance' => [$key => ['restricted_view' => true]]]]]];
+        $this->db->setQuery('UPDATE #__jem_seat_plans SET geometry=' . $this->db->quote(json_encode($geometry)) . ' WHERE id=1')->execute();
+        $this->insert('event_prices', ['id' => 3, 'event_id' => 7, 'capacity_pool_id' => 1,
+            'code' => 'limited', 'name' => 'Restricted view', 'amount' => '5.00', 'view_rule' => 'fixed', 'tax_rate_id' => 1]);
+        $service = new JemFrontendOrder($this->db);
+        $input = ['prices' => [1 => 1, 3 => 1], 'seats' => '[2,3]', 'seat_prices' => '{"2":1,"3":3}'];
+        $review = $service->preview($event, $this->owner, $input);
+        self::assertTrue($review['seating']['after'][1]['restricted_view']);
+        self::assertSame('15.00', $review['quote']['grand_total']);
+        $result = $service->confirm($event, $this->owner, $review);
+        self::assertSame('15.00', $result->after->grand_total);
+        self::assertSame([2 => 1, 3 => 3], $service->existingOrder($event, $result->after)['seats']);
+    }
+
     /** @return void Exact adult/child assignments survive confirmation and identify the cancelled price. */
     public function testPerSeatTariffsRemainBoundToTheirOwnPositions(): void
     {

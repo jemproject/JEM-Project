@@ -164,6 +164,7 @@ final class JemGuestBooking
             'priced' => (bool) $event->guestPriced, 'review' => [
                 'quote' => array_intersect_key($review['quote'], array_flip(['quantity', 'grand_total', 'currency', 'pricing_revision', 'quote_fingerprint'])),
                 'has_wheelchair_space' => in_array('wheelchair', array_column($review['seating']['after'] ?? [], 'seat_type'), true),
+                'has_restricted_view' => in_array(true, array_column($review['seating']['after'] ?? [], 'restricted_view'), true),
                 'selections' => $review['selections'] ?? [], 'seats' => $review['seats'] ?? null, 'seat_prices' => $review['seat_prices'] ?? null,
             ]]);
     }

@@ -72,6 +72,9 @@ final class JemSeatPlanDrawing
                 'width' => self::number($seat['width'] ?? $seat['size'] ?? 16, 8, 64),
                 'height' => self::number($seat['height'] ?? $seat['size'] ?? 16, 8, 64),
             ];
+            if (($seat['restricted_view'] ?? false) === true) {
+                $result['appearance'][$seat['key']]['restricted_view'] = true;
+            }
         }
 
         return $result;

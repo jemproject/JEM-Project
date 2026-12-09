@@ -43,6 +43,16 @@ final class SeatAllocationTest extends TestCase
         return $rows;
     }
 
+    public function testRestrictedViewRequiresExplicitSelection(): void
+    {
+        $inventory = $this->inventory();
+        $inventory[0]['restricted_view'] = true;
+        self::assertSame([2], JemSeatAllocation::choose($inventory, ['area:1' => 1], 0));
+        self::assertSame([1], JemSeatAllocation::choose($inventory, ['area:1' => 1], 0, false, [1]));
+        $this->expectException(JemManualSeatSelectionRequired::class);
+        JemSeatAllocation::choose($inventory, ['area:1' => 2], 0);
+    }
+
     public function testAutomaticSelectionSkipsDisabledAuxiliaryReservedAndOtherOwners(): void
     {
         self::assertSame([1, 2, 6, 8], JemSeatAllocation::choose($this->inventory(), ['area:1' => 2, 'area:2' => 2], 0));

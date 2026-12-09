@@ -139,7 +139,7 @@ final class JemSeatAllocation
                     throw new DomainException('COM_JEM_SEATING_UNAVAILABLE');
                 }
                 $standard = array_filter($available, static fn (array $seat): bool =>
-                    ($seat['seat_type'] ?? $seat['type'] ?? 'standard') === 'standard');
+                    ($seat['seat_type'] ?? $seat['type'] ?? 'standard') === 'standard' && empty($seat['restricted_view']));
                 if (count($standard) < $quantity) {
                     $manualArea ??= $area;
                     continue;

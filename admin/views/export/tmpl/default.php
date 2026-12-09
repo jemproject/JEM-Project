@@ -141,6 +141,7 @@ $truncateExportPreview = function ($value) {
                             <li>
                                 <label class="labelexport"><?php echo Text::_('COM_JEM_EXPORT_VENUES'); ?></label>
                                 <input type="submit" class="btn btn-success csvexport" value="<?php echo Text::_('COM_JEM_EXPORT_FILE'); ?>" onclick="return jemSubmitExport('export.exportvenues', <?php echo htmlspecialchars(json_encode(Text::_('COM_JEM_EXPORT_VENUES')), ENT_QUOTES, 'UTF-8'); ?>, 'exportVenues-{timestamp}.csv');">
+                                <button type="submit" class="btn btn-outline-primary" onclick="return jemSubmitExportTask('export.exportVenuePlans')"><?php echo Text::_('COM_JEM_EXPORT_VENUES_WITH_PLANS'); ?></button>
                             </li>
                             <li>
                                 <label class="labelexport"><?php echo Text::_('COM_JEM_EXPORT_CAT_EVENTS'); ?></label>

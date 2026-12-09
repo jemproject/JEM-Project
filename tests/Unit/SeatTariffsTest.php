@@ -24,6 +24,19 @@ final class SeatTariffsTest extends TestCase
         $remaining=JemSeatTariffs::bind([$lines[0]],[['id'=>9,'area'=>'area:7']],[2=>'area:7']);
         self::assertSame([9=>10],JemSeatTariffs::mapping($remaining));
     }
+    /** A mixed order retains the per-seat adjustment when it is partially cancelled. */
+    public function testRestrictedFareFollowsTheSeatAcrossAMixedOrder(): void
+    {
+        $items = $this->lines();
+        $items[1]->condition_snapshot = '{"conditions":{"restricted_view_only":true}}';
+        $positions = [['id' => 4, 'area' => 'area:7'], ['id' => 9, 'area' => 'area:7', 'restricted_view' => true]];
+        $lines = JemSeatTariffs::bind($items, $positions, [2 => 'area:7'], [4 => 10, 9 => 11]);
+        self::assertSame([4 => 10, 9 => 11], JemSeatTariffs::mapping($lines));
+        self::assertSame([2 => 1], JemSeatTariffs::cancellation($lines, [9]));
+        $this->expectException(InvalidArgumentException::class);
+        JemSeatTariffs::bind($items, $positions, [2 => 'area:7'], [9 => 10, 4 => 11]);
+    }
+
     /** @return void A price from another area is rejected despite an otherwise valid total. */
     public function testWrongAreaCannotBeCharged(): void
     {

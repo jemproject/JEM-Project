@@ -192,6 +192,18 @@ final class JemSeatPlanService
         try {
             $this->lockLayout($layoutId);
             $plan = $this->requireDraft($layoutId, $planId, $version);
+            $otherPositions = (int) $db->setQuery('SELECT COALESCE(SUM(s.counts_capacity), 0) FROM #__jem_seat_plan_seats AS s'
+                . ' INNER JOIN #__jem_venue_capacity_areas AS a ON a.venue_layout_id = ' . $layoutId
+                . ' AND a.code = s.area_code AND a.published = 1 WHERE s.plan_id = ' . $planId
+                . ' AND s.area_code <> ' . $db->quote($areaCode))->loadResult();
+            $total = $otherPositions + $result['physical'];
+            foreach ([[$layout['name'], (int) $layout['capacity']], [$layout['venue'], (int) $layout['venue_capacity']]] as [$name, $limit]) {
+                if ($limit > 0 && $total > $limit) {
+                    $db->transactionRollback();
+                    $result['errors'][] = ['code' => 'capacity', 'seats' => [], 'name' => $name, 'actual' => $total, 'expected' => $limit];
+                    return ['saved' => false, 'validation' => $result];
+                }
+            }
             $geometry = json_decode($plan['geometry'], true, 32, JSON_THROW_ON_ERROR);
             $geometry['areas'][$areaCode] = [
                 'width' => (float) $document['canvas']['width'],
@@ -247,6 +259,10 @@ final class JemSeatPlanService
                 throw new DomainException(Text::_('COM_JEM_SEATPLAN_INACTIVE_AREA_SEATS'));
             }
             $errors = [];
+            if ((int) $layout['venue_capacity'] > 0 && (int) $layout['capacity'] > (int) $layout['venue_capacity']) {
+                $errors['_plan'][] = ['code' => 'capacity', 'seats' => [], 'name' => $layout['venue'],
+                    'expected' => (int) $layout['venue_capacity'], 'actual' => (int) $layout['capacity']];
+            }
             if (array_sum(array_map('intval', array_column($areas, 'capacity'))) !== (int) $layout['capacity']) {
                 $errors['_plan'][] = ['code' => 'capacity', 'seats' => [], 'expected' => (int) $layout['capacity']];
             }
@@ -303,7 +319,7 @@ final class JemSeatPlanService
     private function requireLayout(int $layoutId): array
     {
         $this->requireFeature();
-        $row = $this->db->setQuery('SELECT l.*, s.name AS space_name, s.venue_id, v.venue, v.created_by AS owner_id'
+        $row = $this->db->setQuery('SELECT l.*, s.name AS space_name, s.venue_id, v.venue, v.capacity AS venue_capacity, v.created_by AS owner_id'
             . ' FROM #__jem_venue_layouts AS l INNER JOIN #__jem_venue_spaces AS s ON s.id = l.venue_space_id'
             . ' INNER JOIN #__jem_venues AS v ON v.id = s.venue_id WHERE l.id = ' . $layoutId)->loadAssoc();
         if (!$row || !JemHelperBackend::can('venue', 'access')

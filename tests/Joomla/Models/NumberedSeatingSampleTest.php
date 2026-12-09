@@ -66,7 +66,13 @@ final class NumberedSeatingSampleTest extends TestCase
             self::assertNotEmpty($venue->latitude);
             self::assertNotEmpty($venue->longitude);
             self::assertSame($expected[2], (int) $event->reservedplaces);
-            if ($id === 26) {
+            if ($id === 25) {
+                foreach (['A', 'B', 'C', 'D'] as $row) {
+                    $seats = array_values(array_filter($inventory, static fn ($seat) => $seat['row_label'] === $row));
+                    usort($seats, static fn ($a, $b) => $a['position_x'] <=> $b['position_x']);
+                    self::assertSame(['9','7','5','3','1','2','4','6','8','10'], array_column($seats, 'seat_label'));
+                }
+            } else {
                 self::assertSame(12, (int) $db->setQuery('SELECT COUNT(*) FROM #__jem_event_prices WHERE event_id=26')->loadResult());
                 self::assertSame(3, (int) $db->setQuery("SELECT COUNT(*) FROM #__jem_event_prices WHERE event_id=26 AND name='Club Teatro (-50%)' AND published=0")->loadResult());
                 self::assertSame('seats', json_decode($event->attribs, true)['ticket_qr_mode']);

@@ -31,7 +31,7 @@ final class JemFrontendOrder
         $groups = array_map('intval', $user->getAuthorisedGroups());
         $now = $this->db->quote(gmdate('Y-m-d H:i:s'));
         $query = $this->db->getQuery(true)->select(['p.id', 'p.name', 'p.min_quantity', 'p.max_quantity', 'p.amount', 'p.is_default', 'p.user_group_id', 'p.min_age', 'p.max_age', 'p.verification_mode',
-            'e.currency', 'e.prices_include_tax', 't.tax_type', 't.rate',
+            'p.view_rule', 'e.currency', 'e.prices_include_tax', 't.tax_type', 't.rate',
             'cp.venue_capacity_area_id', 'cp.venue_layout_id', 'cp.name AS area_name'])
             ->from('#__jem_event_prices AS p')->join('LEFT', '#__jem_capacity_pools AS cp ON cp.id=p.capacity_pool_id AND cp.event_id=p.event_id')
             ->join('INNER', '#__jem_events AS e ON e.id=p.event_id')

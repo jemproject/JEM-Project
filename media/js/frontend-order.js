@@ -62,6 +62,10 @@
                         });
                     });
                     const wheelchairNotice = form.querySelector('[data-wheelchair-notice]');
+                    const restrictedNotice = form.querySelector('[data-restricted-notice]');
+                    if (restrictedNotice && result.data.seats.some(seat => seat.restricted_view)) {
+                        paragraph(restrictedNotice.textContent);
+                    }
                     if (wheelchairNotice && result.data.seats.some(seat => seat.seat_type === 'wheelchair')) {
                         paragraph(wheelchairNotice.textContent);
                     }

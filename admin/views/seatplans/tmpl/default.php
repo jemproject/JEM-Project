@@ -16,7 +16,7 @@ $wa->registerAndUseScript('com_jem.seatplan.editor', 'com_jem/seatplan-editor.js
 $labels = [];
 foreach (['TITLE', 'DRAFT', 'PUBLISHED', 'SAVED', 'INVALID', 'STALE', 'INCOMPLETE', 'UNSAVED', 'NO_PLAN',
     'ROW', 'SEAT', 'PHYSICAL', 'USABLE', 'DISABLED', 'AUXILIARY', 'CAPACITY', 'SELECT_SEAT', 'NEW_DRAFT',
-    'ERROR_POSITION', 'ERROR_IDENTITY', 'ERROR_LABEL', 'ERROR_OVERLAP', 'ERROR_CAPACITY', 'ERROR_CANVAS',
+    'ERROR_POSITION', 'ERROR_IDENTITY', 'ERROR_LABEL', 'ERROR_OVERLAP', 'ERROR_CAPACITY', 'ERROR_CANVAS', 'CAPACITY_EXCEEDED', 'RESTRICTED_VIEW',
     'ERROR_LIMIT', 'ERROR_TOO_MANY_ERRORS', 'LOADING', 'PUBLISH_CONFIRM', 'POLYGON_HELP', 'ALL_FLOORS', 'LABEL', 'STAGE', 'SCREEN', 'VERTEX_HELP', 'PREVIEW_HELP', 'RESIZE_GROUP', 'BACKGROUND_EMPTY', 'PREVIEW_COUNT', 'NO_SELECTION', 'RECTANGLE', 'ELLIPSE', 'LINE', 'STAIRS'] as $key) {
     $labels[strtolower($key)] = Text::_('COM_JEM_SEATPLAN_' . strtoupper($key));
 }
@@ -109,7 +109,7 @@ Factory::getApplication()->getDocument()->addScriptOptions('com_jem.seatplan', [
                     <?php endforeach; ?>
                     <label><?php echo Text::_('COM_JEM_SEATPLAN_FIRST_ROW'); ?><input id="seatplan-first-row" class="form-control" value="A" maxlength="32"></label>
                     <label class="seatplan-numbering-field"><?php echo Text::_('COM_JEM_SEATPLAN_NUMBERING'); ?><select id="seatplan-numbering" class="form-select w-100">
-                        <?php foreach (['ascending', 'descending', 'odd', 'even', 'odd_descending', 'even_descending', 'letters', 'letters_descending'] as $mode) : ?>
+                        <?php foreach (['ascending', 'descending', 'odd', 'even', 'odd_descending', 'even_descending', 'letters', 'letters_descending', 'centre_aisle'] as $mode) : ?>
                             <option value="<?php echo $mode; ?>"><?php echo Text::_('COM_JEM_SEATPLAN_NUMBER_' . strtoupper($mode)); ?></option>
                         <?php endforeach; ?>
                     </select></label>
@@ -270,6 +270,7 @@ Factory::getApplication()->getDocument()->addScriptOptions('com_jem.seatplan', [
                     </label>
                     <?php endforeach; ?>
                 </fieldset>
+                <label class="d-block"><input type="checkbox" id="seatplan-edit-restricted"> <?php echo Text::_('COM_JEM_SEATPLAN_RESTRICTED_VIEW'); ?></label>
                 <label class="d-block"><input type="checkbox" id="seatplan-edit-disabled"> <?php echo Text::_('COM_JEM_SEATPLAN_DISABLED'); ?></label>
                 <label class="d-block"><input type="checkbox" id="seatplan-edit-counts" checked> <?php echo Text::_('COM_JEM_SEATPLAN_COUNTS'); ?></label>
                 <button id="seatplan-colour" class="btn btn-outline-primary my-2" type="button"><?php echo Text::_('COM_JEM_SEATPLAN_APPLY_COLOURS'); ?></button>

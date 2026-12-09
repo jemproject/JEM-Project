@@ -56,6 +56,13 @@ class JemEventPricingCapacityService
                 ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC');
             $db->setQuery($query);
             $item->event_prices = (array) $db->loadAssocList();
+            foreach ($item->event_prices as &$price) {
+                if (($price['view_rule'] ?? '') === 'percent') {
+                    $item->restricted_view_discount = (int) $price['view_discount'];
+                    $price['amount'] = $price['view_base_amount'];
+                }
+            }
+            unset($price);
 
             $assignmentRows = self::loadEventAssignments((int) $item->id);
             $assignmentIds = self::sortedIds(array_column($assignmentRows, 'venue_profile_space_id'));
@@ -172,6 +179,14 @@ class JemEventPricingCapacityService
         $allocationSubmitted = array_key_exists('venue_allocation_mode', $data);
         $rawPools = $poolsSubmitted ? (array) $data['capacity_pools'] : array();
         $rawPrices = $pricesSubmitted ? (array) $data['event_prices'] : array();
+        if (array_key_exists('restricted_view_discount', $data)) {
+            foreach ($rawPrices as &$price) {
+                if (is_array($price)) {
+                    $price['view_discount'] = $data['restricted_view_discount'];
+                }
+            }
+            unset($price, $data['restricted_view_discount']);
+        }
         $reload = !empty($data['reload_venue_capacity']);
         $submittedAssignmentIds = self::normaliseAssignmentIds($data['venue_assignment_ids'] ?? array());
         $submittedConfigurationKey = trim((string) ($data['venue_configuration_key'] ?? ''));
@@ -520,6 +535,12 @@ class JemEventPricingCapacityService
             }
         }
         self::validatePriceCapacityLimits($desiredPrices, $desiredPools, $eventId, $eventCapacity);
+        foreach ($desiredPrices as $price) {
+            if (($price['view_rule'] ?? 'any') !== 'any' && (empty($context['snapshot']['seating'])
+                || (empty($price['capacity_pool_id']) && empty($price['_capacity_pool_code'])))) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_PRICE_VIEW_INVALID'));
+            }
+        }
 
         $desiredFingerprint = self::eventPolicyFingerprint($data)
             . '|' . self::rowsFingerprint($desiredPools, 'pool')
@@ -1008,6 +1029,25 @@ class JemEventPricingCapacityService
                 $verificationMode = 'none';
             }
 
+            $viewRule = $row['view_rule'] ?? $stored['view_rule'] ?? 'any';
+            $amount = self::normaliseMoney($row['amount'] ?? '0.00', $currency);
+            $baseAmount = null;
+            $discount = null;
+            if (!in_array($viewRule, ['any', 'fixed', 'percent'], true)) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_PRICE_VIEW_INVALID'));
+            }
+            if ($viewRule === 'percent') {
+                $discount = filter_var($row['view_discount'] ?? $stored['view_discount'] ?? 0, FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 0, 'max_range' => 100]]);
+                if ($discount === false) {
+                    throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_PRICE_VIEW_INVALID'));
+                }
+                $baseAmount = $amount;
+                $minor = JemMoney::fromDecimal($baseAmount, $currency)->minorUnits();
+                $factor = 100 - $discount;
+                $amount = JemMoney::fromMinorUnits(intdiv($minor, 100) * $factor
+                    + intdiv(($minor % 100) * $factor + 50, 100), $currency)->decimal();
+            }
             $normalised[] = array(
                 'id'                => $id,
                 'capacity_pool_id'  => $poolId,
@@ -1015,7 +1055,10 @@ class JemEventPricingCapacityService
                 'code'              => $code,
                 'name'              => StringHelper::substr($name, 0, 255),
                 'description'       => trim((string) ($row['description'] ?? '')),
-                'amount'            => self::normaliseMoney($row['amount'] ?? '0.00', $currency),
+                'amount'            => $amount,
+                'view_rule'         => $viewRule,
+                'view_base_amount'  => $baseAmount,
+                'view_discount'     => $discount,
                 'tax_rate_id'       => $taxId,
                 'quota'             => $quota,
                 'min_quantity'      => $minQuantity,
@@ -1550,7 +1593,7 @@ class JemEventPricingCapacityService
                 'capacity_pool_id', 'code', 'name', 'description', 'amount', 'tax_rate_id',
                 'quota', 'min_quantity', 'max_quantity', 'available_from', 'available_until',
                 'min_age', 'max_age', 'access_level_id', 'user_group_id',
-                'verification_mode', 'is_default', 'published',
+                'verification_mode', 'is_default', 'published', 'view_rule', 'view_base_amount', 'view_discount',
             );
         $integerFields = array(
             'venue_capacity_area_id', 'venue_layout_id', 'venue_layout_revision', 'capacity',

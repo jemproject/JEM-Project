@@ -28,6 +28,7 @@ $seatConfig = ['url' => Uri::root(true) . (Factory::getApplication()->isClient('
     'manualArea' => Factory::getApplication()->getInput()->getString('jem_seat_area', ''),
     'manage' => $seatManage,
     'labels' => []];
+$seatConfig['labels']['restricted_view'] = Text::_('COM_JEM_SEATING_RESTRICTED_VIEW');
 foreach (['LOADING', 'LOAD_FAILED', 'OWNED', 'AVAILABLE', 'UNAVAILABLE', 'SELECTED', 'ROW', 'SEAT', 'OCCUPIED', 'RESERVED', 'BLOCKED', 'NONE', 'KEYBOARD', 'ZONE', 'ZONE_SELECT', 'ZONE_UNASSIGNED', 'AREA_SELECT', 'PLAN_OVERVIEW', 'ZONE_MAP', 'SEAT_MAP', 'FLOOR'] as $seatLabel) {
     $seatConfig['labels'][strtolower($seatLabel)] = Text::_('COM_JEM_SEATING_' . $seatLabel);
 }
@@ -70,6 +71,7 @@ HTMLHelper::_('stylesheet', 'com_jem/seat-selection.css', ['version' => 'auto', 
         </div>
         <p data-seat-feedback role="status" aria-live="polite"></p>
         <p data-wheelchair-notice class="alert alert-warning" role="status" hidden><?php echo Text::_('COM_JEM_SEATING_WHEELCHAIR_NOTICE'); ?></p>
+        <p data-restricted-notice class="alert alert-warning" role="status" hidden><?php echo Text::_('COM_JEM_SEATING_RESTRICTED_NOTICE'); ?></p>
         <section data-seat-detail hidden>
         <h4 data-seat-detail-caption><?php echo Text::_('COM_JEM_SEATING_SEAT_MAP'); ?></h4>
         <p class="small"><?php echo Text::_('COM_JEM_SEATING_KEYBOARD'); ?></p>
