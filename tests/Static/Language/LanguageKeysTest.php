@@ -19,7 +19,6 @@ final class LanguageKeysTest extends TestCase
             'COM_JEM_EVENT_FIELD_SHOW_VENUE_NAME_DESC',
             'COM_JEM_FIELD_CREATED_BY_ALIAS_DESC',
             'COM_JEM_FIELD_CREATED_BY_ALIAS_LABEL',
-            'COM_JEM_GD_VERSION_DESC',
             'COM_JEM_GLOBAL_PARAMETERS_RECURRENCE',
             'COM_JEM_IMAGESELECT',
         ),

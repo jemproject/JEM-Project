@@ -544,13 +544,6 @@
     <fieldset name="usercontrol"
               label="COM_JEM_USER_CONTROL"
     >
-        <field name="datdesclimit" type="text"
-            label="COM_JEM_DESCRIPTION_LIMIT"
-            description="COM_JEM_DESCRIPTION_LIMIT_DESC"
-            class="inputbox"
-            size="5"
-            required="false"
-        />
         <field name="imageenabled" type="list"
             label="COM_JEM_IMAGE_UPLOAD_OPTIONS"
             description="COM_JEM_IMAGE_UPLOAD_OPTIONS_DESC"
@@ -610,17 +603,6 @@
             <option value="1">JYES</option>
             <option value="2">COM_JEM_USE_EVENT_SETTING</option>
         </field>
-        <!--field name="showfrounregistra" type="list"
-            label="COM_JEM_SUBMIT_UNREGISTER"
-            description="COM_JEM_SUBMIT_UNREGISTER_DESC"
-            class="inputbox"
-            default="0"
-            required="false"
-        >
-            <option value="0">JNO</option>
-            <option value="1">JYES</option>
-            <option value="2">COM_JEM_OPTIONAL</option>
-        </field-->
         <field name="regallowinvitation" type="radio"
             label="COM_JEM_ALLOW_INVITATION"
             description="COM_JEM_ALLOW_INVITATION_DESC"
@@ -1369,13 +1351,6 @@
             <option value="1">JYES</option>
             <option value="0">JNO</option>
         </field>
-        <field name="gdversion" type="text"
-            label="COM_JEM_GD_VERSION"
-            description="COM_JEM_GD_VERSION_DESC"
-            class="inputbox"
-            default="0"
-            required="false"
-        />
         <field name="lightbox" type="radio"
             label="COM_JEM_IMAGE_LIGHTBOX"
             description="COM_JEM_IMAGE_LIGHTBOX_DESC"
