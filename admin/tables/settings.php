@@ -12,9 +12,8 @@ use Joomla\CMS\Table\Table;
 use Joomla\Registry\Registry;
 
 /**
- * JEM Settings Table
- *
- * @deprecated since version 2.1.6
+ * Compatibility adapter for sites that still have the single-row #__jem_settings table.
+ * JemConfig stores current settings in #__jem_config.
  */
 class JemTableSettings extends Table
 {
@@ -25,7 +24,6 @@ class JemTableSettings extends Table
 
     /**
      * Validators
-     * @deprecated since version 2.1.6
      */
     public function check()
     {
@@ -34,7 +32,6 @@ class JemTableSettings extends Table
 
     /**
      * Overloaded the store method
-     * @deprecated since version 2.1.6
      */
     public function store($updateNulls = false)
     {
@@ -42,7 +39,7 @@ class JemTableSettings extends Table
     }
 
     /**
-     * @deprecated since version 2.1.6
+     * Encode registry fields for the legacy table.
      */
     public function bind($array, $ignore = '')
     {

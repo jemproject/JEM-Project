@@ -15,7 +15,7 @@ use Joomla\CMS\Table\Table;
  *
  * @package JEM
  *
- * @deprecated since version 2.1.6
+ * @deprecated since 2.1.6. Use JemConfig for settings in #__jem_config.
  */
 class jem_settings extends Table
 {
@@ -80,8 +80,6 @@ class jem_settings extends Table
     public $showdetlinkvenue = '1';
     /** @var int */
     public $delivereventsyes = '-2';
-    /** @var int */
-    public $datdesclimit = '1000';
     /** @var int */
     public $autopubl = '-2';
     /** @var int */
@@ -279,8 +277,6 @@ class jem_settings extends Table
     public $catlinklist = '0';
     /** @var int */
     public $showfroregistra = '0';
-    /** @var int */
-    public $showfrounregistra = '0';
     /** @var int */
     public $eventedit = '-2';
     /** @var int */
