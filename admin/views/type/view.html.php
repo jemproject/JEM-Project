@@ -43,9 +43,7 @@ class JemViewType extends JemAdminView
 
         $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
 
-        if (version_compare(JVERSION, '5.0.0', '>=')) {
-            $wa->registerAndUseStyle('com_jem.fontawesome', 'com_jem/vendor/fontawesome-free/css/all.min.css');
-        }
+        $wa->registerAndUseStyle('com_jem.fontawesome', 'com_jem/vendor/fontawesome-free/css/all.min.css');
 
         $this->addToolbar();
         parent::display($tpl);
