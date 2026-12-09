@@ -5,6 +5,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /** Exercise checkout CSV previews with Joomla libraries, without database writes. */
@@ -184,9 +185,11 @@ final class ExternalCsvQuotingTest extends TestCase
     }
 
     /** Execute the direct Special Days parsing loop, replacing only database persistence. @return void */
-    public function testDirectSpecialDaysReaderSkipsMalformedRecordWithWarning(): void
+    #[TestWith(['admin'])]
+    #[TestWith(['site'])]
+    public function testDirectSpecialDaysReaderSkipsMalformedRecordWithWarning(string $client): void
     {
-        $source = file_get_contents(JEM_TEST_ROOT . '/admin/controllers/specialdays.php');
+        $source = file_get_contents(JEM_TEST_ROOT . '/' . $client . '/controllers/specialdays.php');
         $start = strpos($source, '        while (($row = fgetcsv(');
         $persist = strpos($source, '            $data = $this->normaliseSpecialDayCsvRow($data);', $start);
         $loop = substr($source, $start, $persist - $start) . '$captured[] = $data;' . "\n}\n";
@@ -201,15 +204,23 @@ final class ExternalCsvQuotingTest extends TestCase
             public function enqueueMessage($message, $type): void { $this->messages[] = [$message, $type]; }
         };
         $stream = fopen('php://temp', 'w+');
-        fwrite($stream, "First;\"path \\\"\nBad;row;extra\nSecond;Normal\n");
+        fwrite($stream, "First;\"path \\\"\n");
+        fwrite($stream, "Second;\"Two lines\nwith a \"\"quote\"\" and café\"\n");
+        fwrite($stream, "Bad;row;extra\nShort\n\nThird;Normal\n");
         rewind($stream);
         try {
             [$rows, $result] = $runner->call($logger, $stream, $app);
-            self::assertSame(['First', 'Second'], array_column($rows, 'title'));
+            self::assertSame(['First', 'Second', 'Third'], array_column($rows, 'title'));
             self::assertSame('path \\', $rows[0]['description']);
-            self::assertSame(1, $result['error']);
-            self::assertCount(1, $logger->messages);
-            self::assertSame([['CSV record 3: expected 2 columns, found 3. Check the separators and quoted fields.', 'warning']], $app->messages);
+            self::assertSame("Two lines\nwith a \"quote\" and café", $rows[1]['description']);
+            self::assertSame(2, $result['error']);
+            if ($client === 'admin') {
+                self::assertCount(2, $logger->messages);
+            }
+            self::assertSame([
+                ['CSV record 4: expected 2 columns, found 3. Check the separators and quoted fields.', 'warning'],
+                ['CSV record 5: expected 2 columns, found 1. Check the separators and quoted fields.', 'warning'],
+            ], $app->messages);
         } finally {
             fclose($stream);
         }
