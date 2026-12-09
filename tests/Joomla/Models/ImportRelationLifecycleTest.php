@@ -163,6 +163,22 @@ final class ImportRelationLifecycleTest extends TestCase
         self::assertSame([true,true,true,true,true], $report['non_csv_invalid_rejected']);
     }
 
+    public function testExternalIcsPreviewImportsThreeEventsWithoutWarnings(): void
+    {
+        $ics = self::report()['ics'];
+        self::assertSame([], $ics['warnings']);
+        self::assertSame(3, $ics['result']['added']);
+        self::assertSame(0, $ics['result']['error']);
+        self::assertCount(3, $ics['rows']);
+        foreach ($ics['rows'] as $index => [$title, $date, $time, $endDate, $endTime, $category]) {
+            $day = $index + 1;
+            self::assertSame(
+                ["Rehearsal $day", "2026-12-0$day", '18:00:00', '2026-12-0' . ($day + 1), '19:30:00', 2],
+                [$title, $date, $time, $endDate, $endTime, (int) $category]
+            );
+        }
+    }
+
     /** @return void */
     public function testSqlErrorsAndLargeReferenceSetsAreHandled(): void
     {

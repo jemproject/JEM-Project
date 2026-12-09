@@ -3507,7 +3507,7 @@ class JemControllerImport extends BaseController
             'source_records' => $sourceRecords,
             'mapping' => $mapping,
             'static_values' => $this->normaliseImportStaticValues($options['static_values'] ?? array()),
-            'record_fields' => $this->getExternalEventRecordFields($mapping),
+            'record_fields' => $this->getExternalEventRecordFields(),
             'profile_title' => $options['profile_title'] ?? '',
             'summary' => Text::sprintf('COM_JEM_IMPORT_EXTERNAL_PREVIEW_SUMMARY', $valid, $errors)
                 . ' ' . Text::_('COM_JEM_IMPORT_ICS_CONCRETE')
