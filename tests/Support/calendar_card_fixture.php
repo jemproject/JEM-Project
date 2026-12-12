@@ -21,6 +21,14 @@ final class CalendarCardHtml
         return 'Calendar fixture';
     }
 }
+final class JemOutput
+{
+    /** These synthetic events have no status badge. */
+    public static function moduleEventStatusBadge(object $event): string
+    {
+        return '';
+    }
+}
 final class CalendarCardRoute
 {
     /** @return string Preserve the synthetic destination. */

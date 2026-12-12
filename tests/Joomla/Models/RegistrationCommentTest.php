@@ -112,7 +112,7 @@ final class RegistrationCommentTest extends TestCase
                     'text' => 'Description', 'comment' => JemRegistrationComment::normalise($input),
                     'title' => 'Event', 'dates' => '2030-12-06', 'times' => '19:30', 'venue' => 'Venue',
                     'city' => 'City', 'places' => 1, 'registration_id' => 7];
-                $fixture->run($code, ['event' => $event, 'attendeeid' => $onBehalf ? 2 : 1, 'userid' => 1,
+                $fixture->run($code, ['event' => $event, 'userOnly' => false, 'attendeeid' => $onBehalf ? 2 : 1, 'userid' => 1,
                     'username' => 'Actor', 'attendeename' => $onBehalf ? 'Attendee' : 'Actor',
                     'registration' => (object) ['places' => 1], 'send_to' => ['user' => true],
                     'notificationOptions' => [], 'link' => 'https://example.invalid/event']);

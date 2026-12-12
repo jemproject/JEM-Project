@@ -44,6 +44,7 @@ final class AdminZeroSearchTest extends TestCase
         $container = new \Joomla\DI\Container();
         $container->set('DatabaseDriver', $this->db, true);
         $container->alias(\Joomla\Database\DatabaseDriver::class, 'DatabaseDriver');
+        $container->alias(\Joomla\Database\DatabaseInterface::class, 'DatabaseDriver');
         $container->set('AdministratorRouter', new stdClass());
         (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
         (new ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, [
