@@ -1012,7 +1012,13 @@ Text::script('JCANCEL');
                         <?php echo $this->form->getInput('type_id'); ?>
                     <?php endif; ?>
                     <dt><?php echo $this->form->getLabel('access'); ?></dt>
-                    <dd><?php echo $this->form->getInput('access'); ?></dd>
+                    <dd><?php
+                        echo HTMLHelper::_('select.genericlist', $this->access, 'jform[access]', array(
+                            'list.attr' => ' class="form-select inputbox" size="1"',
+                            'list.select' => $this->item->access,
+                            'id' => 'access',
+                        ));
+                        ?></dd>
                     <dt><?php echo $this->form->getLabel('published'); ?></dt>
                     <dd><?php echo $this->form->getInput('published'); ?></dd>
                 </dl>
@@ -1076,7 +1082,7 @@ Text::script('JCANCEL');
 
             <!-- VENUE-GEODATA-->
             <?php
-            $global_show_mapserv = $this->settings->get('global_show_mapserv');
+            $global_show_mapserv = (int) $this->settings->get('global_show_mapserv', 0);
             if ($global_show_mapserv == 2 || $global_show_mapserv == 3 || $global_show_mapserv == 5) : ?>
                 <fieldset class="adminform" id="geodata">
                     <legend><?php echo Text::_('COM_JEM_GEODATA_LEGEND'); ?></legend>
@@ -1129,6 +1135,14 @@ Text::script('JCANCEL');
                     </div>
                 </fieldset>
                 <p>&nbsp;</p>
+            <?php elseif (in_array($global_show_mapserv, [1, 4], true)) : ?>
+                <fieldset class="adminform" id="geodata">
+                    <legend><?php echo Text::_('COM_JEM_GEODATA_LEGEND'); ?></legend>
+                    <dl class="adminformlist jem-dl">
+                        <dt><?php echo $this->form->getLabel('map'); ?></dt>
+                        <dd><?php echo $this->form->getInput('map'); ?></dd>
+                    </dl>
+                </fieldset>
             <?php endif; ?>
             <fieldset>
                 <legend><?php echo Text::_('COM_JEM_EDITVENUE_DESCRIPTION_LEGEND'); ?></legend>

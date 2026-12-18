@@ -29,8 +29,12 @@ class JemViewCategory extends HtmlView
         $app       = Factory::getApplication();
         $jinput    = $app->input;
 
-        $year  = (int)$jinput->getInt('yearID', date("Y"));
-        $month = (int)$jinput->getInt('monthID', date("m"));
+        $currentDate = explode('-', JemHelper::getJoomlaDate());
+        list($year, $month) = JemHelper::normaliseCalendarMonth(
+            $jinput->getInt('yearID', (int) $currentDate[0]),
+            $jinput->getInt('monthID', (int) $currentDate[1])
+        );
+
         $catid = (int)$jinput->getInt('id', 0);
         if (empty($catid)) {
             $catid = (int)$app->getParams()->get('id', 0);
@@ -45,9 +49,7 @@ class JemViewCategory extends HtmlView
             $category = $model->getCategory();
 
             if (empty($category)) {
-                $app->close();
-
-                return;
+                throw new \Exception(Text::_('JGLOBAL_CATEGORY_NOT_FOUND'), 404);
             }
 
             if (!JemFrontendAccess::enforceViewAccess(!empty($category->user_has_access_category), $app)) {
@@ -87,9 +89,7 @@ class JemViewCategory extends HtmlView
             $categoryItem = $categoryModel->getCategory();
 
             if (empty($categoryItem)) {
-                $app->close();
-
-                return;
+                throw new \Exception(Text::_('JGLOBAL_CATEGORY_NOT_FOUND'), 404);
             }
 
             if (!JemFrontendAccess::enforceViewAccess(!empty($categoryItem->user_has_access_category), $app)) {
@@ -99,16 +99,23 @@ class JemViewCategory extends HtmlView
             // Get data from the model
             $model = $this->getModel('CategoryCal');
             $model->setId($catid);
+            $model->setDate(sprintf('%04d-%02d-01', $year, $month));
+            $model->getState();
             $model->setState('list.start',0);
             $model->setState('list.limit',$settings->ical_max_items);
-            $model->setDate(sprintf('%04d-%02d-01', $year, $month));
+            $model->setState('filter.calendar_multiday', false);
 
             $rows = $model->getItems();
 
-            // initiate new CALENDAR
-            $category = $model->getCategories($catid);
+            // Reuse the authorized category, not the categories of an event with the same ID.
+            $categoryName = trim((string) ($categoryItem->catname ?? ''));
+            $categoryName = preg_replace('~[\x00-\x1F\x7F<>:"/\\\\|?*]+~u', '-', $categoryName) ?? '';
+            if ($categoryName === '') {
+                $categoryName = 'category-' . $catid;
+            }
+
             $vcal     = JemHelper::getCalendarTool();
-            $filename = "events_category_" . $category[0]->catname . "_" . $year . str_pad($month, 2, '0', STR_PAD_LEFT) . ".ics";
+            $filename = 'events_category_' . $categoryName . '_' . $year . str_pad($month, 2, '0', STR_PAD_LEFT) . '.ics';
 
             if (!empty($rows)) {
                 foreach ($rows as $row) {

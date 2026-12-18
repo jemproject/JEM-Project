@@ -49,3 +49,27 @@ The editable source of the catalog banner is stored in `assets/banner.svg`.
 - Exclude events and categories that are not available to public email readers.
 - Respect the selected email language when resolving dynamic events.
 - Support automatic campaigns, the "only new" option, and custom layouts.
+
+## Translations
+
+The add-on's own labels and installer messages use `PLG_ACYM_JEM_...` keys.
+Only English is bundled, in `jem/language/en-GB/plg_acym_jem.ini`.
+Copy the entire `jem` directory, including its English `language` directory,
+when installing manually or preparing the AcyMailing catalog archive.
+
+Other translations are distributed in separate JEM language packs. Their
+`plg_acym_jem.ini` file must be installed at
+`administrator/language/<language-tag>/plg_acym_jem.ini`. This shared file is
+loaded for both frontend and backend email editors, using the current user's
+interface language. Missing translations fall back to English.
+
+To customise text without losing it on an update, use Joomla **System >
+Manage > Language Overrides**, select the language and Administrator client,
+and enter the `PLG_ACYM_JEM_...` constant manually if it is not listed.
+For the frontend email editor, create the equivalent Site override.
+
+For example, `PLG_ACYM_JEM_FROM_DATE` and `PLG_ACYM_JEM_TO_DATE` label the
+date interval (German: Von / Bis). Shared `ACYM_...` labels and the date picker
+belong to AcyMailing. The add-on does not change its date format or parser.
+To contribute another language, translate the English INI, keeping constants
+and placeholders unchanged, and include it in the separate language pack.

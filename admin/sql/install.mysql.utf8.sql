@@ -281,6 +281,8 @@ CREATE TABLE IF NOT EXISTS `#__jem_attachments` (
     `ordering` int(11) NOT NULL DEFAULT '0',
     `created` datetime NULL DEFAULT NULL,
     `created_by` int(11) NOT NULL DEFAULT '0',
+    `modified` datetime NULL DEFAULT NULL,
+    `modified_by` int(11) NOT NULL DEFAULT '0',
     `downloads` int(11) unsigned NOT NULL DEFAULT '0',
     `last_download` datetime NULL DEFAULT NULL,
     PRIMARY KEY (`id`)
@@ -368,7 +370,7 @@ CREATE TABLE IF NOT EXISTS `#__jem_special_days` (
   `published` tinyint(1) NOT NULL DEFAULT 1,
   `access` int(10) unsigned NOT NULL DEFAULT 1,
   `ordering` int(11) NOT NULL DEFAULT 0,
-  `created` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created` datetime NULL DEFAULT CURRENT_TIMESTAMP,
   `created_by` int(11) unsigned NOT NULL DEFAULT 0,
   `modified` datetime NULL DEFAULT NULL,
   `modified_by` int(11) unsigned NOT NULL DEFAULT 0,
@@ -428,13 +430,13 @@ INSERT IGNORE INTO `#__jem_config` (`keyname`, `value`) VALUES
 ('showdetails', '1'),
 ('showlinkvenue', '1'),
 ('delivereventsyes', '-2'),
-('datdesclimit', '1000'),
 ('autopubl', '-2'),
 ('deliverlocsyes', '-2'),
 ('autopublocate', '-2'),
 ('showcat', '1'),
 ('catfrowidth', '15%'),
 ('image_filetypes', 'jpg,gif,png,webp'),
+('image_filename_policy', 'unique'),
 ('sizelimit', '200'),
 ('imagehight', '200'),
 ('imagewidth', '200'),
@@ -534,10 +536,8 @@ INSERT IGNORE INTO `#__jem_config` (`keyname`, `value`) VALUES
 ('gddisabled', '1'),
 ('imageenabled', '1'),
 ('attachmentenabled', '1'),
-('frontendpublish','0'),
 ('catlinklist', '1'),
 ('showfroregistra', '2'),
-('showfrounregistra', '2'),
 ('eventedit', '-2'),
 ('eventowner', '0'),
 ('venueedit', '-2'),
@@ -578,7 +578,7 @@ INSERT IGNORE INTO `#__jem_config` (`keyname`, `value`) VALUES
 ('csv_separator', ';'),
 ('csv_delimiter', '"'),
 ('csv_bom', '1'),
-('globalattribs', '{"loglevel":"2","actionlog_enabled":"0","import_additional_blocked_tags":"","import_allow_trusted_iframes":"0","import_trusted_iframe_hosts":"","event_show_online_meeting":"1","event_online_meeting_ics":"1","event_online_meeting_ics_description":"1","event_online_meeting_default_label":"","event_details_layout":"details","event_detail_image_layout":"right","event_detail_image_header_display":"fill","event_detail_image_header_max_height":"420","event_venue_layout":"details","event_show_publish_state":"0","calendar_special_days_enabled":"1","calendar_special_day_types":"Weekend | #d1d5db | 0\\nPublic holiday | #e5e7eb | 0"}'),
+('globalattribs', '{"loglevel":"2","actionlog_enabled":"0","import_additional_blocked_tags":"","import_allow_trusted_iframes":"0","import_trusted_iframe_hosts":"","event_show_online_meeting":"1","event_online_meeting_ics":"1","event_online_meeting_ics_description":"1","event_online_meeting_default_label":"","event_details_layout":"details","event_show_timezone":"1","event_detail_image_layout":"right","event_detail_image_header_display":"fill","event_detail_image_header_max_height":"420","event_venue_layout":"details","event_show_publish_state":"0","calendar_special_days_enabled":"1","calendar_special_day_types":"Weekend | #d1d5db | 0\\nPublic holiday | #e5e7eb | 0"}'),
 ('css', '{"css_backend_usecustom":"0","css_backend_customfile":"","css_calendar_usecustom":"0","css_calendar_customfile":"","css_geostyle_usecustom":"0","css_geostyle_customfile":"","css_googlemap_usecustom":"0","css_googlemap_customfile":"","css_jem_usecustom":"0","css_jem_customfile":"","css_print_usecustom":"0","css_print_customfile":"","css_color_bg_filter":"#ffa500","css_color_bg_h2":"","css_color_bg_jem":"","css_color_bg_table_th":"","css_color_bg_table_td":"","css_color_bg_table_tr_entry2":"","css_color_bg_table_tr_hover":"","css_color_bg_table_tr_featured":"","css_color_border_filter":"","css_color_border_h2":"","css_color_border_table_th":"","css_color_border_table_td":"","css_color_font_h2":"","css_color_font_table_th":"","css_color_font_table_td":"","css_color_font_table_td_a":""}'),
 ('regallowcomments', '0'),
 ('regallowinvitation', '0'),
@@ -855,9 +855,13 @@ INSERT IGNORE INTO `#__jem_categories` (`id`, `parent_id`, `lft`, `rgt`, `level`
 (1, 0, 0, 3, 0, 'root', 'root', 1, 1, NOW(), NULL),
 (2, 1, 1, 2, 1, 'Uncategorised', 'uncategorised', 1, 1, NOW(), 'uncategorised');
 
-INSERT IGNORE INTO `#__jem_types` (`name`, `alias`, `entity`, `color`, `published`, `ordering`, `access`, `language`, `created`, `attribs`) VALUES
-('Weekend', 'weekend', 4, '#d1d5db', 1, 1, 1, '*', NOW(), '{"block_events":0}'),
-('Public holiday', 'public-holiday', 4, '#e5e7eb', 1, 2, 1, '*', NOW(), '{"block_events":0}');
+-- Reuse default Day types when installing over retained data.
+INSERT INTO `#__jem_types` (`name`, `alias`, `entity`, `color`, `published`, `ordering`, `access`, `language`, `created`, `attribs`)
+SELECT 'Weekend', 'weekend', 4, '#d1d5db', 1, 1, 1, '*', CURRENT_TIMESTAMP, '{"block_events":0}' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `#__jem_types` WHERE `entity` = 4 AND `alias` = 'weekend');
+INSERT INTO `#__jem_types` (`name`, `alias`, `entity`, `color`, `published`, `ordering`, `access`, `language`, `created`, `attribs`)
+SELECT 'Public holiday', 'public-holiday', 4, '#e5e7eb', 1, 2, 1, '*', CURRENT_TIMESTAMP, '{"block_events":0}' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `#__jem_types` WHERE `entity` = 4 AND `alias` = 'public-holiday');
 
 INSERT IGNORE INTO `#__jem_special_days` (`id`, `title`, `alias`, `day_type_id`, `day_type`, `start_date`, `end_date`, `weekdays`, `description`, `show_dates`, `published`, `access`, `ordering`, `created`) VALUES
 (1, 'Saturday and Sunday', 'weekend', (SELECT `id` FROM `#__jem_types` WHERE `alias` = 'weekend' AND `entity` = 4 ORDER BY `id` ASC LIMIT 1), 'Weekend', '1900-01-01', '2100-12-31', '0,6', 'Regular weekend days', 0, 1, 1, 1, NOW());

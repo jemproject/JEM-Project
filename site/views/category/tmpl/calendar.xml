@@ -21,6 +21,12 @@
 
     <fields name="params">
         <fieldset name="basic" addfieldpath="/administrator/components/com_jem/models/fields">
+            <field name="show_status_indicators" type="radio" default="1"
+                label="COM_JEM_SHOW_STATUS_INDICATORS" description="COM_JEM_SHOW_STATUS_INDICATORS_DESC"
+                class="btn-group btn-group-yesno">
+                <option value="1">JYES</option>
+                <option value="0">JNO</option>
+            </field>
 <field name="onlyfeatured" type="radio"
                 default="0"
                 label="COM_JEM_DISPLAY_FEATUREDONLY"
@@ -86,6 +92,10 @@
                 <option value="0">JNO</option>
                 <option value="2">COM_JEM_ABOVE</option>
                 <option value="1">COM_JEM_BELOW</option>
+                <option value="3">COM_JEM_BELOW_WITH_VENUES</option>
+                <option value="4">COM_JEM_ABOVE_WITH_VENUES</option>
+                <option value="5">COM_JEM_BELOW_ONLY_VENUES</option>
+                <option value="6">COM_JEM_ABOVE_ONLY_VENUES</option>
             </field>
             <field name="calendar_display_mode" type="list"
                 default="calendar"
@@ -130,10 +140,11 @@
                 <option value="0">JNO</option>
             </field>
             <field name="firstweekday" type="list"
-                default="1"
+                default=""
                 label="COM_JEM_SELECTFIRSTWEEKDAY"
                 description="COM_JEM_SELECTFIRSTWEEKDAYDESC" class="form-select w-auto jem-options-width-auto"
             >
+                <option value="">JGLOBAL_USE_GLOBAL</option>
                 <option value="0">COM_JEM_SUNDAY</option>
                 <option value="1">COM_JEM_MONDAY</option>
             </field>

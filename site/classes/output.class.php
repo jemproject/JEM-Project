@@ -390,7 +390,113 @@ static public function lightbox() {
     }
 
     /**
-     * Builds a PDF link from the current request.
+     * Retain known frontend filters when preparing a print or PDF link.
+     *
+     * Call before routing: the originating Itemid selects the same menu options
+     * and session-filter namespace. Read Input rather than just Uri so submitted
+     * form values are retained too. Destination controls and resolved values win.
+     * Models still validate inputs and enforce menu settings and access.
+     *
+     * @param string $link Internal or current-view URL, optionally HTML-escaped.
+     * @param bool $currentRequest Whether input must override stale query values in the current URI.
+     * @return string URL with known filters, without replaying reset actions.
+     */
+    public static function prepareExportLink(string $link, bool $currentRequest = false): string
+    {
+        $input = Factory::getApplication()->input;
+        $fragment = '';
+        $fragmentOffset = strpos($link, '#');
+        if ($fragmentOffset !== false) {
+            $fragment = substr($link, $fragmentOffset);
+            $link = substr($link, 0, $fragmentOffset);
+        }
+
+        $queryOnly = str_starts_with($link, '&');
+        $parts = explode('?', $link, 2);
+        $path = $queryOnly ? '' : $parts[0];
+        $query = $queryOnly ? substr($link, 1) : ($parts[1] ?? '');
+        parse_str(str_replace('&amp;', '&', $query), $values);
+
+        $filters = [
+            'id' => 'string', 'typeid' => 'string', 'lang' => 'cmd',
+            'filter_search' => 'string', 'filter' => 'int', 'filter_type' => 'int',
+            'filter_typeid' => 'int', 'filter_month' => 'string',
+            'filter_order' => 'cmd', 'filter_order_Dir' => 'word',
+            'filter_country' => 'array', 'show_all_venues' => 'int',
+            'filter_status' => 'int', 'filter_state' => 'string',
+            'filter_day_type' => 'string', 'filter_year' => 'int',
+            'filter_contact_category' => 'int', 'filter_contacts' => 'array',
+            'filter_custom' => 'array',
+            'locid' => 'int', 'catid' => 'int', 'topcat' => 'int',
+            'locids' => 'string', 'catids' => 'string', 'pub' => 'string',
+            'calcats' => 'string', 'calvenues' => 'string', 'calhide' => 'int', 'jemcal' => 'int',
+            'yearID' => 'int', 'monthID' => 'int', 'weekID' => 'int',
+            'show_archived_events' => 'int', 'timeline_days_to_show' => 'int',
+            'mode' => 'cmd', 'jem_timeline_layout' => 'cmd',
+            'jem_map_filter_mode' => 'string', 'jem_map_filter_date' => 'string',
+            'jem_map_filter_step' => 'int',
+            'jem_map_filter_country' => 'string', 'jem_map_filter_city' => 'string',
+            'jem_map_filter_county' => 'string',
+            'jem_map_filter_catid' => 'int',
+        ];
+        foreach ($filters as $name => $type) {
+            if (($currentRequest || !array_key_exists($name, $values)) && $input->exists($name)) {
+                $value = $input->get($name, null, $type);
+                // An empty multiselect must clear remembered values on the next request.
+                $values[$name] = is_array($value) && $value === [] ? [''] : $value;
+            }
+        }
+
+        // A route helper can pick another menu for the same entity. Keep this view's context.
+        if ($input->exists('Itemid')) {
+            $values['Itemid'] = $input->getInt('Itemid', 0);
+        }
+        if (!isset($values['task']) && $input->getCmd('task', '') === 'archive') {
+            $values['task'] = 'archive';
+        }
+        unset($values['filter_reset'], $values['search_reset']);
+
+        return $path . ($queryOnly ? '&' : '?')
+            . http_build_query($values, '', '&', PHP_QUERY_RFC3986) . $fragment;
+    }
+
+    /**
+     * Prepare a print URL without changing the current request or its filter values.
+     *
+     * @param string $link Existing internal or routed URL, optionally HTML-escaped.
+     * @param bool $archive Whether to explicitly retain the archive task.
+     * @return string URL with one print flag and component template parameter.
+     */
+    public static function buildPrintLink(string $link, bool $archive = false): string
+    {
+        $fragment = '';
+        $fragmentOffset = strpos($link, '#');
+        if ($fragmentOffset !== false) {
+            $fragment = substr($link, $fragmentOffset);
+            $link = substr($link, 0, $fragmentOffset);
+        }
+
+        // Keep Joomla's "&option=..." query-only form for the existing route helper.
+        $queryOnly = str_starts_with($link, '&');
+        $parts = explode('?', $link, 2);
+        $path = $queryOnly ? '' : $parts[0];
+        $query = $queryOnly ? substr($link, 1) : ($parts[1] ?? '');
+        parse_str(str_replace('&amp;', '&', $query), $values);
+        $values['print'] = 1;
+        $values['tmpl'] = 'component';
+        if ($archive) {
+            $values['task'] = 'archive';
+        }
+
+        // Do not decode the rebuilt query: &, + and # may belong to a filter value.
+        return $path . ($queryOnly ? '&' : '?')
+            . http_build_query($values, '', '&', PHP_QUERY_RFC3986) . $fragment;
+    }
+
+    /**
+     * Builds a PDF link, preserving the source Day layout before selecting the raw PDF layout.
+     *
+     * @return string Export URL without modifying the shared request URI.
      */
     static protected function buildCurrentPdfLink()
     {
@@ -398,12 +504,28 @@ static public function lightbox() {
         // edit/add return URLs rendered after the PDF button.
         $uri = clone Uri::getInstance();
         $query = $uri->getQuery(true);
+        $app = Factory::getApplication();
+        $input = $app->input;
+
+        // Resolved input also covers SEF routes whose layout is absent from the visible query.
+        if ($input->getCmd('option', '') === 'com_jem' && $input->getCmd('view', '') === 'day') {
+            $menuitem = $app->getMenu()->getActive();
+            $isDayMenu = $menuitem
+                && ($menuitem->query['option'] ?? '') === 'com_jem'
+                && ($menuitem->query['view'] ?? '') === 'day';
+            $menuLayout = $isDayMenu ? (string) ($menuitem->query['layout'] ?? 'default') : 'default';
+            $sourceLayout = $input->getCmd('layout', $menuLayout);
+
+            // An explicit ordinary layout must override an active Timeline menu, too.
+            $query['day_pdf_layout'] = $sourceLayout === 'timeline' ? 'timeline' : 'default';
+        }
+
         $query['format'] = 'raw';
         $query['layout'] = 'pdf';
         unset($query['print'], $query['tmpl']);
         $uri->setQuery($query);
 
-        return $uri->toString(array('path', 'query'));
+        return self::prepareExportLink($uri->toString(array('path', 'query')), true);
     }
 
     /**
@@ -698,7 +820,8 @@ static public function lightbox() {
                 //button in view
                 $overlib = Text::_('COM_JEM_PRINT_DESC');
                 $text = Text::_('COM_JEM_PRINT');
-                $output = '<a href="' . self::escapeLinkAttribute($print_link . '&tmpl=component') . '" ' . self::tooltip($text, $overlib, 'editlinktip', 'bottom')
+                $print_link = self::buildPrintLink((string) $print_link);
+                $output = '<a href="' . self::escapeLinkAttribute($print_link) . '" ' . self::tooltip($text, $overlib, 'editlinktip', 'bottom')
                         . ' onclick="window.open(this.href,\'win2\',\'' . $status . '\'); return false;">' . $image . '</a>';
             }
             return $output;
@@ -795,7 +918,7 @@ static public function lightbox() {
 
         if ($settings->get('global_show_icons')) {
             $image = jemhtml::icon(
-                'com_jem/emailButton.webp',
+                'com_jem/emailButton.svg',
                 'fa fa-fw fa-lg fa-envelope jem-mailbutton',
                 Text::_('COM_JEM_INVITE_BY_EMAIL'),
                 null,
@@ -852,7 +975,7 @@ static public function lightbox() {
         if ($settings->get('global_show_icons')) {
             $image = jemhtml::icon(
                 'com_jem/shareButton.svg',
-                'fa fa-fw fa-lg fa-share-alt jem-sharebutton',
+                'fa fa-fw fa-lg fa-link jem-sharebutton',
                 $text,
                 null,
                 !$app->isClient('site')
@@ -1154,6 +1277,25 @@ static public function lightbox() {
         return JemVenueMapPolicy::resolve($display, $globalMapService, $allowMenuOverride);
     }
 
+    private static function googleMapsDomain(string $domain): string
+    {
+        $domain = strtolower(trim($domain));
+
+        return preg_match('/^[a-z]{2,6}(?:\.[a-z]{2})?$/D', $domain) ? $domain : 'com';
+    }
+
+    /**
+     * Build the external Google Maps link for a coordinate pair or address.
+     */
+    public static function googleMapsSearchUrl(string $query, string $domain = 'com', string $language = 'en'): string
+    {
+        return 'https://www.google.' . self::googleMapsDomain($domain) . '/maps/search/?' . http_build_query([
+            'api' => 1,
+            'query' => $query,
+            'hl' => trim($language) ?: 'en',
+        ], '', '&', PHP_QUERY_RFC3986);
+    }
+
     /**
      * Creates the map output.
      *
@@ -1263,31 +1405,40 @@ static public function lightbox() {
         switch ($mapserv)
         {
             case 1:
-                // google map link
-                if ($hasCoordinates) {
-                    $url = 'https://maps.google.'.$paramGet($params, $tld, 'com').'/maps?hl='.$paramGet($params, $lg, 'en').'&q=loc:'.$data->latitude.',+'.$data->longitude.'&amp;ie=UTF8&amp;t=m&amp;z=14&amp;iwloc=B';
-                } else {
-                $url = 'https://www.google.'.$paramGet($params, $tld, 'com').'/maps/place/'.htmlentities($data->street.',+'.$data->postalCode.'+'.$data->city.'+'.$data->country).'?hl='.$paramGet($params, $lg, 'en').'+('.$data->venue.')'; }
-
+            case 2:
+                $domain = self::googleMapsDomain((string) $paramGet($params, $tld, 'com'));
+                $language = trim((string) $paramGet($params, $lg, 'en')) ?: 'en';
+                $address = $hasAddress ? implode(', ', [
+                    trim($data->street),
+                    trim($data->postalCode) . ' ' . trim($data->city),
+                    trim($data->country),
+                ]) : '';
+                $query = $hasCoordinates ? $latitude . ',' . $longitude : $address;
                 $label = Text::sprintf('COM_JEM_LINK_TO_GOOGLE_MAP', $data->venue);
+
+                if ((int) $mapserv === 2) {
+                    // Google can draw a coordinate pin without providing a place details card.
+                    $embedUrl = 'https://maps.google.' . $domain . '/maps?' . http_build_query([
+                        'hl' => $language,
+                        'q' => $hasAddress ? $address : $query,
+                        'z' => $hasCoordinates ? 14 : 15,
+                        'output' => 'embed',
+                    ], '', '&', PHP_QUERY_RFC3986);
+                    $output = '<div class="venue_map"><iframe width="500" height="250" src="'
+                        . self::escapeHtmlAttribute($embedUrl) . '" title="' . self::escapeHtmlAttribute($label)
+                        . '" frameborder="0" scrolling="no" marginheight="0" marginwidth="0"></iframe></div>';
+                    break;
+                }
+
+                $url = self::googleMapsSearchUrl($query, $domain, $language);
                 $output = $renderVenueMapLink($url, $label);
                 if ($output === null) {
-                    $message = Text::_('COM_JEM_MAP').':';
-                    $attributes = ' rel="{handler: \'iframe\', size: {x: 800, y: 500}}" latitude="" longitude=""';
-                    $output = '<dt class="venue_mapicon">'.$message.'</dt><dd class="venue_mapicon"><a class="flyermodal mapicon jem-map-button" title="'.Text::_('COM_JEM_MAP').'" target="_blank" href="'.$url.'"'.$attributes.'>'.$mapimage.'&nbsp;'.$label.'</a></dd>';
+                    $message = self::escapeHtmlAttribute(Text::_('COM_JEM_MAP'));
+                    $output = '<dt class="venue_mapicon">' . $message . ':</dt><dd class="venue_mapicon">'
+                        . '<a class="flyermodal mapicon jem-map-button" title="' . $message . '" target="_blank" rel="noopener" href="'
+                        . self::escapeHtmlAttribute($url) . '">' . $mapimage . '&nbsp;'
+                        . htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</a></dd>';
                 }
-                break;
-
-            case 2:
-                // include iframe
-                if ($hasCoordinates) {
-                    $url = 'https://maps.google.'.$paramGet($params, $tld, 'com').'/maps?width=100%25&amp;height=600&amp;hl='.$paramGet($params, $lg, 'en').'&q=loc:'.$data->latitude.',+'.$data->longitude.'&amp;ie=UTF8&amp;t=m&amp;z=14&amp;iwloc=B&amp;output=embed';
-                }
-                else {
-                    $url = 'https://maps.google.'.$paramGet($params, $tld, 'com').'/maps?hl='.$paramGet($params, $lg, 'en').'&q='.urlencode($data->street.',+'.$data->postalCode.'+'.$data->city.'+'.$data->country).'&ie=UTF8&z=15&iwloc=B&output=embed';
-                }
-
-                $output = '<div class="venue_map"><iframe width="500" height="250" src="'.$url.'" frameborder="0" scrolling="no" marginheight="0" marginwidth="0" ></iframe></div>';
                 break;
 
             case 3:
@@ -1580,6 +1731,114 @@ static public function lightbox() {
         }
 
         return 'instock';
+    }
+
+    /**
+     * Prepare one batch of event indicators, including nested category/programme rows.
+     * Disabled indicators are explicitly prepared so legacy list badges respect No.
+     *
+     * @param array       $items    Event rows or groups containing events.
+     * @param bool        $enabled Whether this surface displays indicators.
+     * @param object|null $settings Optional JEM settings.
+     * @param int|null    $now      Optional timestamp for deterministic evaluation.
+     *
+     * @return void
+     */
+    public static function prepareEventStatusItems(array $items, bool $enabled, $settings = null, $now = null): void
+    {
+        $events = array();
+        $collect = static function ($items) use (&$collect, &$events) {
+            foreach ((array) $items as $item) {
+                if (!is_object($item)) {
+                    continue;
+                }
+                if (property_exists($item, 'title') && property_exists($item, 'dates')) {
+                    $events[spl_object_id($item)] = $item;
+                }
+                foreach (array('events', 'child_events') as $property) {
+                    if (!empty($item->$property) && is_array($item->$property)) {
+                        $collect($item->$property);
+                    }
+                }
+            }
+        };
+        $collect($items);
+        $events = array_values($events);
+        foreach ($events as $event) {
+            $event->event_status_indicators_prepared = true;
+            $event->module_event_status = null;
+            $event->event_status_indicator_image_available = false;
+            $event->event_status_indicator_on_image = false;
+            $event->event_status_indicator_badge_rendered = false;
+        }
+        if ($enabled && $events !== array()) {
+            self::prepareModuleEventStatuses($events, $settings, $now);
+        }
+    }
+
+    /**
+     * Apply the current view's menu option to HTML and PDF event collections.
+     *
+     * @param array  $items  Event rows, possibly grouped by category.
+     * @param object $params Effective component/menu parameters.
+     * @param string $view   Current view name.
+     * @param string $layout Current layout name.
+     *
+     * @return void
+     */
+    public static function prepareViewEventStatuses(array $items, $params, string $view, string $layout = 'default'): void
+    {
+        if ($layout === 'pdf') {
+            $app = Factory::getApplication();
+            $menu = $app->getMenu()->getActive();
+            $layout = JemHelper::isActiveMenuView($view) ? (string) ($menu->query['layout'] ?? 'default') : 'default';
+            $dayLayout = $app->input->getCmd('day_pdf_layout', '');
+            if ($view === 'day' && in_array($dayLayout, array('default', 'timeline', 'timetable', 'venueboard'), true)) {
+                $layout = $dayLayout;
+            }
+        }
+        $legacy = array('category', 'day', 'event', 'eventslist', 'search', 'typeevents', 'venue');
+        $default = in_array($view, $legacy, true) ? 0 : 1;
+        if ($layout === 'calendar' || ($view === 'day' && in_array($layout, array('timetable', 'venueboard'), true))) {
+            $default = 1;
+        }
+        $enabled = JemHelper::isActiveMenuView($view) && is_object($params) && method_exists($params, 'get')
+            ? (int) $params->get('show_status_indicators', $default) : $default;
+        self::prepareEventStatusItems($items, $enabled === 1);
+        if ($enabled === 1 && (int) (JemHelper::config()->module_status_ribbons ?? 1)) {
+            JemHelper::loadModuleStatusAssets();
+        }
+    }
+
+    /**
+     * Return the prepared indicator's plain translated label for tooltips and PDF.
+     *
+     * @param object $event Prepared event row.
+     *
+     * @return string Empty when no indicator applies.
+     */
+    public static function eventStatusLabel($event): string
+    {
+        return !empty($event->module_event_status['label'])
+            ? Text::_($event->module_event_status['label']) : '';
+    }
+
+    /**
+     * Display an exceptional event state in operational reservation screens.
+     * This information remains visible independently of optional listing indicators.
+     *
+     * @param object $event Event or registration row carrying event_status.
+     *
+     * @return string Escaped status notice, or an empty string for scheduled events.
+     */
+    public static function eventStatusNotice($event): string
+    {
+        $status = self::getEventStatusPresentation($event);
+        if ($status['status'] === 'scheduled') {
+            return '';
+        }
+        return '<span class="jem-event-state-badge ' . htmlspecialchars($status['class'], ENT_QUOTES, 'UTF-8') . '">'
+            . htmlspecialchars(Text::_($status['label']), ENT_QUOTES, 'UTF-8') . '</span>';
     }
 
     /**
@@ -2047,7 +2306,7 @@ static public function lightbox() {
         $output = '';
         if ($includeMicrodata) {
             $output .= '<meta itemprop="eventStatus" content="' . htmlspecialchars($eventStatusOption['schema'], ENT_QUOTES, 'UTF-8') . '" />';
-            $eventUrl = !empty($event->slug) ? Route::_(JemHelperRoute::getEventRoute($event->slug)) : '';
+            $eventUrl = !empty($event->slug) ? Route::_(JemHelperRoute::getEventRoute($event->slug), false) : '';
             $output .= '<span itemprop="offers" itemscope itemtype="https://schema.org/Offer" hidden>';
             if ($eventUrl) {
                 $output .= '<link itemprop="url" href="' . htmlspecialchars($eventUrl, ENT_QUOTES, 'UTF-8') . '" />';
@@ -2189,44 +2448,30 @@ static public function lightbox() {
         return $type;
     }
 
+    /**
+     * Resolve a Type label without changing its identity or language availability.
+     *
+     * @param object $type   Type record, possibly using aliased property names.
+     * @param string $prefix Prefix of the selected Type columns.
+     * @param string $field  Translatable field (name or description).
+     * @return string Current-language text, or the original text when unavailable.
+     */
     static public function getTypeTranslationValue($type, $prefix, $field)
     {
-        $translationsProperty = $prefix . 'translations';
-        $languagesProperty = $prefix . 'translation_languages';
-        $baseLanguageProperty = $prefix . 'base_language';
-        $fallbackProperty = $prefix . $field;
+        $original = trim((string) ($type->{$prefix . $field} ?? ''));
+        $baseLanguage = trim((string) ($type->{$prefix . 'base_language'} ?? ''));
+        $language = Factory::getApplication()->getLanguage()->getTag();
 
-        $translations = json_decode((string) ($type->{$translationsProperty} ?? ''), true);
-        if (!is_array($translations)) {
-            $translations = array();
+        if ($language === $baseLanguage) {
+            return $original;
         }
 
-        $currentLanguage = Factory::getApplication()->getLanguage()->getTag();
-        $defaultLanguage = (string) ComponentHelper::getParams('com_languages')->get('site', '');
-        $baseLanguage = trim((string) ($type->{$baseLanguageProperty} ?? ''));
-        $savedLanguages = array_filter(array_map('trim', explode(',', (string) ($type->{$languagesProperty} ?? ''))));
-        $fallbackValue = trim((string) ($type->{$fallbackProperty} ?? ''));
+        $translations = json_decode((string) ($type->{$prefix . 'translations'} ?? ''), true);
+        $translation = is_array($translations) ? ($translations[$language] ?? null) : null;
+        $value = is_array($translation) ? ($translation[$field] ?? '') : '';
+        $value = is_string($value) ? trim($value) : '';
 
-        $fallbackOrder = array($currentLanguage, $defaultLanguage, 'en-GB');
-        $fallbackOrder = array_merge($fallbackOrder, $savedLanguages, array_keys($translations));
-
-        foreach ($fallbackOrder as $language) {
-            $language = trim((string) $language);
-            if ($fallbackValue !== '' && $baseLanguage !== '' && $language === $baseLanguage) {
-                return $fallbackValue;
-            }
-
-            if ($language === '' || empty($translations[$language]) || !is_array($translations[$language])) {
-                continue;
-            }
-
-            $value = trim((string) ($translations[$language][$field] ?? ''));
-            if ($value !== '') {
-                return $value;
-            }
-        }
-
-        return $fallbackValue;
+        return $value !== '' ? $value : $original;
     }
 
     /**

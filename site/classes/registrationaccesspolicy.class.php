@@ -7,6 +7,8 @@
 
 defined('_JEXEC') or die;
 
+require_once __DIR__ . '/registrationtransition.class.php';
+
 /**
  * Immutable result of a frontend self-registration access check.
  */
@@ -57,6 +59,121 @@ final class JemRegistrationAccessPolicy
     public const INVITATION_REQUIRED = 'invitation_required';
     public const REGISTRATION_NOT_FOUND = 'registration_not_found';
     public const CANCELLATION_CLOSED = 'cancellation_closed';
+
+
+    /**
+     * Return the explanation for an event whose bookings are suspended.
+     *
+     * @param object|array|null $event Authoritative event data.
+     * @return string Language key, or an empty string when the status permits bookings.
+     */
+    public static function eventStatusMessage($event): string
+    {
+        $event = is_array($event) ? (object) $event : $event;
+        $status = strtolower(trim((string) self::value($event, 'event_status', '')));
+
+        return array(
+            'cancelled' => 'COM_JEM_EVENT_REGISTRATION_CANCELLED',
+            'postponed' => 'COM_JEM_EVENT_REGISTRATION_POSTPONED',
+        )[$status] ?? '';
+    }
+
+    /**
+     * Check publication before creating or delivering an invitation.
+     *
+     * @param object|array|null $event Authoritative event, or null before its first save.
+     * @param string|null $now UTC SQL datetime; defaults to the current instant.
+     * @return string Explanation key, or an empty string when invitations are allowed.
+     */
+    public static function invitationEventMessage($event, ?string $now = null): string
+    {
+        $event = is_array($event) ? (object) $event : $event;
+        $now = $now ?? gmdate('Y-m-d H:i:s');
+        $up = (string) self::value($event, 'publish_up', '');
+        $down = (string) self::value($event, 'publish_down', '');
+        if ((int) self::value($event, 'published', 0) !== 1
+            || ($up !== '' && $up !== '0000-00-00 00:00:00' && $up > $now)
+            || ($down !== '' && $down !== '0000-00-00 00:00:00' && $down <= $now)) {
+            return 'COM_JEM_INVITATION_PUBLISH_FIRST';
+        }
+
+        return self::eventStatusMessage($event);
+    }
+
+    /**
+     * Identify new invitations without blocking withdrawal or edits to existing records.
+     *
+     * @param object|null $before Stored registration.
+     * @param object $after Proposed registration.
+     * @return bool Whether this operation creates, reactivates or extends an invitation.
+     */
+    public static function addsInvitation($before, $after): bool
+    {
+        return (int) ($after->status ?? -1) === 0 && (!is_object($before)
+            || (int) ($before->status ?? -1) !== 0
+            || (int) ($before->uid ?? 0) !== (int) ($after->uid ?? 0)
+            || (int) ($before->event ?? 0) !== (int) ($after->event ?? 0)
+            || (int) ($after->places ?? 0) > (int) ($before->places ?? 0));
+    }
+
+    /**
+     * Identify new reservations, extra places, reactivations and promotions.
+     * Cancellations, reductions and non-booking edits preserve existing records.
+     *
+     * @param object|null $before Stored registration before this operation.
+     * @param object $after Normalised registration proposed by this operation.
+     * @return bool Whether the change requires an event that accepts bookings.
+     */
+    public static function addsReservation($before, $after): bool
+    {
+        $newStatus = JemRegistrationTransition::logicalStatus($after);
+        if (!in_array($newStatus, array(1, 2), true)) {
+            return false;
+        }
+
+        $oldStatus = JemRegistrationTransition::logicalStatus($before);
+
+        return !is_object($before)
+            || !in_array($oldStatus, array(1, 2), true)
+            || (int) ($before->uid ?? 0) !== (int) ($after->uid ?? 0)
+            || max(1, (int) ($after->places ?? 1)) > max(1, (int) ($before->places ?? 1))
+            || ($oldStatus === 2 && $newStatus === 1);
+    }
+
+    /**
+     * Detect a changed date or time saved without confirming a postponed event.
+     *
+     * @param object|null $before Previously stored event.
+     * @param array $after Normalised submitted fields; omitted fields retain their values.
+     * @return bool Whether the editor needs a reminder to select Rescheduled.
+     */
+    public static function postponedScheduleChanged($before, array $after): bool
+    {
+        if (!is_object($before)) {
+            return false;
+        }
+        $status = $after['event_status'] ?? self::value($before, 'event_status', '');
+        if (strtolower(trim((string) $status)) !== 'postponed') {
+            return false;
+        }
+
+        foreach (array('dates', 'enddates', 'times', 'endtimes') as $field) {
+            if (!array_key_exists($field, $after)) {
+                continue;
+            }
+            $oldValue = (string) self::value($before, $field, '');
+            $newValue = (string) $after[$field];
+            if (in_array($field, array('times', 'endtimes'), true)) {
+                $oldValue = preg_match('/^\d{2}:\d{2}$/D', $oldValue) ? $oldValue . ':00' : $oldValue;
+                $newValue = preg_match('/^\d{2}:\d{2}$/D', $newValue) ? $newValue . ':00' : $newValue;
+            }
+            if ($oldValue !== $newValue) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * Resolve a registration window without trusting the rendered form.
@@ -120,7 +237,7 @@ final class JemRegistrationAccessPolicy
     /**
      * Decide whether a frontend user may register or cancel their own place.
      *
-     * Positive responses create or update a reservation and therefore require
+     * Positive responses and initial negative answers require
      * a currently published, viewable event plus all registration settings.
      * A cancellation only releases an existing row owned by the current user;
      * it remains possible after visibility changes so capacity is not trapped.
@@ -147,11 +264,7 @@ final class JemRegistrationAccessPolicy
             return self::deny(self::AUTHENTICATION_REQUIRED, 'JERROR_ALERTNOAUTHOR');
         }
 
-        if ($status < 0) {
-            if (!self::hasOwnedRegistration($registration)) {
-                return self::deny(self::REGISTRATION_NOT_FOUND, 'COM_JEM_REGISTRATION_NOT_FOUND');
-            }
-
+        if ($status < 0 && self::hasOwnedRegistration($registration)) {
             $currentStatus = (int) self::value($registration, 'status', 0);
             if (in_array($currentStatus, array(1, 2), true) && !$unregistrationOpen) {
                 return self::deny(self::CANCELLATION_CLOSED, 'COM_JEM_ERROR_ANNULATION_NOT_ALLOWED');
@@ -160,12 +273,23 @@ final class JemRegistrationAccessPolicy
             return self::allow();
         }
 
+        // A first "not attending" answer is not a cancellation. It must be
+        // explicitly requested by the event and pass the normal access checks.
+        if ($status < 0 && !(bool) self::value($event, 'requestanswer', false)) {
+            return self::deny(self::REGISTRATION_NOT_FOUND, 'COM_JEM_REGISTRATION_NOT_FOUND');
+        }
+
         if (!$publishedNow || !self::eventIsViewable($event)) {
             return self::deny(self::EVENT_NOT_VIEWABLE, 'COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND');
         }
 
         if (!self::registrationIsEnabled($settings, $event)) {
             return self::deny(self::REGISTRATION_DISABLED, 'COM_JEM_EVENT_REGISTRATION_CLOSED');
+        }
+
+        $statusMessage = self::eventStatusMessage($event);
+        if ($statusMessage !== '') {
+            return self::deny(self::REGISTRATION_CLOSED, $statusMessage);
         }
 
         if (!$registrationOpen) {

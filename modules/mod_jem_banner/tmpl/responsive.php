@@ -207,6 +207,16 @@ $wa->addInlineStyle($css);
                                         <?php echo $item->catname; ?>
                                     </div>
                                 <?php endif; ?>
+
+                                <?php if ((int) $params->get('showtype', 1) === 1 && !empty($item->typename)) : ?>
+                                    <div class="event-type">
+                                        <?php if (!empty($item->typelink)) : ?>
+                                            <a href="<?php echo htmlspecialchars($item->typelink, ENT_QUOTES, 'UTF-8', false); ?>"><?php echo $item->typename; ?></a>
+                                        <?php else : ?>
+                                            <?php echo $item->typename; ?>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
                                 <div itemprop="location" itemscope itemtype="https://schema.org/Place" style="display:none;">
                                     <meta itemprop="name" content="<?php echo $item->venue; ?>" />
                                     <div itemprop="address" itemscope itemtype="https://schema.org/PostalAddress" style="display:none;">
@@ -221,10 +231,14 @@ $wa->addInlineStyle($css);
                             <?php if (($showflyer == 1) && !empty($item->eventimage)) : ?>
                                 <div class="jem-eventimg-banner jem-module-event-status-image jem-module-event-status-image--inline"<?php echo $item->eventimagecontainerstyle !== '' ? ' style="'.$item->eventimagecontainerstyle.'"' : ''; ?>>
                                     <?php $class = ($showcalendar == 1) ? 'image-preview' : 'image-preview2'; ?>
-                                    <a href="<?php echo ($flyer_link_type == 2) ? $item->eventlink : $item->eventimageorig; ?>" class="flyermodal" rel="<?php echo $modal;?>"
+                                    <?php if (!empty($item->flyerlink)) : ?>
+                                    <a href="<?php echo htmlspecialchars($item->flyerlink, ENT_QUOTES, 'UTF-8', false); ?>" class="flyermodal" rel="<?php echo $modal;?>"
                                        title="<?php echo ($flyer_link_type == 2) ? $item->fulltitle : Text::_('COM_JEM_CLICK_TO_ENLARGE'); ?> " data-title="<?php echo $item->title; ?>">
+                                    <?php endif; ?>
                                         <img class="<?php echo $class; ?>" src="<?php echo $item->eventimagedisplay; ?>"<?php echo $item->eventimagestyle !== '' ? ' style="'.$item->eventimagestyle.'"' : ''; ?> alt="<?php echo $item->title; ?>" itemprop="image" />
+                                    <?php if (!empty($item->flyerlink)) : ?>
                                     </a>
+                                    <?php endif; ?>
                                     <?php echo JemOutput::moduleEventStatusRibbon($item); ?>
                                 </div>
                             <?php endif; ?>

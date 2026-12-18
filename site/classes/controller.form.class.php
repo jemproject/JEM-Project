@@ -8,12 +8,73 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Response\JsonResponse;
+
 use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
 use Joomla\CMS\Language\Text;
 
 abstract class JemControllerForm extends FormController
 {
+    /**
+     * Preview the recurrence decision for an authorised editor; never save data.
+     *
+     * @return void JSON response containing counts, permissions and a fingerprint.
+     */
+    public function recurrencePreview()
+    {
+        $this->checkToken();
+        $data = $this->input->post->get('jform', [], 'array');
+        $model = $this->getModel();
+        if (!method_exists($model, 'previewRecurrenceChange') || !$this->allowEdit($data, 'id')) {
+            throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+        }
+        \JemHelper::setNoStoreHeaders();
+        $this->app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $this->app->sendHeaders();
+        try {
+            $form = $model->getForm($data, false);
+            if (!$form) {
+                throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_FORM_LOAD'));
+            }
+
+            // New clients send explicit ISO dates; older clients retain the editor filters.
+            $isoDates = $this->input->post->getString('jem_recurrence_date_format', '') === 'iso';
+            foreach (['dates', 'enddates', 'recurrence_limit_date'] as $name) {
+                if (!array_key_exists($name, $data)) {
+                    continue;
+                }
+                $field = $form->getField($name);
+                if (!$field) {
+                    throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_FORM_LOAD'));
+                }
+                if ($isoDates) {
+                    $value = $data[$name];
+                    if (
+                        !is_string($value) || ($value !== '' && (
+                            !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value)
+                            || !JemHelper::isValidCalendarDate($value, 'Y-m-d')
+                        ))
+                    ) {
+                        throw new RuntimeException(Text::sprintf('COM_JEM_EVENT_ERROR_INVALID_DATE', $field->title));
+                    }
+                } else {
+                    // Filter directly: an empty date must not become an XML default.
+                    $data[$name] = $field->filter($data[$name]);
+                    if ($data[$name] === false) {
+                        throw new RuntimeException(Text::sprintf('COM_JEM_EVENT_ERROR_INVALID_DATE', $field->title));
+                    }
+                }
+            }
+
+            echo new JsonResponse($model->previewRecurrenceChange($data));
+        } catch (\Throwable $error) {
+            echo new JsonResponse($error);
+        }
+        $this->app->close();
+    }
+
+
     /**
      * Require an authenticated frontend identity.
      *

@@ -47,6 +47,7 @@ if (JemHelper::jemStringContains($params->get('moduleclass_sfx'), $imageheigthst
 }
 
 $document = Factory::getApplication()->getDocument();
+$highlightFeatured = (bool) $params->get('highlight_featured', 0);
 $showCategory = ((int) $params->get('showcategory', 1) === 1) && !JemHelper::jemStringContains($params->get('moduleclass_sfx'), 'jem-nocats');
 $showVenue = ((int) $params->get('showvenue', 1) === 1) && !JemHelper::jemStringContains($params->get('moduleclass_sfx'), 'jem-novenue');
 $css = '
@@ -91,7 +92,7 @@ $document->addStyleDeclaration($css);
             && strpos($item->venueimage, 'blank.webp') === false;
         $statusOnVenueImage = !$hasEventImage && $hasVenueImage;
         ?>
-        <?php if (!empty($item->featured)) :   ?>
+        <?php if ($highlightFeatured && !empty($item->featured)) :   ?>
             <li itemprop="event" itemscope itemtype="https://schema.org/Event" class="jem-event jem-row jem-justify-start jem-featured <?php echo ' event_id'.$item->eventid; ?>" <?php if ($params->get('linkevent') == 1 && (!$isSafari)) : echo 'onclick="location.href=\''.$item->eventlink.'\'"'; endif; ?> >
         <?php else : ?>
             <li itemprop="event" itemscope itemtype="https://schema.org/Event" class="jem-event jem-row jem-justify-start <?php echo ' event_id'.$item->eventid; ?>" <?php if ($params->get('linkevent') == 1 && (!$isSafari)) : echo 'onclick="location.href=\''.$item->eventlink.'\'"'; endif; ?> >
@@ -102,7 +103,7 @@ $document->addStyleDeclaration($css);
                     <a href="<?php echo $item->eventlink; ?>" ><?php echo $item->title; ?></a>
                     <?php echo JemOutput::recurrenceicon($item); ?>
                     <?php echo JemOutput::publishstateicon($item); ?>
-                    <?php if (!empty($item->featured)) :?>
+                    <?php if ($highlightFeatured && !empty($item->featured)) :?>
                         <i class="jem-featured-icon fa fa-exclamation-circle" aria-hidden="true"></i>
                     <?php endif; ?>
                     <?php if (!$hasEventImage && !$hasVenueImage) : ?>
@@ -113,7 +114,7 @@ $document->addStyleDeclaration($css);
             <?php elseif ($params->get('linkevent') == 0) : //Display title as title of jem-event without link ?>
                 <h4 itemprop="name" title="<?php echo Text::_('COM_JEM_TABLE_TITLE').': '.$item->fulltitle; ?>">
                     <?php echo $item->title . JemOutput::recurrenceicon($item) . JemOutput::publishstateicon($item); ?>
-                    <?php if (!empty($item->featured)) :?>
+                    <?php if ($highlightFeatured && !empty($item->featured)) :?>
                         <i class="jem-featured-icon fa fa-exclamation-circle" aria-hidden="true"></i>
                     <?php endif; ?>
                     <?php if (!$hasEventImage && !$hasVenueImage) : ?>

@@ -17,17 +17,18 @@ final class EventDateValidationTest extends JoomlaTestCase
 {
     protected function setUp(): void
     {
-        self::bootJoomlaSite();
-
-        $language = Factory::getContainer()
-            ->get(LanguageFactoryInterface::class)
-            ->createLanguage('en-GB', false);
-        Factory::getApplication()->loadLanguage($language);
-        $language->load('com_jem', JEM_TEST_ROOT . '/site', 'en-GB', true);
+        // Use this checkout through installation-shaped paths, never mix installed JEM classes.
+        if (!is_file((string) getenv('JEM_TEST_JOOMLA_ROOT') . '/libraries/vendor/autoload.php')) {
+            self::markTestSkipped('Set JEM_TEST_JOOMLA_ROOT to Joomla.');
+        }
+        require JEM_TEST_ROOT . '/tests/Support/specialday_calendar_bootstrap.php';
 
         if (!class_exists('JemHelper')) {
             require_once JEM_TEST_ROOT . '/site/helpers/helper.php';
         }
+        // Capture validation diagnostics without writing to the installed site's logs.
+        (new ReflectionProperty(JemLog::class, 'loggerAdded'))->setValue(null, true);
+        \Joomla\CMS\Log\Log::addLogger(['logger' => 'callback', 'callback' => static function ($entry): void {}]);
     }
 
     public function testExactCalendarDateValidationRejectsRolloverDates(): void
@@ -40,6 +41,39 @@ final class EventDateValidationTest extends JoomlaTestCase
         self::assertFalse(JemHelper::isValidCalendarDate('2027-00-10'));
         self::assertFalse(JemHelper::isValidCalendarDate('2027-10-00'));
         self::assertFalse(JemHelper::isValidCalendarDate(''));
+    }
+
+    public function testCalendarMonthValidationRejectsMalformedRequestValues(): void
+    {
+        self::assertSame(array(2026, 10, true), JemHelper::normaliseCalendarMonth(2026, 10));
+
+        $normalised = JemHelper::normaliseCalendarMonth(810337805, -365803542);
+        $currentDate = explode('-', JemHelper::getJoomlaDate());
+
+        self::assertSame((int) $currentDate[0], $normalised[0]);
+        self::assertSame((int) $currentDate[1], $normalised[1]);
+        self::assertFalse($normalised[2]);
+    }
+
+    public function testCalendarMonthValidationRejectsOutOfRangeValues(): void
+    {
+        self::assertFalse(JemHelper::normaliseCalendarMonth(0, 10)[2]);
+        self::assertTrue(JemHelper::normaliseCalendarMonth(2100, 10)[2]);
+        self::assertFalse(JemHelper::normaliseCalendarMonth(2101, 10)[2]);
+        self::assertFalse(JemHelper::normaliseCalendarMonth(2026, 0)[2]);
+        self::assertFalse(JemHelper::normaliseCalendarMonth(2026, 13)[2]);
+    }
+
+    public function testCalendarModelDateRejectsMalformedValuesWithoutParsingErrors(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/models/eventslist.php';
+
+        $model = (new ReflectionClass(JemModelEventslist::class))->newInstanceWithoutConstructor();
+        $resolve = new ReflectionMethod(JemModelEventslist::class, 'getCalendarMonthDate');
+
+        self::assertSame('2026-10-01', $resolve->invoke($model, '2026-10-01')->format('Y-m-d'));
+        self::assertSame(JemHelper::getJoomlaDate(), $resolve->invoke($model, array('invalid'))->format('Y-m-d'));
+        self::assertSame(JemHelper::getJoomlaDate(), $resolve->invoke($model, '2101-01-01')->format('Y-m-d'));
     }
 
     /**
@@ -65,8 +99,9 @@ final class EventDateValidationTest extends JoomlaTestCase
     {
         $field = $this->calendarField($fieldPath);
 
-        $this->expectException(Exception::class);
-        $field->filter('2027-02-29');
+        $filtered = $field->filter('2027-02-29');
+        self::assertFalse($filtered);
+        self::assertInstanceOf(RuntimeException::class, $field->validate($filtered));
     }
 
     private function calendarField(string $fieldPath): object

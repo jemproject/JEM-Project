@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+require_once dirname(__DIR__, 2) . '/helpers/detailmenu.php';
+
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\Factory;
@@ -138,7 +140,7 @@ class JemViewEvent extends JemView
         // Decide which parameters should take priority
         $useMenuItemParams = ($menuitem && $menuitem->query['option'] == 'com_jem'
             && $menuitem->query['view']   == 'event'
-            && $menuitem->query['id']     == $item->id);
+            && JemDetailMenu::id($menuitem->query['id'] ?? null) === (int) $item->id);
 
         // Add router helpers.
         $item->slug = $item->alias ? ($item->id.':'.$item->alias) : $item->id;
@@ -196,14 +198,30 @@ class JemViewEvent extends JemView
             throw new \Exception(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
-        if ($item->params->get('show_intro', '1') == '1') {
-            $item->text = $item->introtext.' '.$item->fulltext;
+        // Select the visible description before preparing content plugins.
+        // Keep the same layout precedence as the default and responsive templates.
+        $eventLayout = (string) $item->params->get('event_details_layout', '');
+        if ($eventLayout === '') {
+            $eventLayout = (string) $this->settings->get('event_details_layout', 'details');
         }
-        elseif ($item->fulltext) {
-            $item->text = $item->fulltext;
+        if (!in_array($eventLayout, ['details', 'compact'], true)) {
+            $eventLayout = 'details';
         }
-        else  {
-            $item->text = $item->introtext;
+        foreach (['jem_layout', 'jem_event_layout'] as $layoutParameter) {
+            $layoutOverride = $app->input->getCmd($layoutParameter, '');
+            if (in_array($layoutOverride, ['details', 'compact'], true)) {
+                $eventLayout = $layoutOverride;
+            }
+        }
+
+        $introHtml = trim((string) $item->introtext);
+        $fullHtml = trim((string) $item->fulltext);
+        if ($eventLayout === 'compact' || $fullHtml === '' || $fullHtml === '<br>') {
+            $item->text = $introHtml;
+        } else {
+            $item->text = $item->params->get('event_show_intro')
+                ? trim($introHtml . $fullHtml)
+                : $fullHtml;
         }
 
         // Process the content plugins //
@@ -238,8 +256,8 @@ class JemViewEvent extends JemView
         $this->pageclass_sfx = $pageclass_sfx ? htmlspecialchars($pageclass_sfx) : $pageclass_sfx;
 
 
-        $this->print_link = Route::_(JemHelperRoute::getRoute($item->slug).'&print=1&tmpl=component');
-        $this->pdf_link = Route::_(JemHelperRoute::getRoute($item->slug).'&format=raw&layout=pdf');
+        $this->print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getRoute($item->slug).'&print=1&tmpl=component'));
+        $this->pdf_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getRoute($item->slug).'&format=raw&layout=pdf'));
 
         // Get images
         $detailImage = !empty($item->fullimage) ? $item->fullimage : $item->datimage;
@@ -301,6 +319,7 @@ class JemViewEvent extends JemView
         $this->dateRegistationFrom    = JemHelper::getUtcTimestamp($item->registra_from ?? '');
         $this->dateRegistationUntil   = JemHelper::getUtcTimestamp($item->registra_until ?? '');
         $this->dateUnregistationUntil = JemHelper::getEventUnregistrationDeadline($item);
+        $this->registrationStatusMessage = JemRegistrationAccessPolicy::eventStatusMessage($item);
         $this->registrationWindowState   = JemHelper::getEventRegistrationWindowState($item, $timeNow);
         $this->unregistrationWindowState = JemHelper::getEventUnregistrationWindowState($item, $timeNow);
         $this->allowRegistration         = $this->registrationWindowState === 'open';

@@ -8,6 +8,11 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+require_once __DIR__ . '/../classes/listorder.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Pagination\Pagination;
@@ -58,15 +63,7 @@ class JemModelMyevents extends BaseDatabaseModel
 
         //get the number of events from database
 
-        /* Preserve limitstart when it is missing from the request. */
-        if ($app->input->getInt('limitstart', null) === null) {
-            $app->setUserState('com_jem.myevents.limitstart', 0);
-        }
-
-        $limit      = $app->getUserStateFromRequest('com_jem.myevents.limit', 'limit', $jemsettings->display_num, 'int');
-        $limitstart = $app->getUserStateFromRequest('com_jem.myevents.limitstart', 'limitstart', 0, 'int');
-        // correct start value if required
-        $limitstart = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
+        [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.myevents', $jemsettings->display_num);
 
         $this->setState('limit', $limit);
         $this->setState('limitstart', $limitstart);
@@ -139,23 +136,31 @@ class JemModelMyevents extends BaseDatabaseModel
     /**
      * Method to (un)publish a event
      *
+     * A successful query may change no rows; read publish.updated and publish.skipped.
+     *
      * @access public
-     * @return boolean True on success
+     * @return boolean True on successful processing, false on error.
      */
     public function publish($cid = array(), $publish = 1)
     {
-        $result = false;
-        $user   = JemFactory::getUser();
+        // Keep the boolean API; callers can read the last operation's real counts.
+        $this->setState('publish.updated', 0);
+        $this->setState('publish.skipped', 0);
+        $user = JemFactory::getUser();
         $userid = (int) $user->get('id');
 
-        if (is_array($cid) && count($cid)) {
-            ArrayHelper::toInteger($cid);
-            $cid = array_filter(array_unique($cid));
+        if (!is_array($cid) || empty($cid) || $publish < -2 || $publish > 2) {
+            return false;
+        }
 
-            if (empty($cid) || ($publish < -2) || ($publish > 2)) {
-                return false;
-            }
+        ArrayHelper::toInteger($cid);
+        $cid = array_filter(array_unique($cid));
 
+        if (empty($cid)) {
+            return false;
+        }
+
+        try {
             $query = $this->_db->getQuery(true)
                 ->select(array('id', 'created_by'))
                 ->from($this->_db->quoteName('#__jem_events'))
@@ -175,24 +180,29 @@ class JemModelMyevents extends BaseDatabaseModel
                 return false;
             }
 
-            $cids = implode(',', $allowed);
-
+            // Exclude unchanged rows even on drivers configured to count matched rows.
+            // Retain the checkout guard in SQL, not just in an earlier snapshot.
             $query = 'UPDATE #__jem_events'
-                   . ' SET published = '. (int) $publish
-                   . ' WHERE id IN ('. $cids .')'
-                   . ' AND (checked_out = 0 OR checked_out Is null OR (checked_out = ' .$userid. '))'
-                   ;
-
+                . ' SET published = ' . (int) $publish
+                . ' WHERE id IN (' . implode(',', $allowed) . ')'
+                . ' AND (published IS NULL OR published <> ' . (int) $publish . ')'
+                . ' AND (checked_out = 0 OR checked_out IS NULL OR checked_out = ' . $userid . ')';
             $this->_db->setQuery($query);
-            $result = true;
 
             if ($this->_db->execute() === false) {
-                $this->setError($this->_db->getErrorMsg());
-                $result = false;
+                $this->setError(Text::_('COM_JEM_STATUS_UPDATE_FAILED'));
+                return false;
             }
+
+            $updated = (int) $this->_db->getAffectedRows();
+            $this->setState('publish.updated', $updated);
+            $this->setState('publish.skipped', count($cid) - $updated);
+        } catch (\RuntimeException $exception) {
+            $this->setError(Text::_('COM_JEM_STATUS_UPDATE_FAILED'));
+            return false;
         }
 
-        return $result;
+        return true;
     }
 
     /**
@@ -277,12 +287,12 @@ class JemModelMyevents extends BaseDatabaseModel
         $app  = Factory::getApplication();
         $task = $app->input->getCmd('task', '');
 
-        $filter_order      = $app->getUserStateFromRequest('com_jem.myevents.filter_order', 'filter_order', 'a.dates', 'cmd');
-        $filter_order_Dir  = $app->getUserStateFromRequest('com_jem.myevents.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
+        [$filter_order, $filter_order_Dir] = JemListOrder::resolve(
+            $app, 'com_jem.myevents', JemListOrder::eventFields(), 'a.dates'
+        );
+        $this->setState('list.ordering', $filter_order);
+        $this->setState('list.direction', $filter_order_Dir);
         $default_order_Dir = ($task == 'archive') ? 'DESC' : 'ASC';
-
-        $filter_order      = InputFilter::getInstance()->clean($filter_order, 'cmd');
-        $filter_order_Dir  = InputFilter::getInstance()->clean($filter_order_Dir, 'word');
 
         if ($filter_order == 'a.dates') {
             $orderby = ' ORDER BY a.dates ' . $filter_order_Dir .', a.times ' . $filter_order_Dir
@@ -312,8 +322,8 @@ class JemModelMyevents extends BaseDatabaseModel
         // Support Joomla access levels instead of single group id
         $levels   = $user->getAuthorisedViewLevels();
 
-        $filter   = $app->getUserStateFromRequest('com_jem.myevents.filter', 'filter', 0, 'int');
-        $search   = $app->getUserStateFromRequest('com_jem.myevents.filter_search', 'filter_search', '', 'string');
+        $filter   = JemFilterInput::state($app, 'com_jem.myevents.filter', 'filter', 0, 'int');
+        $search   = JemFilterInput::state($app, 'com_jem.myevents.filter_search', 'filter_search', '', 'string');
         $search   = $this->_db->escape(trim(StringHelper::strtolower($search)));
 
         $where = array();

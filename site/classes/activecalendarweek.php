@@ -70,29 +70,51 @@ class ActiveCalendarWeek extends JEMCalendar {
             'nextIcon' => $nextIcon,
             'previousYear' => $previousYearLink,
             'nextYear' => $nextYearLink,
+            'showYearNavigation' => $previousYearLink !== null || $nextYearLink !== null,
             'previousYearIcon' => $previousYearIcon,
             'nextYearIcon' => $nextYearIcon,
         );
-    }    /*
+    }
+
+    /**
+     * Attributes for a week navigation link. An empty link (outside the
+     * calendar navigation range, #2538) renders an anchor without href.
+     *
+     * @param string $key Previous/next month or year destination key.
+     * @param string $rel Previous/next relationship.
+     * @return string Link attributes or an accessible disabled explanation.
+     */
+    private function weekNavigationAttributes($key, $rel)
+    {
+        $href = (string) ($this->weekNavigation[$key] ?? '');
+
+        if ($href === '' || $href === '0') {
+            require_once __DIR__ . '/../helpers/calendarnavigation.php';
+
+            return JemCalendarNavigation::disabledAttributes();
+        }
+
+        return ' href="' . $href . '" rel="' . $rel . ' nofollow"';
+    }
+
+    /*
     ********************************************************************************
     PUBLIC showWeeksByID() -> returns the week view as html table string
     The week calendar starts with the week row, that has the same week number of the year as set in the weekID
     It generates as many rows as set in $numberOfWeeks
     ********************************************************************************
     */
-    function showWeeksByID($weekID=1, $numberOfWeeks=1) {
-        $xday=1;
-        $from = ($weekID-2) * 7;
-        $to   = ($weekID+1) * 7;
-        for ($day = $from; $day < $to; $day++) {
-            $tmp=parent::getWeekNum($day);
-            if ($tmp==$weekID) {
-                $xday=$day;
-                break;
-            }
-        }
-        if ($this->startOnSun) $xday=$xday-1;
-        $this->__construct($this->actyear, $this->actmonth, $xday, $this->GMT);
+    /**
+     * Render weeks using the constructor year as the ISO week-numbering year.
+     *
+     * @param int $weekID ISO week, normalized by PHP when it overflows.
+     * @param int $numberOfWeeks Number of displayed week rows.
+     * @return string Calendar markup.
+     */
+    public function showWeeksByID($weekID = 1, $numberOfWeeks = 1)
+    {
+        $firstDay = $this->getFirstDayTimeOfWeek($weekID);
+        $this->__construct((int) date('Y', $firstDay), (int) date('n', $firstDay), (int) date('j', $firstDay), $this->GMT);
         return $this->showWeeks($numberOfWeeks);
     }
 
@@ -101,20 +123,20 @@ class ActiveCalendarWeek extends JEMCalendar {
     PUBLIC getFirstDayTime() -> returns the first day of given week as unixtime
     ********************************************************************************
     */
-    function getFirstDayTimeOfWeek($weekID = 1) {
-        $unixdate = false;
-        /* There should be an inverse function but for now trying some days is ok */
-        $from = ($weekID-2) * 7;
-        $to   = ($weekID+1) * 7;
-        for ($day = $from; $day < $to; $day++) {
-            $tmp = parent::getWeekNum($day);
-            if ($tmp == $weekID) {
-                $xday = ($this->startOnSun) ? $day - 1 : $day;
-                $unixdate = $this->mkActiveTime(0, 0, 1, $this->actmonth, $xday, $this->actyear);
-                break;
-            }
+    /**
+     * Resolve ISO Monday (or the preceding Sunday) without retaining clock time.
+     *
+     * @param int $weekID ISO week in the constructor's year.
+     * @return int Date-only timestamp at 00:00:01 in the calendar timezone.
+     */
+    public function getFirstDayTimeOfWeek($weekID = 1)
+    {
+        $firstDay = (new \DateTimeImmutable('today'))->setISODate((int) $this->actyear, (int) $weekID, 1);
+        if ($this->startOnSun) {
+            $firstDay = $firstDay->modify('-1 day');
         }
-        return $unixdate;
+        // Preserve the calendar's date-only timestamp and optional ADOdb conversion.
+        return $this->mkActiveTime(0, 0, 1, (int) $firstDay->format('n'), (int) $firstDay->format('j'), (int) $firstDay->format('Y'));
     }
 
     /*
@@ -136,7 +158,7 @@ class ActiveCalendarWeek extends JEMCalendar {
             return '';
         }
 
-        $showYearNavigation = !empty($this->weekNavigation['previousYear']) && !empty($this->weekNavigation['nextYear']);
+        $showYearNavigation = !empty($this->weekNavigation['showYearNavigation']);
         $previousColspan = $this->weekNum ? 3 : 2;
         $nextColspan = 2;
         $titleColspan = 3;
@@ -150,26 +172,28 @@ class ActiveCalendarWeek extends JEMCalendar {
         $out = '<tr>';
         if ($showYearNavigation) {
             $out .= '<td class="monthnavigation">';
-            $out .= '<a class="jem-calendar-nav-link" href="' . $this->weekNavigation['previousYear'] . '" rel="prev">';
+            $out .= '<a class="jem-calendar-nav-link"' . $this->weekNavigationAttributes('previousYear', 'prev') . '>';
             $out .= $this->weekNavigation['previousYearIcon'] . '</a></td>';
         }
         $out .= '<td class="monthnavigation" colspan="' . $previousColspan . '">';
-        $out .= '<a class="jem-calendar-nav-link" href="' . $this->weekNavigation['previous'] . '" rel="prev">';
+        $out .= '<a class="jem-calendar-nav-link"' . $this->weekNavigationAttributes('previous', 'prev') . '>';
         $out .= $this->weekNavigation['previousIcon'] . '</a></td>';
         $out .= '<td class="monthname" colspan="' . $titleColspan . '">';
         $out .= $this->weekNavigation['title'] . '</td>';
         $out .= '<td class="monthnavigation" colspan="' . $nextColspan . '">';
-        $out .= '<a class="jem-calendar-nav-link" href="' . $this->weekNavigation['next'] . '" rel="next">';
+        $out .= '<a class="jem-calendar-nav-link"' . $this->weekNavigationAttributes('next', 'next') . '>';
         $out .= $this->weekNavigation['nextIcon'] . '</a></td>';
         if ($showYearNavigation) {
             $out .= '<td class="monthnavigation">';
-            $out .= '<a class="jem-calendar-nav-link" href="' . $this->weekNavigation['nextYear'] . '" rel="next">';
+            $out .= '<a class="jem-calendar-nav-link"' . $this->weekNavigationAttributes('nextYear', 'next') . '>';
             $out .= $this->weekNavigation['nextYearIcon'] . '</a></td>';
         }
         $out .= "</tr>\n";
 
         return $out;
-    }    /*
+    }
+
+    /*
     ********************************************************************************
     PRIVATE mkWeekDayz() -> creates the tr tag of the week table for the weekdays
     ********************************************************************************

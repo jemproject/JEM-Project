@@ -12,6 +12,8 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView;
 
+require_once __DIR__ . '/../../helpers/calendaragenda.php';
+
 /**
  * Raw: weekcal
  */
@@ -27,16 +29,22 @@ class JemViewWeekcal extends HtmlView
         $app       = Factory::getApplication();
         $jinput    = $app->input;
 
-        $year = (int)$jinput->getInt('yearID', date("Y"));
-        $week = (int)$jinput->getInt('weekID', $this->get('Currentweek'));
+        $model = $this->getModel();
+        $period = $model->getCalendarPeriod();
+        $year = $period['year'];
+        $week = $period['week'];
         $layout = $jinput->getCmd('layout', '');
 
         if ($layout === 'pdf') {
             $model = $this->getModel();
             $model->setState('list.start', 0);
             $model->setState('list.limit', 0);
-            $rows = $this->get('Items');
             $params = $app->getParams();
+            if (JemCalendarAgendaHelper::getWeekMode($params) === 'timetable') {
+                // The shared hourly projection handles multi-day sessions itself.
+                $model->setState('filter.calendar_multiday', false);
+            }
+            $rows = $this->get('Items');
             $menuitem = $app->getMenu()->getActive();
             $title = (string) $params->get('page_title', $menuitem ? $menuitem->title : Text::_('COM_JEM_WEEKCALENDAR'));
 
@@ -46,7 +54,8 @@ class JemViewWeekcal extends HtmlView
                 'jem-week-' . $year . str_pad((string) $week, 2, '0', STR_PAD_LEFT) . '.pdf',
                 $year,
                 $week,
-                $params
+                $params,
+                $period
             );
 
             return;
@@ -55,8 +64,10 @@ class JemViewWeekcal extends HtmlView
         if ($settings2->get('global_show_ical_icon','0')==1) {
             // Get data from the model
             $model = $this->getModel();
+            $model->getState();
             $model->setState('list.start',0);
             $model->setState('list.limit',$settings->ical_max_items);
+            $model->setState('filter.calendar_multiday', false);
             $rows = $this->get('Items');
 
             // initiate new CALENDAR

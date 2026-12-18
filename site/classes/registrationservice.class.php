@@ -9,14 +9,20 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 
 require_once __DIR__ . '/registrationquantity.class.php';
+require_once __DIR__ . '/registrationaccesspolicy.class.php';
+require_once __DIR__ . '/invitationaccess.class.php';
 
 /**
  * Transactional writer for capacity-sensitive registrations.
  */
 final class JemRegistrationService
 {
+    /** An unavailable change must leave an existing confirmed booking intact. */
+    public const CHANGE_UNAVAILABLE = 'registration_change_unavailable';
+
     private $db;
 
     public function __construct($db = null)
@@ -57,6 +63,7 @@ final class JemRegistrationService
      *
      * Event locks are acquired in numeric order to prevent deadlocks between
      * concurrent series submissions. Capacity is recalculated under the locks.
+     * Set options['useSavepoint'] to retain a caller-owned occurrence transaction.
      */
     public function saveMany(array $rows, array $options = array())
     {
@@ -80,7 +87,8 @@ final class JemRegistrationService
 
         $eventIds = array_values(array_unique($eventIds));
         sort($eventIds, SORT_NUMERIC);
-        $this->db->transactionStart();
+        $useSavepoint = !empty($options['useSavepoint']);
+        $this->db->transactionStart($useSavepoint);
 
         try {
             foreach ($eventIds as $eventId) {
@@ -93,11 +101,11 @@ final class JemRegistrationService
                 $results[] = $this->saveLocked($before, $row, $options);
             }
 
-            $this->db->transactionCommit();
+            $this->db->transactionCommit($useSavepoint);
 
             return $results;
         } catch (Throwable $e) {
-            $this->db->transactionRollback();
+            $this->db->transactionRollback($useSavepoint);
             throw $e;
         }
     }
@@ -122,7 +130,7 @@ final class JemRegistrationService
             throw new RuntimeException('A registration cannot be reassigned.');
         }
 
-        $this->assertQuantityPolicy($after);
+        $this->assertQuantityPolicy($after, $before);
         $after = $this->applyCapacityPolicy($before, $after, $options);
         $stored = (object) array(
             'event'    => (int) $after->event,
@@ -186,6 +194,22 @@ final class JemRegistrationService
     }
 
     /**
+     * Identify a revision that retains the same holder's confirmed registration.
+     *
+     * @param object|null $before Stored registration under the event lock.
+     * @param object $after Proposed registration.
+     * @return bool Whether automatic waiting-list fallback would lose confirmed places.
+     */
+    private function keepsConfirmedBooking($before, $after): bool
+    {
+        return is_object($before) && !empty($before->id)
+            && (int) $before->event === (int) $after->event
+            && (int) $before->uid === (int) $after->uid
+            && JemRegistrationTransition::logicalStatus($before) === JemRegistrationTransition::ATTENDING
+            && JemRegistrationTransition::logicalStatus($after) === JemRegistrationTransition::ATTENDING;
+    }
+
+    /**
      * Recalculate capacity without trusting values loaded before the lock.
      */
     private function applyCapacityPolicy($before, $after, array $options)
@@ -238,6 +262,15 @@ final class JemRegistrationService
             return $after;
         }
 
+        if ($this->keepsConfirmedBooking($before, $after)) {
+            // Existing overcapacity must not prevent retaining or reducing booked places.
+            if ($requestedPlaces <= max(1, (int) $before->places)) {
+                return $after;
+            }
+
+            throw new RuntimeException(self::CHANGE_UNAVAILABLE);
+        }
+
         if (!empty($options['allowWaiting']) && (int) $event->waitinglist) {
             JemRegistrationTransition::applyLogicalStatus($after, JemRegistrationTransition::WAITING_LIST);
 
@@ -248,12 +281,17 @@ final class JemRegistrationService
     }
 
     /**
-     * Enforce per-user quantity rules while the event row is locked.
+     * Enforce event suspension and quantity rules while the event row is locked.
+     *
+     * @param object $registration Normalised proposed registration.
+     * @param object|null $before Stored registration before the operation.
+     * @return void
+     * @throws RuntimeException When the change would add a suspended reservation.
      */
-    private function assertQuantityPolicy($registration)
+    private function assertQuantityPolicy($registration, $before = null)
     {
         $query = $this->db->getQuery(true)
-            ->select(array('minbookeduser', 'maxbookeduser'))
+            ->select(array('minbookeduser', 'maxbookeduser', 'event_status', 'published', 'publish_up', 'publish_down'))
             ->from($this->db->quoteName('#__jem_events'))
             ->where($this->db->quoteName('id') . ' = ' . (int) $registration->event);
         $this->db->setQuery($query);
@@ -261,6 +299,33 @@ final class JemRegistrationService
 
         if (!$event) {
             throw new RuntimeException('Registration event does not exist.');
+        }
+
+        if (JemRegistrationAccessPolicy::addsInvitation($before, $registration)) {
+            $message = JemRegistrationAccessPolicy::invitationEventMessage($event);
+            if ($message !== '') {
+                throw new RuntimeException(Text::_($message));
+            }
+        }
+
+        // Recheck the recipient for new invitations and acceptance of an existing one.
+        // Declines, withdrawals and unrelated booking edits must remain possible.
+        if ((int) ($registration->uid ?? 0) > 0
+            && (JemRegistrationAccessPolicy::addsInvitation($before, $registration)
+                || ($before && (int) $before->status === 0 && (int) $registration->status === 1))) {
+            $message = (new JemInvitationAccess($this->db))->message((int) $registration->event, (int) $registration->uid);
+            if ($message !== '') {
+                throw new RuntimeException(Text::_($message));
+            }
+        }
+
+        $statusMessage = JemRegistrationAccessPolicy::eventStatusMessage($event);
+        if ($statusMessage !== '' && JemRegistrationAccessPolicy::addsReservation($before, $registration)) {
+            throw new RuntimeException(Text::sprintf(
+                'COM_JEM_EVENT_REGISTRATION_EVENT_MESSAGE',
+                (int) $registration->event,
+                Text::_($statusMessage)
+            ));
         }
 
         JemRegistrationQuantity::assertStoredRow($registration, $event);

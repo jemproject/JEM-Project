@@ -9,8 +9,8 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
-use Joomla\CMS\Date\Date;
 use Joomla\CMS\Language\Multilanguage;
+use Joomla\Registry\Registry;
 
 class ModJemTypesHelper
 {
@@ -21,17 +21,11 @@ class ModJemTypesHelper
             . ' OR ' . $column . ' IS NULL)';
     }
 
-    protected static function typeLanguageFilter($db, $prefix, $language)
-    {
-        return '('
-            . self::languageFilter($db, $db->quoteName($prefix . 'language'), $language)
-            . ' OR ' . $db->quoteName($prefix . 'base_language') . ' = ' . $db->quote($language)
-            . ' OR ' . $db->quoteName($prefix . 'translation_languages') . ' LIKE ' . $db->quote('%' . $language . '%')
-            . ')';
-    }
-
     /**
-     * Summary mode: returns all published event types (entity=1) with event count.
+     * Count upcoming and ongoing events for each visible, published event type.
+     *
+     * @param Registry $params Module settings, including hide_empty.
+     * @return array Type objects with their eligible event counts.
      */
     public static function getTypeSummary($params)
     {
@@ -41,8 +35,8 @@ class ModJemTypesHelper
         $levels = $user->getAuthorisedViewLevels();
         $levels = array_map('intval', $levels);
         $levelsList = implode(',', $levels);
-        $date   = new Date('now', $app->get('offset'));
-        $today  = $date->format('Y-m-d');
+        $notFinishedWhere = $db->quoteName('a.dates') . ' IS NOT NULL AND '
+            . JemHelper::getEventDateTimeWhere('end', '>');
         $language = $app->getLanguage()->getTag();
         $filterLanguage = Multilanguage::isEnabled();
         $eventLanguageCondition = $filterLanguage ? ' AND ' . self::languageFilter($db, $db->quoteName('a.language'), $language) : '';
@@ -62,7 +56,7 @@ class ModJemTypesHelper
                 ' AND ' . JemHelper::getEventPublicationWhere('a') .
                 ' AND ' . $db->quoteName('a.access') . ' IN (' . $levelsList . ')' .
                 $eventLanguageCondition .
-                ' AND (COALESCE(' . $db->quoteName('a.enddates') . ', ' . $db->quoteName('a.dates') . ') >= ' . $db->quote($today) . ')'
+                ' AND (' . $notFinishedWhere . ')'
             )
             ->join('LEFT', $db->quoteName('#__jem_cats_event_relations', 'rel') . ' ON ' . $db->quoteName('rel.itemid') . ' = ' . $db->quoteName('a.id'))
             ->join('LEFT',
@@ -85,9 +79,6 @@ class ModJemTypesHelper
             ->group('t.id, t.name, t.alias, t.icon, t.color, t.description, t.base_language, t.translation_languages, t.translations')
             ->order($db->quoteName('t.ordering') . ' ASC, ' . $db->quoteName('t.name') . ' ASC');
 
-        if ($filterLanguage) {
-            $query->where(self::typeLanguageFilter($db, 't.', $language));
-        }
 
         if ($params->get('hide_empty', 0)) {
             $query->having('COUNT(DISTINCT CASE WHEN c.id IS NOT NULL THEN a.id END) > 0');
@@ -103,7 +94,10 @@ class ModJemTypesHelper
     }
 
     /**
-     * Top-N mode: for each published type, returns the next N upcoming events.
+     * Return up to N upcoming or ongoing events per visible, published type.
+     *
+     * @param Registry $params Module settings, including top_n and hide_empty.
+     * @return array Type objects containing their eligible events in chronological order.
      */
     public static function getTopNByType($params)
     {
@@ -113,8 +107,8 @@ class ModJemTypesHelper
         $levels = $user->getAuthorisedViewLevels();
         $levels = array_map('intval', $levels);
         $levelsList = implode(',', $levels);
-        $date   = new Date('now', $app->get('offset'));
-        $today  = $date->format('Y-m-d');
+        $notFinishedWhere = $db->quoteName('a.dates') . ' IS NOT NULL AND '
+            . JemHelper::getEventDateTimeWhere('end', '>');
         $language = $app->getLanguage()->getTag();
         $filterLanguage = Multilanguage::isEnabled();
         $n      = max(1, (int) $params->get('top_n', 3));
@@ -129,9 +123,6 @@ class ModJemTypesHelper
             ->where($db->quoteName('access') . ' IN (' . $levelsList . ')')
             ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('name') . ' ASC');
 
-        if ($filterLanguage) {
-            $typeQuery->where(self::typeLanguageFilter($db, '', $language));
-        }
 
         $db->setQuery($typeQuery);
         $types = $db->loadObjectList();
@@ -154,7 +145,7 @@ class ModJemTypesHelper
 
             $eventQuery = $db->getQuery(true)
                 ->select(array(
-                    'a.id', 'a.title', 'a.alias', 'a.attribs', 'a.dates', 'a.times', 'a.enddates', 'a.endtimes', 'a.article_id',
+                    'a.id', 'a.title', 'a.alias', 'a.attribs', 'a.dates', 'a.times', 'a.enddates', 'a.endtimes', 'a.article_id', 'a.event_status', 'a.created', 'a.timezone_mode', 'a.timezone', 'a.start_utc', 'a.end_utc', 'a.ticket_availability', 'a.registra', 'a.registra_from', 'a.registra_until', 'a.maxplaces', 'a.reservedplaces', 'a.waitinglist',
                     '(' . $caseSlug . ') AS slug',
                 ))
                 ->from($db->quoteName('#__jem_events', 'a'))
@@ -165,12 +156,17 @@ class ModJemTypesHelper
                 ->where($effectiveTypeId . ' = ' . (int) $type->id)
                 ->where(JemHelper::getEventPublicationWhere('a'))
                 ->where($db->quoteName('a.access') . ' IN (' . $levelsList . ')')
-                ->where('COALESCE(' . $db->quoteName('a.enddates') . ', ' . $db->quoteName('a.dates') . ') >= ' . $db->quote($today))
+                ->where($notFinishedWhere)
                 ->where($db->quoteName('c.published') . ' = 1')
                 ->where($db->quoteName('c.access') . ' IN (' . $levelsList . ')')
                 ->where('(' . $db->quoteName('a.locid') . ' IS NULL OR ' . $db->quoteName('a.locid') . ' = 0 OR (' . $db->quoteName('v.published') . ' = 1 AND ' . $db->quoteName('v.access') . ' IN (' . $levelsList . ')))')
-                ->group('a.id, a.title, a.alias, a.attribs, a.dates, a.times, a.enddates, a.endtimes, a.article_id')
-                ->order($db->quoteName('a.dates') . ' ASC')
+                ->group('a.id, a.title, a.alias, a.attribs, a.dates, a.times, a.enddates, a.endtimes, a.article_id, a.event_status, a.created, a.timezone_mode, a.timezone, a.start_utc, a.end_utc, a.ticket_availability, a.registra, a.registra_from, a.registra_until, a.maxplaces, a.reservedplaces, a.waitinglist')
+                // NULL times (all-day or unspecified) come before timed events on the same date.
+                ->order(array(
+                    $db->quoteName('a.dates') . ' ASC',
+                    $db->quoteName('a.times') . ' ASC',
+                    $db->quoteName('a.id') . ' ASC',
+                ))
                 ->setLimit($n);
 
             if ($filterLanguage) {

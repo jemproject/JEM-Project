@@ -8,6 +8,10 @@
 
 defined('_JEXEC') or die;
 
+require_once dirname(__DIR__, 2) . '/helpers/detailmenu.php';
+
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
@@ -15,6 +19,8 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\String\StringHelper;
+
+require_once __DIR__ . '/../../helpers/calendardaylink.php';
 
 /**
  * Venue-View
@@ -70,8 +76,7 @@ class JemViewVenue extends JemView
             $venue = $this->get('Venue');
             // check for data error
             if (empty($venue)) {
-                $app->enqueueMessage(Text::_('COM_JEM_VENUE_ERROR_VENUE_NOT_FOUND'), 'error');
-                return false;
+                throw new \Exception(Text::_('COM_JEM_VENUE_ERROR_VENUE_NOT_FOUND'), 404);
             }
 
             if (empty($venue->user_has_access_venue)) {
@@ -102,8 +107,17 @@ class JemViewVenue extends JemView
             $calendarScript = JPATH_ROOT . '/media/com_jem/js/calendar.js';
             $document->addScript($url . 'media/com_jem/js/calendar.js' . (is_file($calendarScript) ? '?v=' . filemtime($calendarScript) : ''));
             // Retrieve year/month variables
-            $year = $jinput->get('yearID', date("Y"),'int');
-            $month = $jinput->get('monthID', date("m"),'int');
+            $currentDate    = explode('-', JemHelper::getJoomlaDate());
+            $requestedYear  = $jinput->getInt('yearID', (int) $currentDate[0]);
+            $requestedMonth = $jinput->getInt('monthID', (int) $currentDate[1]);
+            list($year, $month, $validCalendarMonth) = JemHelper::normaliseCalendarMonth(
+                $requestedYear,
+                $requestedMonth
+            );
+
+            if (!$validCalendarMonth) {
+                $app->enqueueMessage(Text::_('COM_JEM_INVALID_DATE_REQUESTED_USING_CURRENT'), 'notice');
+            }
 
             // get data from model and set the month
             $model = $this->getModel('VenueCal');
@@ -121,7 +135,7 @@ class JemViewVenue extends JemView
             }
 
             // Set Page title
-            $pagetitle = $params->def('page_title', $menuitem->title);
+            $pagetitle = $params->def('page_title', $menuitem->title ?? $venue->venue);
             $params->def('page_heading', $params->get('page_title'));
             $pageclass_sfx = $params->get('pageclass_sfx');
 
@@ -138,10 +152,10 @@ class JemViewVenue extends JemView
 
             // create the pathway
             if ($task == 'archive') {
-                $print_link = Route::_(JemHelperRoute::getVenueRoute($venue->slug).'&task=archive&print=1&tmpl=component');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getVenueRoute($venue->slug).'&task=archive&print=1&tmpl=component'));
                 $archive_link = Route::_('index.php?option=com_jem&view=venue&layout=calendar&id=' . $idVenue);
             } else {
-                $print_link = Route::_(JemHelperRoute::getVenueRoute($venue->slug).'&print=1&tmpl=component');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getVenueRoute($venue->slug).'&print=1&tmpl=component'));
                 $archive_link = $uri->toString() . (str_contains($uri->toString() ?? '','?')?'&':'?') . 'id=' . $venue->id;
             }
 
@@ -159,17 +173,24 @@ class JemViewVenue extends JemView
             $partDate = ($year ? ('&yearID=' . $year) : '') . ($month ? ('&monthID=' . $month) : '');
             $url_base = 'index.php?option=com_jem&view=venue&layout=calendar' . $partVenid . $partItemid;
 
-            $print_link = Route::_($url_base . $partDate . '&print=1&tmpl=component');
-            $pdf_link = Route::_($url_base . $partDate . '&layout=pdf&venue_calendar_pdf=1&format=raw');
+            $partArchive = $task === 'archive' ? '&task=archive' : '';
+            $requestedMode = $jinput->getCmd('mode', '');
+            $partMode = in_array($requestedMode, array('calendar', 'agenda'), true) ? '&mode=' . $requestedMode : '';
+            $url_base .= $partMode;
+            $navigationBase = $url_base . $partArchive . ($print ? '&print=1&tmpl=component' : '');
+            $print_link = Route::_(JemOutput::prepareExportLink(JemOutput::buildPrintLink($url_base . $partDate, $task === 'archive')));
+            $pdf_link = Route::_(JemOutput::prepareExportLink('index.php?option=com_jem&view=venue&layout=pdf' . $partVenid
+                . $partItemid . $partDate . $partArchive . '&venue_calendar_pdf=1&format=raw'));
+            $archive_link = Route::_($url_base);
 
             // init calendar
             $cal = new JemCalendar($year, $month, 0);
             if ($params->get('show_year_navigation', 0)) {
-                $cal->enableYearNav($url_base . ($print ? '&print=1&tmpl=component' : ''));
+                $cal->enableYearNav($navigationBase);
             }
-            $cal->enableMonthNav($url_base . ($print ? '&print=1&tmpl=component' : ''));
-            $cal->setFirstWeekDay($params->get('firstweekday',1));
-            $cal->enableDayLinks('index.php?option=com_jem&view=day'.$partLocid);
+            $cal->enableMonthNav($navigationBase);
+            $cal->setFirstWeekDay(JemHelper::firstWeekDay($params));
+            $cal->enableDayLinks(JemCalendarDayLink::build('index.php?option=com_jem&view=day' . $partLocid . $partItemid . $partArchive, (int) $itemid, $task));
 
             // map variables
             $this->rows          = $rows;
@@ -230,8 +251,7 @@ class JemViewVenue extends JemView
 
             // check for data error
             if (empty($venue)) {
-                $app->enqueueMessage(Text::_('COM_JEM_VENUE_ERROR_VENUE_NOT_FOUND'), 'error');
-                return false;
+                throw new \Exception(Text::_('COM_JEM_VENUE_ERROR_VENUE_NOT_FOUND'), 404);
             }
 
             if (empty($venue->user_has_access_venue)) {
@@ -252,19 +272,14 @@ class JemViewVenue extends JemView
             $useMenuItemParams = ($menuitem && $menuitem->query['option'] == 'com_jem'
                                             && $menuitem->query['view']   == 'venue'
                                             && (!isset($menuitem->query['layout']) || $menuitem->query['layout'] == 'default')
-                                            && $menuitem->query['id']     == $venue->id);
+                                            && JemDetailMenu::id($menuitem->query['id'] ?? null) === (int) $venue->id);
 
             // get search & user-state variables
-            $filter_order = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.filter_order', 'filter_order', 'a.dates', 'cmd');
-            $filter_order_DirDefault = 'ASC';
-            // Reverse default order for dates in archive mode
-            if($task == 'archive' && $filter_order == 'a.dates') {
-                $filter_order_DirDefault = 'DESC';
-            }
-            $filter_order_Dir = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.filter_order_Dir', 'filter_order_Dir', $filter_order_DirDefault, 'word');
-            $filter_type      = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
-            $search           = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.filter_search', 'filter_search', '', 'string');
-            $search_month     = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_month', 'filter_month', '', 'string');
+            $filter_order = $this->getModel()->getState('list.ordering', 'a.dates');
+            $filter_order_Dir = $this->getModel()->getState('list.direction', 'ASC');
+            $filter_type      = JemFilterInput::state($app, 'com_jem.venue.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
+            $search           = JemFilterInput::state($app, 'com_jem.venue.'.$itemid.'.filter_search', 'filter_search', '', 'string');
+            $search_month     = JemFilterInput::state($app, 'com_jem.category.'.$itemid.'.filter_month', 'filter_month', '', 'string');
 
             // table ordering
             $lists['order_Dir'] = $filter_order_Dir;
@@ -298,15 +313,15 @@ class JemViewVenue extends JemView
             // create the pathway
             if ($task == 'archive') {
                 $pathway->addItem (Text::_('COM_JEM_ARCHIVE'), Route::_(JemHelperRoute::getVenueRoute($venue->slug).'&task=archive'));
-                $print_link = Route::_(JemHelperRoute::getVenueRoute($venue->slug).'&task=archive&print=1&tmpl=component');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getVenueRoute($venue->slug).'&task=archive&print=1&tmpl=component'));
                 $pagetitle   .= ' - ' . Text::_('COM_JEM_ARCHIVE');
                 $pageheading .= ' - ' . Text::_('COM_JEM_ARCHIVE');
             } else {
                 //$pathway->addItem($venue->venue, Route::_(JemHelperRoute::getVenueRoute($venue->slug)));
-                $print_link = Route::_(JemHelperRoute::getVenueRoute($venue->slug).'&print=1&tmpl=component');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getVenueRoute($venue->slug).'&print=1&tmpl=component'));
             }
             $archive_link = Route::_(JemHelperRoute::getVenueRoute($venue->slug));
-            $pdf_link = Route::_(JemHelperRoute::getVenueRoute($venue->slug) . ($task == 'archive' ? '&task=archive' : '') . '&format=raw&layout=pdf');
+            $pdf_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getVenueRoute($venue->slug) . ($task == 'archive' ? '&task=archive' : '') . '&format=raw&layout=pdf'));
 
             $params->set('page_heading', $pageheading);
 
@@ -334,7 +349,8 @@ class JemViewVenue extends JemView
             $permissions->canEditPublishVenue = $user->can(array('edit', 'publish'), 'venue', $venue->id, $venue->created_by);
 
             // Generate Venuedescription
-            if (!$venue->locdescription == '' || !$venue->locdescription == '<br>') {
+            $venuedescription = (string) ($venue->locdescription ?? '');
+            if (($venue->locdescription ?? '') !== '' && ($venue->locdescription ?? '') !== '<br>') {
                 // execute plugins
                 $venue->text = $venue->locdescription;
                 $venue->title = $venue->venue;

@@ -14,6 +14,7 @@ use Joomla\CMS\Uri\Uri;
 use Joomla\Filesystem\File;
 
 require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
 
 /**
  * Shared map data helper for JEM map module and map menu views.
@@ -52,7 +53,7 @@ class JemMapHelper
             $venueTypeJoin .= ' AND ' . $db->quoteName('vt.access') . ' IN (' . $typeAccess . ')';
         }
 
-        $query->select('DISTINCT v.id, v.venue, v.alias, v.color, v.type_id, v.street, v.postalCode, v.city, v.state, v.url, v.latitude, v.longitude, v.country, v.locdescription, v.locimage, v.created_by, v.checked_out AS vChecked_out, v.checked_out_time AS vChecked_out_time, vt.name AS venue_type_name, vt.icon AS venue_type_icon, vt.color AS venue_type_color')
+        $query->select('DISTINCT v.id, v.venue, v.alias, v.color, v.type_id, v.street, v.postalCode, v.city, v.state, v.url, v.latitude, v.longitude, v.country, v.locdescription, v.locimage, v.created_by, v.checked_out AS vChecked_out, v.checked_out_time AS vChecked_out_time, vt.name AS venue_type_name, vt.base_language AS venue_type_base_language, vt.translations AS venue_type_translations, vt.icon AS venue_type_icon, vt.color AS venue_type_color')
             ->from($db->quoteName('#__jem_venues', 'v'))
             ->join('LEFT', $db->quoteName('#__jem_types', 'vt') . ' ON ' . $venueTypeJoin)
             ->where($db->quoteName('v.published') . ' = 1')
@@ -105,8 +106,13 @@ class JemMapHelper
 
         $query->order(self::getVenueOrderClause($db, (string) $venueOrder));
         $db->setQuery($query);
+        $venues = $db->loadObjectList() ?: array();
+        require_once JPATH_SITE . '/components/com_jem/classes/output.class.php';
+        foreach ($venues as $venue) {
+            \JemOutput::translateType($venue, 'venue_type_');
+        }
 
-        return $db->loadObjectList();
+        return $venues;
     }
 
     private static function getVenueOrderClause($db, string $venueOrder): array
@@ -175,6 +181,74 @@ class JemMapHelper
     }
 
     /**
+     * Resolve optional map location filters without allowing hidden-filter URL overrides.
+     *
+     * @param object $params  Events Map menu parameters.
+     * @param object $input   Joomla request input.
+     * @param string $country Effective country, including a hidden menu default.
+     * @return array Selected values, visibility flags and available selector values.
+     */
+    public static function getEventLocationFilters($params, $input, string $country): array
+    {
+        $result = [];
+        foreach (['county', 'city'] as $name) {
+            $show = (bool) $params->get('show_' . $name . '_filter', 0);
+            $default = trim((string) $params->get('default_' . $name, ''));
+            $result['show_' . $name] = $show;
+            $result[$name] = $show ? trim((string) \JemFilterInput::read($input, 'jem_map_filter_' . $name, $default)) : $default;
+            $result[$name . '_options'] = [];
+        }
+        if ($result['show_county'] || $result['show_city']) {
+            foreach (self::getEventLocations($country) as $location) {
+                $county = (string) $location->state;
+                $city = (string) $location->city;
+                if (trim($county) !== '') {
+                    $result['county_options'][] = $county;
+                }
+                if (trim($city) !== '' && ($result['county'] === '' || $county === $result['county'])) {
+                    $result['city_options'][] = $city;
+                }
+            }
+            foreach (['county', 'city'] as $name) {
+                // Keep an explicit configured/requested restriction visible even when it has no matches.
+                if ($result[$name] !== '') {
+                    $result[$name . '_options'][] = $result[$name];
+                }
+                $result[$name . '_options'] = array_values(array_unique($result[$name . '_options']));
+                natcasesort($result[$name . '_options']);
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Fetch geographic choices only from published, accessible mapped venues.
+     *
+     * @param string $country Optional country restriction.
+     * @return array<object> Distinct county/city pairs.
+     */
+    public static function getEventLocations(string $country = ''): array
+    {
+        $db = Factory::getDbo();
+        $levels = Factory::getApplication()->getIdentity()->getAuthorisedViewLevels();
+        $settings = \JemHelper::config();
+        $access = self::accessList($levels, $settings->access_level_locked_venues ?? '["1"]');
+        $query = $db->getQuery(true)
+            ->select('DISTINCT ' . $db->quoteName('state') . ', ' . $db->quoteName('city'))
+            ->from($db->quoteName('#__jem_venues'))
+            ->where($db->quoteName('published') . ' = 1')
+            ->where(["latitude IS NOT NULL", "latitude <> ''", "longitude IS NOT NULL", "longitude <> ''"]);
+        if ($access !== '') {
+            $query->where($db->quoteName('access') . ' IN (' . $access . ')');
+        }
+        if ($country !== '') {
+            $query->where($db->quoteName('country') . ' = ' . $db->quote($country));
+        }
+        $db->setQuery($query);
+        return $db->loadObjectList() ?: [];
+    }
+
+    /**
      * Fetch cities for a country that has published venues with valid coordinates.
      *
      * @return  array<object>
@@ -221,7 +295,7 @@ class JemMapHelper
      *
      * @return  array<object>
      */
-    public static function getEvents($params, $filterStartDate = null, $filterEndDate = null, $selectedCategoryId = 0, $country = '')
+    public static function getEvents($params, $filterStartDate = null, $filterEndDate = null, $selectedCategoryId = 0, $country = '', $county = '', $city = '')
     {
         $db       = Factory::getDbo();
         $user     = Factory::getApplication()->getIdentity();
@@ -256,6 +330,8 @@ class JemMapHelper
                 'e.enddates',
                 'e.endtimes',
                 'e.event_status',
+                'e.created', 'e.timezone_mode', 'e.timezone', 'e.start_utc', 'e.end_utc', 'e.ticket_availability', 'e.registra', 'e.registra_from', 'e.registra_until',
+                'e.maxplaces', 'e.reservedplaces', 'e.waitinglist',
                 'e.ticket_availability',
                 'v.id AS venue_id',
                 'v.venue',
@@ -268,6 +344,8 @@ class JemMapHelper
                 't.icon AS event_type_icon',
                 't.color AS event_type_color',
                 'vt.name AS venue_type_name',
+                'vt.base_language AS venue_type_base_language',
+                'vt.translations AS venue_type_translations',
                 'vt.icon AS venue_type_icon',
                 'vt.color AS venue_type_color',
             ])
@@ -323,6 +401,13 @@ class JemMapHelper
             $query->where($db->quoteName('v.country') . ' = ' . $db->quote($country));
         }
 
+        foreach (['state' => $county, 'city' => $city] as $column => $value) {
+            $value = trim((string) $value);
+            if ($value !== '') {
+                $query->where($db->quoteName('v.' . $column) . ' = ' . $db->quote($value));
+            }
+        }
+
         self::applyDateRange($query, 'e', $filterStartDate, $filterEndDate);
 
         $query->order([
@@ -333,7 +418,13 @@ class JemMapHelper
 
         $db->setQuery($query);
 
-        return $db->loadObjectList();
+        $events = $db->loadObjectList() ?: array();
+        require_once JPATH_SITE . '/components/com_jem/classes/output.class.php';
+        foreach ($events as $event) {
+            \JemOutput::translateType($event, 'venue_type_');
+        }
+
+        return $events;
     }
 
     /**

@@ -213,14 +213,14 @@ if (!function_exists('jem_myattendances_country_flag')) {
                         <?php if (($this->jemsettings->showtitle == 1) && ($this->jemsettings->showdetails == 1)) : ?>
                         <td headers="jem_title" style="text-align: left; vertical-align: top;">
                             <a href="<?php echo Route::_(JemHelperRoute::getEventRoute($row->slug)); ?>" itemprop="url">
-                                <span itemprop="name"><?php echo $this->escape($row->title) . JemOutput::recurrenceicon($row); ?></span>
+                                <span itemprop="name"><?php echo $this->escape($row->title) . JemOutput::recurrenceicon($row) . JemOutput::moduleEventStatusBadge($row); ?></span>
                             </a><?php echo JemOutput::publishstateicon($row); ?>
                         </td>
                         <?php endif; ?>
 
                         <?php if (($this->jemsettings->showtitle == 1) && ($this->jemsettings->showdetails == 0)) : ?>
                         <td headers="jem_title" style="text-align: left; vertical-align: top;" itemprop="name">
-                            <?php echo $this->escape($row->title) . JemOutput::recurrenceicon($row) . JemOutput::publishstateicon($row); ?>
+                            <?php echo $this->escape($row->title) . JemOutput::recurrenceicon($row) . JemOutput::publishstateicon($row) . JemOutput::moduleEventStatusBadge($row); ?>
                         </td>
                         <?php endif; ?>
 
@@ -284,9 +284,9 @@ if (!function_exists('jem_myattendances_country_flag')) {
                         <td>
                             <?php
                             $len  = ($this->print) ? 256 : 16;
-                            $cmnt = (StringHelper::strlen($row->comment) > $len) ? (StringHelper::substr($row->comment, 0, $len - 2).'&hellip;') : $row->comment;
-                            if (!empty($cmnt)) :
-                                echo ($this->print) ? $cmnt : HTMLHelper::_('tooltip', $row->comment, null, null, $cmnt, null, null);
+                            $cmnt = (StringHelper::strlen($row->comment) > $len) ? (StringHelper::substr($row->comment, 0, $len - 2).'…') : $row->comment;
+                            if ($cmnt !== '') :
+                                echo ($this->print) ? $this->escape($cmnt) : '<span title="' . $this->escape((string) $row->comment) . '">' . $this->escape($cmnt) . '</span>';
                             endif;
                             ?>
                         </td>

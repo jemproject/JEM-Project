@@ -8,8 +8,11 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
 require_once JPATH_SITE . '/components/com_jem/helpers/countries.php';
+require_once JPATH_SITE . '/components/com_jem/helpers/mapdate.php';
 if (is_file(JPATH_SITE . '/components/com_jem/helpers/map.php')) {
     require_once JPATH_SITE . '/components/com_jem/helpers/map.php';
 }
@@ -19,7 +22,7 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 use Joomla\CMS\Uri\Uri;
-use Joomla\CMS\Date\Date;
+use Joomla\Component\Jem\Site\Helper\JemMapDateHelper;
 use Joomla\Component\Jem\Site\Helper\JemMapHelper;
 
 
@@ -106,76 +109,26 @@ class JemViewEventsMap extends JemView
         $selectedDate    = '';
         $filterStartDate   = null;
         $filterEndDate     = null;
-        $selectedCategoryId = $showCategoryFilter ? $app->input->getInt('jem_map_filter_catid', 0) : 0;
+        $selectedCategoryId = $showCategoryFilter ? JemFilterInput::read($app->input, 'jem_map_filter_catid', 0, 'int') : 0;
         $selectedCountry    = $defaultCountry;
 
         if ($showCountryFilter && $app->input->exists('jem_map_filter_country')) {
-            $selectedCountry = trim($app->input->getString('jem_map_filter_country', ''));
+            $selectedCountry = trim(JemFilterInput::read($app->input, 'jem_map_filter_country', ''));
         }
 
         if ($showDateFilter) {
-            $filterMode = $app->input->get('jem_map_filter_mode', $dateFilterDefault, 'string');
-            $filterDate = $app->input->get('jem_map_filter_date', '', 'string');
-
-            if ($filterMode == 'date' && $filterDate === null) {
-                $filterMode = 'all';
-            }
-
-            // Get the current date
-            $now = Factory::getDate();
-
-            switch ($filterMode) {
-                case 'date':
-                    // Filter for a single, specific date selected by the user.
-                    $selectedDate = $app->input->get('jem_map_filter_date', '', 'string');
-                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $selectedDate)) {
-                        $dt = Date::createFromFormat('Y-m-d', $selectedDate);
-                        if ($dt && $dt->format('Y-m-d') === $selectedDate) {
-                            $filterStartDate = $selectedDate;
-                            $filterEndDate   = $selectedDate;
-                        }
-                    }
-                    break;
-
-                case 'today':
-                    // Shows events from today onwards, ending today.
-                    $filterStartDate = $now->format('Y-m-d');
-                    $filterEndDate   = $now->format('Y-m-d');
-                    break;
-
-                case 'tomorrow':
-                    // Shows events for tomorrow.
-                    $tomorrow        = $now->modify('+1 day');
-                    $filterStartDate = $tomorrow->format('Y-m-d');
-                    $filterEndDate   = $tomorrow->format('Y-m-d');
-                    break;
-
-                case 'week':
-                    // Shows events from today until the end of the current week (Sunday).
-                    $filterStartDate = $now->format('Y-m-d');
-                    $endOfWeek       = $now->modify('Sunday this week');
-                    $filterEndDate   = $endOfWeek->format('Y-m-d');
-                    break;
-
-                case 'month':
-                    // Shows events from today until the last day of the current month.
-                    $filterStartDate = $now->format('Y-m-d');
-                    $endOfMonth      = $now->modify('last day of this month');
-                    $filterEndDate   = $endOfMonth->format('Y-m-d');
-                    break;
-
-                case 'year':
-                    // Shows events from today until the last day of the current year (Dec 31).
-                    $filterStartDate = $now->format('Y-m-d');
-                    $endOfYear       = $now->setDate((int) $now->format('Y'), 12, 31);
-                    $filterEndDate   = $endOfYear->format('Y-m-d');
-                    break;
-
-                case 'all':
-                default:
-                    // Shows all venues with or without events.
-                    break;
-            }
+            $period = JemMapDateHelper::resolve(
+                JemFilterInput::read($app->input, 'jem_map_filter_mode', (string) $params->get('date_filter_default', 'all')),
+                JemFilterInput::read($app->input, 'jem_map_filter_date', ''),
+                new \DateTimeImmutable('now', new \DateTimeZone($app->get('offset', 'UTC'))),
+                (int) \JemHelper::config()->weekdaystart,
+                JemFilterInput::read($app->input, 'jem_map_filter_step', 0, 'int')
+            );
+            $filterMode = $period['mode'];
+            $filterDate = $period['date'];
+            $filterStartDate = $period['start'];
+            $filterEndDate = $period['end'];
+            $selectedDate = $filterDate;
         }
 
         $categories = $showCategoryFilter ? JemMapHelper::getCategories($params) : [];
@@ -209,7 +162,8 @@ class JemViewEventsMap extends JemView
         }
 
         // Fetch active events with venues that have valid coordinates.
-        $events = JemMapHelper::getEvents($params, $filterStartDate, $filterEndDate, $selectedCategoryId, $selectedCountry);
+        $locationFilters = JemMapHelper::getEventLocationFilters($params, $app->input, $selectedCountry);
+        $events = JemMapHelper::getEvents($params, $filterStartDate, $filterEndDate, $selectedCategoryId, $selectedCountry, $locationFilters['county'], $locationFilters['city']);
 
         // Get auto center map
         if ($params->get('map_auto_center', 1)) {
@@ -221,11 +175,11 @@ class JemViewEventsMap extends JemView
         // *******************************************************************************************
 
         // get variables
-        $filter_order     = $app->getUserStateFromRequest('com_jem.venueslist.filter_order', 'filter_order', 'a.city', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.venueslist.filter_order_Dir', 'filter_order_Dir', '', 'word');
+        $filter_order     = JemFilterInput::state($app, 'com_jem.venueslist.filter_order', 'filter_order', 'a.city', 'cmd');
+        $filter_order_Dir = JemFilterInput::state($app, 'com_jem.venueslist.filter_order_Dir', 'filter_order_Dir', '', 'word');
         // $filter_state     = $app->getUserStateFromRequest('com_jem.venueslist.filter_state', 'filter_state',     '*', 'word');
-        $filter           = $app->getUserStateFromRequest('com_jem.venueslist.filter_type', 'filter_type', '', 'int');
-        $search           = $app->getUserStateFromRequest('com_jem.venueslist.filter_search', 'filter_search', '', 'string');
+        $filter           = JemFilterInput::state($app, 'com_jem.venueslist.filter_type', 'filter_type', '', 'int');
+        $search           = JemFilterInput::state($app, 'com_jem.venueslist.filter_search', 'filter_search', '', 'string');
 
         // search filter
         $filters = [];
@@ -256,11 +210,11 @@ class JemViewEventsMap extends JemView
         }
 
         // Set Page title        
-        $params->def('page_title', $menuitem->title);
+        $params->def('page_title', $menuitem->title ?? Text::_('COM_JEM_EVENTSMAP_PAGETITLE'));
         $pagetitle      = $params->get('page_title', Text::_('COM_JEM_EVENTSMAP_PAGETITLE'));
         $pageheading    = $params->get('page_heading', $pagetitle);
         $pageclass_sfx  = $params->get('pageclass_sfx');
-		$print_link = $uri->toString() . "?tmpl=component&print=1";
+        $print_link = JemOutput::buildPrintLink(JemOutput::prepareExportLink($uri->toString(), true));
 
         $params->set('page_heading', $pageheading);
 
@@ -312,6 +266,7 @@ class JemViewEventsMap extends JemView
         $this->countries     = $countries;
         $this->selectedCategoryId = $selectedCategoryId;
         $this->selectedCountry = $selectedCountry;
+        $this->locationFilters = $locationFilters;
         $this->filterMode    = $filterMode;
         $this->filterDate    = $filterDate;
         $this->selectedDate  = $selectedDate;

@@ -19,15 +19,20 @@ use Joomla\Filesystem\Folder;
 use Joomla\Registry\Registry;
 use Joomla\String\StringHelper;
 
+require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importics.php';
+require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importicsreview.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importencoding.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importbudget.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/remotesource.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importcatalog.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importsecurity.php';
+require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importjournal.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importxlsx.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importvenue.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importpreview.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/csvmetadata.php';
+require_once JPATH_SITE . '/components/com_jem/classes/csv.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/specialdaydate.class.php';
 
 /**
  * JEM Component Import Controller
@@ -38,6 +43,7 @@ require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/csvmetadata.php';
 class JemControllerImport extends BaseController
 {
     protected static $importLoggers = array();
+    private string $importLogOperation = '';
     protected $externalSourceWarnings = array();
     protected $externalSourceWarningCount = 0;
 
@@ -483,9 +489,11 @@ class JemControllerImport extends BaseController
             foreach (array_chunk($records, JemImportPreviewHelper::PAGE_SIZE) as $batch) {
                 $batchResult = $model->eventsimport($fields, $batch, false);
                 $this->mergeExternalImportResult($result, $batchResult);
+                $this->writeImportRows('external_csv', $model, false);
             }
         } catch (RuntimeException $e) {
             ob_end_clean();
+            $this->writeImportRows('external_csv', $model, false, $e);
             $msg = Text::sprintf('COM_JEM_IMPORT_SECURITY_BLOCKED', $e->getMessage());
             $this->addImportLogEntry('external_csv', $msg, Log::WARNING);
             $this->setRedirect('index.php?option=com_jem&view=import#event-import', $msg, 'error');
@@ -555,6 +563,8 @@ class JemControllerImport extends BaseController
             'catid' => $catid,
             'category_label' => $this->getCategoryLabel($catid),
             'mode' => $input->post->getCmd('external_ics_mode', 'standard'),
+            'ics_from' => $input->post->getString('external_ics_from', ''),
+            'ics_to' => $input->post->getString('external_ics_to', ''),
             'type_id' => $input->post->getInt('external_ics_type_id', 0),
             'locid' => $input->post->getInt('external_ics_locid', 0),
             'published' => $input->post->getInt('external_ics_published', 1),
@@ -566,7 +576,10 @@ class JemControllerImport extends BaseController
         $options['language_label'] = $this->getLanguageLabel($options['language']);
 
         try {
+            $options['review_changes'] = true;
+            $options['ics_source'] = trim($input->post->getString('external_import_ics_source', ''));
             $preview = $this->buildExternalIcsPreview($file, $options);
+            $preview = $this->reviewExternalIcsPreview($preview);
             $preview = JemImportPreviewHelper::storePreview($preview, (int) $app->getIdentity()->id, 'events');
         } catch (RuntimeException $e) {
             $msg = Text::sprintf('COM_JEM_IMPORT_SECURITY_BLOCKED', $e->getMessage());
@@ -619,14 +632,23 @@ class JemControllerImport extends BaseController
         $fields = array('title', 'dates', 'enddates', 'times', 'endtimes', 'introtext', 'fulltext', 'metadata', 'published', 'publish_up', 'type_id', 'locid', 'language', 'categories');
         $model = $this->getModel('import');
         $result = $this->emptyExternalImportResult();
+        $knownIcsHashes = $this->loadImportedIcsHashes();
+        $currentIcsIndex = $this->loadImportedIcsIndex();
+        $duplicateCount = 0;
         ob_start();
         try {
             foreach (array_chunk($preview['records'], JemImportPreviewHelper::PAGE_SIZE) as $batch) {
+                $batch = $this->filterImportedIcsRecords($batch, $knownIcsHashes, $duplicateCount, $currentIcsIndex);
+                if (!$batch) {
+                    continue;
+                }
                 $batchResult = $model->eventsimport($fields, $batch, false);
                 $this->mergeExternalImportResult($result, $batchResult);
+                $this->writeImportRows('external_ics', $model, false);
             }
         } catch (RuntimeException $e) {
             ob_end_clean();
+            $this->writeImportRows('external_ics', $model, false, $e);
             $msg = Text::sprintf('COM_JEM_IMPORT_SECURITY_BLOCKED', $e->getMessage());
             $this->addImportLogEntry('external_ics', $msg, Log::WARNING);
             $this->setRedirect('index.php?option=com_jem&view=import#event-import', $msg, 'error');
@@ -636,7 +658,7 @@ class JemControllerImport extends BaseController
         $app->setUserState('com_jem.import.external_ics.preview', null);
         JemImportPreviewHelper::deletePreview($payloadToken, $userId);
 
-        $msg = Text::sprintf('COM_JEM_IMPORT_EXTERNAL_ICS_COMMIT_RESULT', (int) $result['added'], (int) $result['error'], (int) $preview['skipped_count']);
+        $msg = Text::sprintf('COM_JEM_IMPORT_EXTERNAL_ICS_COMMIT_RESULT', (int) $result['added'], (int) $result['error'], (int) $preview['skipped_count'] + $duplicateCount);
         $this->addImportLogEntry(
             'external_ics',
             'External ICS import committed. ' . strip_tags($msg)
@@ -737,6 +759,8 @@ class JemControllerImport extends BaseController
             'catid' => $catid,
             'category_label' => $this->getCategoryLabel($catid),
             'mode' => $input->post->getCmd('external_import_mode', 'standard'),
+            'ics_from' => $input->post->getString('external_import_ics_from', ''),
+            'ics_to' => $input->post->getString('external_import_ics_to', ''),
             'type_id' => $input->post->getInt('external_import_type_id', 0),
             'locid' => $input->post->getInt('external_import_locid', 0),
             'published' => $input->post->getInt('external_import_published', 1),
@@ -761,6 +785,9 @@ class JemControllerImport extends BaseController
         $options['language_label'] = $this->getLanguageLabel($options['language']);
 
         try {
+            if (!$hasUpload && $sourceMode !== 'url' && $extension === 'ics') {
+                throw new RuntimeException(Text::_('COM_JEM_IMPORT_ICS_REUPLOAD'));
+            }
             if (!$hasUpload && $sourceMode !== 'url') {
                 $preview = $this->buildExternalStructuredPreviewFromRecords(
                     (array) ($existingPreview['source_records'] ?? array()),
@@ -768,7 +795,10 @@ class JemControllerImport extends BaseController
                     (array) ($existingPreview['source_fields'] ?? array())
                 );
             } elseif ($extension === 'ics') {
+                $options['review_changes'] = true;
+                $options['ics_source'] = trim($input->post->getString('external_import_ics_source', ''));
                 $preview = $this->buildExternalIcsPreview($file, $options);
+                $preview = $this->reviewExternalIcsPreview($preview);
             } elseif ($extension === 'json') {
                 $preview = $this->buildExternalJsonPreview($file, $options);
             } elseif ($extension === 'xml') {
@@ -781,7 +811,11 @@ class JemControllerImport extends BaseController
                 unlink($downloadedFile);
             }
 
-            $msg = Text::sprintf('COM_JEM_IMPORT_SECURITY_BLOCKED', $e->getMessage());
+            if ($extension === 'ics') {
+                $app->setUserState('com_jem.import.external_import.preview', null);
+                JemImportPreviewHelper::deletePreview($previousPayloadToken, (int) $app->getIdentity()->id);
+            }
+            $msg = $extension === 'ics' ? $e->getMessage() : Text::sprintf('COM_JEM_IMPORT_SECURITY_BLOCKED', $e->getMessage());
             $this->addImportLogEntry('external_csv', $msg, Log::WARNING);
             $this->setRedirect('index.php?option=com_jem&view=import#event-import', $msg, 'error');
             return;
@@ -940,6 +974,8 @@ class JemControllerImport extends BaseController
         $model = $this->getModel('import');
         $result = $this->emptyExternalImportResult();
         $skippedCount = $remapOptions === null ? (int) ($preview['skipped_count'] ?? 0) : 0;
+        $knownIcsHashes = $format === 'ics' ? $this->loadImportedIcsHashes() : array();
+        $currentIcsIndex = $format === 'ics' ? $this->loadImportedIcsIndex() : null;
         ob_start();
         try {
             $payloadKey = $remapOptions === null ? 'records' : 'source_records';
@@ -963,12 +999,21 @@ class JemControllerImport extends BaseController
                     continue;
                 }
 
+                if ($format === 'ics') {
+                    $batch = $this->filterImportedIcsRecords($batch, $knownIcsHashes, $skippedCount, $currentIcsIndex);
+                    if (!$batch) {
+                        continue;
+                    }
+                }
+
                 $batchResult = $model->eventsimport($fields, $batch, false);
                 $this->mergeExternalImportResult($result, $batchResult);
+                $this->writeImportRows($format === 'ics' ? 'external_ics' : 'external_csv', $model, false);
                 unset($batchOptions, $batchPreview, $batchResult);
             }
         } catch (RuntimeException $e) {
             ob_end_clean();
+            $this->writeImportRows($format === 'ics' ? 'external_ics' : 'external_csv', $model, false, $e);
             $msg = Text::sprintf('COM_JEM_IMPORT_SECURITY_BLOCKED', $e->getMessage());
             $this->addImportLogEntry($format === 'ics' ? 'external_ics' : 'external_csv', $msg, Log::WARNING);
             $this->setRedirect('index.php?option=com_jem&view=import#event-import', $msg, 'error');
@@ -1291,10 +1336,12 @@ class JemControllerImport extends BaseController
 
                 $batchResult = $model->venuesimport($fields, $batch, false);
                 $this->mergeExternalImportResult($result, $batchResult);
+                $this->writeImportRows('external_csv', $model, false);
                 unset($batchOptions, $batchPreview, $batchResult);
             }
         } catch (RuntimeException $e) {
             ob_end_clean();
+            $this->writeImportRows('external_csv', $model, false, $e);
             $msg = Text::sprintf('COM_JEM_IMPORT_SECURITY_BLOCKED', $e->getMessage());
             $this->addImportLogEntry('external_csv', $msg, Log::WARNING);
             $this->setRedirect('index.php?option=com_jem&view=import#venue-import', $msg, 'error');
@@ -2021,6 +2068,16 @@ class JemControllerImport extends BaseController
 
         $replace = Factory::getApplication()->input->post->getInt('replace_'.$type, 0);
         $logKey = $this->getImportLogKeyForCsvType($type);
+        $model = $this->getModel('import');
+        if ($type !== 'catevents') {
+            try {
+                $model->setImportAuthor($type, Factory::getApplication()->input->post->getInt('import_author_' . $type, 0));
+            } catch (\RuntimeException $e) {
+                $this->addImportLogEntry($logKey, $e->getMessage(), Log::ERROR);
+                $this->setRedirect('index.php?option=com_jem&view=import#jem-migration', $e->getMessage(), 'error');
+                return;
+            }
+        }
         $object = Table::getInstance('jem_'.$dbname, '');
         $object_fields = get_object_vars($object);
         $jemconfig = JemConfig::getInstance()->toRegistry();
@@ -2088,12 +2145,15 @@ class JemControllerImport extends BaseController
             // get fields, on first row of the file
             $fields = array();
             $versionColumn = null;
+            $escapeColumn = null;
+            $csvEscape = '\\';
             $totalValueBytes = 0;
-            if (($data = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter)) !== false) {
+            if (($data = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, $csvEscape)) !== false) {
                 try {
                     JemImportBudgetHelper::assertTabularRow($data, $totalValueBytes);
                 } catch (RuntimeException $e) {
                     fclose($handle);
+                    $this->addImportLogEntry($logKey, 'row=1 ' . $e->getMessage(), Log::ERROR);
                     $this->setRedirect('index.php?option=com_jem&view=import', $e->getMessage(), 'error');
                     return;
                 }
@@ -2106,6 +2166,8 @@ class JemControllerImport extends BaseController
                 }
                 array_walk($data, 'jem_normalise_csv_utf8');
                 $versionColumn = JemCsvMetadataHelper::findVersionColumn($data);
+                $escapeColumn = JemCsvMetadataHelper::findEscapeColumn($data);
+                $csvEscape = JemCsvMetadataHelper::usesRfc4180($data) ? '' : '\\';
 
                 for ($c = 0; $c < $numfields; $c++) {
                     // here, we make sure that the field match one of the fields of jem_venues table or special fields,
@@ -2129,16 +2191,25 @@ class JemControllerImport extends BaseController
                 $msg .= "<p>".Text::sprintf('COM_JEM_IMPORT_NUMBER_OF_FIELDS_USEABLE', count($fields))."</p>\n";
             }
 
+            if (!$replace && ($type === 'catevents' || $type === 'attachments' || in_array('id', $fields, true))) {
+                fclose($handle);
+                $msg = Text::_('COM_JEM_IMPORT_RESTORE_REPLACE_REQUIRED');
+                $this->addImportLogEntry($logKey, $msg . ' File: ' . $file['name'], Log::WARNING);
+                $this->setRedirect('index.php?option=com_jem&view=import', $msg, 'error');
+                return;
+            }
+
             // Now get the records, meaning the rest of the rows.
             $records = array();
             $row = 1;
 
-            while (($data = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter)) !== FALSE) {
+            while (($data = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, $csvEscape)) !== FALSE) {
                 try {
                     JemImportBudgetHelper::assertRecordCount($row);
                     JemImportBudgetHelper::assertTabularRow($data, $totalValueBytes);
                 } catch (RuntimeException $e) {
                     fclose($handle);
+                    $this->addImportLogEntry($logKey, 'row=' . ($row + 1) . ' ' . $e->getMessage(), Log::ERROR);
                     $this->setRedirect('index.php?option=com_jem&view=import', $e->getMessage(), 'error');
                     return;
                 }
@@ -2146,10 +2217,21 @@ class JemControllerImport extends BaseController
                 $num = count($data);
 
                 if ($numfields != $num) {
+                    $this->addImportLogEntry($logKey, 'row=' . ($row + 1)
+                        . ' outcome=SKIPPED reason=Column count mismatch; expected=' . $numfields . ' actual=' . $num, Log::WARNING);
                     $msg .= "<p>".Text::sprintf('COM_JEM_IMPORT_NUMBER_OF_FIELDS_COUNT_ERROR', $num, $row)."</p>\n";
                 } else {
                     // normalise to utf-8; UTF-8 without BOM must not be converted again
                     array_walk($data, 'jem_normalise_csv_utf8');
+                    try {
+                        $data = JemCsvMetadataHelper::restoreFormulaEscapes($data, $versionColumn, $escapeColumn);
+                    } catch (UnexpectedValueException $e) {
+                        fclose($handle);
+                        $msg = Text::_('COM_JEM_IMPORT_CSV_ESCAPE_UNSUPPORTED');
+                        $this->addImportLogEntry($logKey, 'row=' . ($row + 1) . ' ' . $msg, Log::ERROR);
+                        $this->setRedirect('index.php?option=com_jem&view=import#jem-migration', $msg, 'error');
+                        return;
+                    }
                     $rowJemVersion = JemCsvMetadataHelper::extractVersion($data, $versionColumn);
                     if ($rowJemVersion !== '') {
                         if ($sourceJemVersion === '') {
@@ -2189,15 +2271,49 @@ class JemControllerImport extends BaseController
 
             // database update
             if (count($records)) {
-                $model = $this->getModel('import');
+                $db = Factory::getContainer()->get('DatabaseDriver');
+                $transactionStarted = false;
                 try {
+                    $db->transactionStart();
+                    $transactionStarted = true;
                     $result = $model->{$type.'import'}($fields, $records, $replace);
-                } catch (RuntimeException $e) {
-                    $msg = Text::sprintf('COM_JEM_IMPORT_SECURITY_BLOCKED', $e->getMessage());
+
+                    if (!empty($result['error'])) {
+                        $db->transactionRollback();
+                        $transactionStarted = false;
+                        $msg = Text::sprintf('COM_JEM_IMPORT_FILE_ROLLED_BACK', $result['error']);
+                        $this->writeImportRows($logKey, $model, true);
+
+                        foreach (array_slice($result['error_details'] ?? array(), 0, 3) as $detail) {
+                            $line = (int) ($detail['line'] ?? 0);
+                            $reason = (string) ($detail['reason'] ?? '');
+                            $message = $line > 0
+                                ? Text::sprintf('COM_JEM_IMPORT_FILE_ROW_ERROR', $line, $reason)
+                                : $reason;
+                            $msg .= ' ' . htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                        }
+
+                        $this->addImportLogEntry($logKey, $msg . ' File: ' . $file['name'], Log::WARNING);
+                        $this->setRedirect('index.php?option=com_jem&view=import', $msg, 'error');
+                        return;
+                    }
+
+                    $db->transactionCommit();
+                    $transactionStarted = false;
+                } catch (\Throwable $e) {
+                    if ($transactionStarted) {
+                        $db->transactionRollback();
+                    }
+
+                    $this->writeImportRows($logKey, $model, true, $e);
+                    $this->addImportLogEntry($logKey, $e->getMessage() . ' File: ' . $file['name'], Log::ERROR);
+                    $msg = Text::_('COM_JEM_IMPORT_FILE_FAILED_ROLLED_BACK');
                     $this->addImportLogEntry($logKey, $msg . ' File: ' . $file['name'], Log::WARNING);
                     $this->setRedirect('index.php?option=com_jem&view=import', $msg, 'error');
                     return;
                 }
+                // Row outcomes are emitted only after the transaction has committed.
+                $this->writeImportRows($logKey, $model, false);
                 if ($result['added']) {
                     $msg .= "<p>" . Text::sprintf('COM_JEM_IMPORT_NUMBER_OF_ROWS_ADDED', $result['added']) . "</p>\n";
                 }
@@ -2230,7 +2346,7 @@ class JemControllerImport extends BaseController
                     Log::WARNING
                 );
             }
-            $this->setRedirect('index.php?option=com_jem&view=import', $msg);
+            $this->setRedirect('index.php?option=com_jem&view=import', $msg, !empty($result['error']) ? 'warning' : 'message');
         } else {
             parent::display();
         }
@@ -2301,10 +2417,11 @@ class JemControllerImport extends BaseController
      * @param   string   $key       Import log key.
      * @param   string   $message   Log message.
      * @param   integer  $priority  Joomla log priority.
+     * @param   boolean  $normaliseHeader  Normalise the header once after a row batch.
      *
      * @return void
      */
-    protected function addImportLogEntry($key, $message, $priority = Log::INFO)
+    protected function addImportLogEntry($key, $message, $priority = Log::INFO, $normaliseHeader = true)
     {
         $files = array(
             'external_csv' => 'jem-import-external-csv.log.php',
@@ -2336,8 +2453,58 @@ class JemControllerImport extends BaseController
             self::$importLoggers[$key] = true;
         }
 
-        Log::add($message, $priority, $category);
-        $this->normaliseImportLogHeader($files[$key]);
+        if ($this->importLogOperation === '') {
+            $this->importLogOperation = bin2hex(random_bytes(8));
+        }
+        $actor = (int) Factory::getApplication()->getIdentity()->id;
+        $directory = rtrim(Factory::getApplication()->get('log_path', JPATH_ADMINISTRATOR . '/logs'), '/\\');
+        if (!is_dir($directory)) {
+            Folder::create($directory);
+        }
+        // All JEM import writers share this lock, including header normalisation.
+        $lock = fopen($directory . DIRECTORY_SEPARATOR . $files[$key] . '.lock', 'c');
+        if (!$lock) {
+            throw new RuntimeException('Cannot open the import log lock.');
+        }
+        try {
+            if (!flock($lock, LOCK_EX)) {
+                throw new RuntimeException('Cannot lock the import log.');
+            }
+            Log::add('operation=' . $this->importLogOperation . ' user_id=' . $actor . ' '
+                . JemImportJournal::clean((string) $message), $priority, $category);
+            if ($normaliseHeader) {
+                $this->normaliseImportLogHeader($files[$key]);
+            }
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * Write every processed row with the final transaction outcome.
+     *
+     * @param string $key Allowlisted import log key.
+     * @param JemModelImport $model Import model owning the buffered outcomes.
+     * @param bool $rolledBack Whether previously staged writes were reverted.
+     * @param Throwable|null $failure Optional exception interrupting the operation.
+     * @return void
+     */
+    protected function writeImportRows(string $key, $model, bool $rolledBack, ?\Throwable $failure = null): void
+    {
+        $entries = $model->getImportJournal()->drain($failure);
+        $hasErrors = $failure !== null;
+        foreach ($entries as $entry) {
+            $hasErrors = $hasErrors || $entry['outcome'] === 'error';
+            [$message, $level] = JemImportJournal::format($entry, $rolledBack);
+            $priority = array('info' => Log::INFO, 'warning' => Log::WARNING, 'error' => Log::ERROR)[$level];
+            $this->addImportLogEntry($key, $message, $priority, false);
+        }
+        if ($entries) {
+            $this->addImportLogEntry($key, 'Row log entries: ' . count($entries)
+                . '; result=' . ($rolledBack ? 'rolled_back' : ($hasErrors ? 'completed_with_errors' : 'completed')),
+                $rolledBack || $hasErrors ? Log::WARNING : Log::INFO);
+        }
     }
 
     /**
@@ -2356,29 +2523,47 @@ class JemControllerImport extends BaseController
             return;
         }
 
-        $content = file($path, FILE_IGNORE_NEW_LINES);
-
-        if (!$content) {
+        $handle = fopen($path, 'r+b');
+        if (!$handle) {
             return;
         }
 
-        $content = array_values(array_filter($content, function ($line) {
-            $trimmed = trim((string) $line);
-
-            return $trimmed !== '#' && $trimmed !== "#<?php die('Forbidden.'); ?>";
-        }));
-
-        $jemInfo = $this->getJemManifestLogInfo();
-
-        foreach ($content as &$line) {
-            if (strpos($line, '#Software:') === 0 && strpos($line, 'JEM ') === false) {
-                $line .= ' | JEM ' . $jemInfo['version'] . ' (' . $jemInfo['date'] . ')';
-                break;
+        try {
+            if (!flock($handle, LOCK_EX)) {
+                return;
             }
+            $prefix = fread($handle, 4096);
+            $guard = "#<?php die('Forbidden.'); ?>";
+            if (str_contains($prefix, $guard) && preg_match('/^#Software:.*JEM /m', $prefix)) {
+                return;
+            }
+            rewind($handle);
+            $content = preg_split('/\r\n|\r|\n/', (string) stream_get_contents($handle));
+            $content = array_values(array_filter($content, static function ($line) {
+                return trim($line) !== '#';
+            }));
+            if (!in_array($guard, $content, true)) {
+                array_unshift($content, $guard);
+            }
+            $jemInfo = $this->getJemManifestLogInfo();
+            foreach ($content as &$line) {
+                if (strpos($line, '#Software:') === 0 && strpos($line, 'JEM ') === false) {
+                    $line .= ' | JEM ' . $jemInfo['version'] . ' (' . $jemInfo['date'] . ')';
+                    break;
+                }
+            }
+            unset($line);
+            // Read and write under the same lock so a concurrent append cannot be lost.
+            rewind($handle);
+            $content = rtrim(implode(PHP_EOL, $content)) . PHP_EOL;
+            if (fwrite($handle, $content) !== strlen($content)) {
+                throw new RuntimeException('Cannot write the import log header.');
+            }
+            ftruncate($handle, ftell($handle));
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
         }
-        unset($line);
-
-        file_put_contents($path, implode(PHP_EOL, $content) . PHP_EOL, LOCK_EX);
     }
 
     /**
@@ -2432,6 +2617,114 @@ class JemControllerImport extends BaseController
             'error' => 0,
             'errorids' => '',
         );
+    }
+
+    /** Read only identifiers for previous ICS imports; no schema change is needed for beta upgrades. */
+    protected function loadImportedIcsHashes(): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('metadata'))
+            ->from($db->quoteName('#__jem_events'))
+            ->where($db->quoteName('metadata') . ' LIKE ' . $db->quote('%jem_ics_uid_hash%'));
+        $db->setQuery($query);
+        $known = array();
+
+        foreach ((array) $db->loadColumn() as $metadata) {
+            $hash = $this->getImportedIcsHash($metadata);
+            if ($hash !== '') {
+                $known[$hash] = true;
+            }
+        }
+
+        return $known;
+    }
+
+    /**
+     * Review an ICS preview without exposing stored content outside the actor's event permissions.
+     *
+     * @param array $preview Parsed external calendar preview.
+     * @return array Reviewed changes and safe new candidates.
+     */
+    protected function reviewExternalIcsPreview(array $preview): array
+    {
+        return JemImportIcsReview::preview($preview, $this->loadImportedIcsIndex(), false,
+            static function (array $stored, array $review): bool {
+                return JemHelperBackend::can('event', 'edit', (object) $stored)
+                    && (!isset($review['changes']['event_status']) || JemHelperBackend::can('event', 'edit.state', (object) $stored));
+            });
+    }
+
+    /**
+     * Load imported identities and comparison fields for review, preserving ambiguous matches.
+     *
+     * @return array Imported event index.
+     */
+    protected function loadImportedIcsIndex(): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $fields = array_merge(JemImportIcsReview::FIELDS, ['id', 'created_by', 'metadata', 'modified', 'version',
+            'recurrence_type', 'recurrence_first_id', 'series_id', 'article_id', 'event_schedule',
+            'pricing_mode', 'capacity_mode', 'venue_allocation_mode', 'venue_profile_id', 'timezone_mode', 'attribs']);
+        $fields = array_values(array_intersect($fields, array_keys($db->getTableColumns('#__jem_events'))));
+        $db->setQuery($db->getQuery(true)->select($db->quoteName($fields))->from($db->quoteName('#__jem_events'))
+            ->where($db->quoteName('metadata') . ' LIKE ' . $db->quote('%jem_ics_uid_hash%')));
+        return JemImportIcsReview::index((array) $db->loadAssocList());
+    }
+
+    protected function getImportedIcsHash($metadata): string
+    {
+        $decoded = json_decode((string) $metadata, true);
+        $hash = is_array($decoded) ? (string) ($decoded['jem_ics_uid_hash'] ?? '') : '';
+
+        return preg_match('/^[a-f0-9]{64}$/', $hash) ? $hash : '';
+    }
+
+    /**
+     * Keep add-only imports separate from reviewed changes and cancellations.
+     *
+     * @param array $records Normalised rows from the stored preview.
+     * @param array $knownHashes Previously imported identities and identities seen in this batch.
+     * @param int $skipped Accumulated count of items left unchanged.
+     * @param array|null $currentIndex Current database identities for the commit-time check.
+     * @return array New records eligible for insertion.
+     */
+    protected function filterImportedIcsRecords(array $records, array &$knownHashes, int &$skipped, ?array $currentIndex = null): array
+    {
+        $remaining = array();
+
+        foreach ($records as $record) {
+            // A preview is not a lock: recheck new candidates against imports made since preview.
+            if ($currentIndex !== null && ($record['_jem_ics_review']['action'] ?? 'new') === 'new') {
+                $targets = JemImportIcsReview::targets($record, $currentIndex);
+                $meta = JemImportIcsReview::metadata($record[7] ?? '');
+                $family = (string) ($meta['jem_ics_import']['family'] ?? '');
+                $record['_jem_ics_review'] = JemImportIcsReview::review($record, $targets[0] ?? null,
+                    $currentIndex['family'][$family] ?? $currentIndex['hash'][$family] ?? []);
+            }
+            if (!empty($record['_jem_ics_cancelled'])
+                || (isset($record['_jem_ics_review']) && $record['_jem_ics_review']['action'] !== 'new')) {
+                $skipped++;
+                $this->addImportLogEntry('external_ics', 'entity=events row=' . (int) ($record['_jem_source_line'] ?? 0)
+                    . ' outcome=SKIPPED reason=' . ($record['_jem_ics_review']['reason'] ?? 'CANCELLATION')
+                    . '; new-events-only import.', Log::WARNING, false);
+                continue;
+            }
+            $hash = $this->getImportedIcsHash($record[7] ?? '');
+            if ($hash !== '' && isset($knownHashes[$hash])) {
+                $skipped++;
+                $this->addImportLogEntry('external_ics', 'entity=events row=' . (int) ($record['_jem_source_line'] ?? 0)
+                    . ' outcome=SKIPPED reason=ICS item already imported.', Log::WARNING, false);
+                continue;
+            }
+
+            if ($hash !== '') {
+                $knownHashes[$hash] = true;
+            }
+            $remaining[] = $record;
+        }
+
+        return $remaining;
     }
 
     /**
@@ -2543,15 +2836,15 @@ class JemControllerImport extends BaseController
             fseek($handle, 0);
         }
 
-        $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter);
+        $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '');
         if (is_array($header) && count($header) === 1 && strpos((string) $header[0], ',') !== false && $separator !== ',') {
             $separator = ',';
             fseek($handle, $hasBom ? 3 : 0);
-            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter);
+            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '');
         } elseif (is_array($header) && count($header) === 1 && strpos((string) $header[0], ';') !== false && $separator !== ';') {
             $separator = ';';
             fseek($handle, $hasBom ? 3 : 0);
-            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter);
+            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '');
         }
 
         if ($header === false) {
@@ -2591,14 +2884,19 @@ class JemControllerImport extends BaseController
         $rowOptions['record_fields'] = $this->mergeImportRecordFields($this->getExternalEventRecordFields($effectiveMapping), $staticValues);
         $line = 1;
 
-        while (($raw = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter)) !== false) {
+        while (($raw = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '')) !== false) {
             $line++;
             JemImportBudgetHelper::assertRecordCount($line - 1);
             JemImportBudgetHelper::assertTabularRow($raw, $totalValueBytes);
             array_walk($raw, 'jem_normalise_csv_utf8');
 
-            if (count(array_filter($raw, 'strlen')) === 0) {
+            if ($raw === array(null) || count(array_filter($raw, 'strlen')) === 0) {
                 continue;
+            }
+
+            if (count($raw) !== count($header)) {
+                fclose($handle);
+                throw new RuntimeException(Text::sprintf('COM_JEM_IMPORT_CSV_COLUMN_COUNT', $line, count($header), count($raw)));
             }
 
             $data = array();
@@ -2834,14 +3132,19 @@ class JemControllerImport extends BaseController
         $sourceRecords = array();
 
         $line = 1;
-        while (($raw = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter)) !== false) {
+        while (($raw = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '')) !== false) {
             $line++;
             JemImportBudgetHelper::assertRecordCount($line - 1);
             JemImportBudgetHelper::assertTabularRow($raw, $totalValueBytes);
             array_walk($raw, 'jem_normalise_csv_utf8');
 
-            if (count(array_filter($raw, 'strlen')) === 0) {
+            if ($raw === array(null) || count(array_filter($raw, 'strlen')) === 0) {
                 continue;
+            }
+
+            if (count($raw) !== count($header)) {
+                fclose($handle);
+                throw new RuntimeException(Text::sprintf('COM_JEM_IMPORT_CSV_COLUMN_COUNT', $line, count($header), count($raw)));
             }
 
             $record = array();
@@ -2867,7 +3170,7 @@ class JemControllerImport extends BaseController
 
         foreach ($candidates as $candidate) {
             fseek($handle, (int) $offset);
-            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $candidate, $delimiter);
+            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $candidate, $delimiter, '');
             $columns = is_array($header) ? count($header) : 0;
 
             if ($columns > $bestColumns) {
@@ -2878,7 +3181,7 @@ class JemControllerImport extends BaseController
         }
 
         fseek($handle, (int) $offset);
-        $bestHeader = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $bestSeparator, $delimiter);
+        $bestHeader = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $bestSeparator, $delimiter, '');
 
         return array($bestSeparator, $bestHeader);
     }
@@ -3069,6 +3372,12 @@ class JemControllerImport extends BaseController
             );
         }
 
+        $events = JemImportIcsHelper::expand(
+            $events, $options,
+            new \DateTimeZone((string) Factory::getApplication()->get('offset', 'UTC')),
+            fn (string $tzid): \DateTimeZone => $this->resolveExternalIcsTimezone($tzid)
+        );
+
         $rows = array();
         $records = array();
         $sourceRecords = $this->buildExternalIcsEventSourceRecords($events);
@@ -3090,11 +3399,14 @@ class JemControllerImport extends BaseController
         foreach ($events as $event) {
             $line++;
             $row = $this->normaliseExternalIcsEvent($event, $options, $line);
+            $row['preview']['_jem_ics_invalid'] = !$row['valid'];
+            $row['record']['_jem_preview_row'] = count($rows);
+            $row['record'] = JemImportIcsReview::track($row['record'], $event, trim((string) ($options['ics_source'] ?? '')));
             $rows[] = $row['preview'];
 
             if ($row['valid']) {
                 $records[] = $row['record'];
-                $valid++;
+                $valid += empty($row['record']['_jem_ics_cancelled']) ? 1 : 0;
             } else {
                 $errors++;
                 $skipped++;
@@ -3110,6 +3422,9 @@ class JemControllerImport extends BaseController
             'has_errors' => $errors > 0,
             'catid' => (int) $options['catid'],
             'mode' => $options['mode'] ?? 'standard',
+            'ics_source' => trim((string) ($options['ics_source'] ?? '')),
+            'ics_from' => (string) ($options['ics_from'] ?? ''),
+            'ics_to' => (string) ($options['ics_to'] ?? ''),
             'type_id' => (int) $options['type_id'],
             'locid' => (int) $options['locid'],
             'published' => (int) ($options['published'] ?? 1),
@@ -3124,9 +3439,11 @@ class JemControllerImport extends BaseController
             'source_records' => $sourceRecords,
             'mapping' => $mapping,
             'static_values' => $this->normaliseImportStaticValues($options['static_values'] ?? array()),
-            'record_fields' => $this->getExternalEventRecordFields($mapping),
+            'record_fields' => $this->getExternalEventRecordFields(),
             'profile_title' => $options['profile_title'] ?? '',
-            'summary' => Text::sprintf('COM_JEM_IMPORT_EXTERNAL_PREVIEW_SUMMARY', $valid, $errors),
+            'summary' => Text::sprintf('COM_JEM_IMPORT_EXTERNAL_PREVIEW_SUMMARY', $valid, $errors)
+                . ' ' . Text::_('COM_JEM_IMPORT_ICS_CONCRETE')
+                . (!empty($options['ics_from']) ? ' ' . Text::sprintf('COM_JEM_IMPORT_ICS_SELECTED_RANGE', $options['ics_from'], $options['ics_to']) : ''),
         );
     }
 
@@ -3184,15 +3501,15 @@ class JemControllerImport extends BaseController
             fseek($handle, 0);
         }
 
-        $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter);
+        $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '');
         if (is_array($header) && count($header) === 1 && strpos((string) $header[0], ',') !== false && $separator !== ',') {
             $separator = ',';
             fseek($handle, $hasBom ? 3 : 0);
-            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter);
+            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '');
         } elseif (is_array($header) && count($header) === 1 && strpos((string) $header[0], ';') !== false && $separator !== ';') {
             $separator = ';';
             fseek($handle, $hasBom ? 3 : 0);
-            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter);
+            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '');
         }
 
         if ($header === false) {
@@ -3220,14 +3537,19 @@ class JemControllerImport extends BaseController
 
         $line = 1;
 
-        while (($raw = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter)) !== false) {
+        while (($raw = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '')) !== false) {
             $line++;
             JemImportBudgetHelper::assertRecordCount($line - 1);
             JemImportBudgetHelper::assertTabularRow($raw, $totalValueBytes);
             array_walk($raw, 'jem_normalise_csv_utf8');
 
-            if (count(array_filter($raw, 'strlen')) === 0) {
+            if ($raw === array(null) || count(array_filter($raw, 'strlen')) === 0) {
                 continue;
+            }
+
+            if (count($raw) !== count($header)) {
+                fclose($handle);
+                throw new RuntimeException(Text::sprintf('COM_JEM_IMPORT_CSV_COLUMN_COUNT', $line, count($header), count($raw)));
             }
 
             $data = array();
@@ -3393,10 +3715,39 @@ class JemControllerImport extends BaseController
         }
 
         $sourceFields = array('SUMMARY', 'DTSTART', 'DTEND', 'DESCRIPTION', 'UID', 'LOCATION');
-        $sourceRecords = $this->buildSpecialDaysIcsSourceRecords($events);
+        $recurringEvents = array();
+        $plainEvents = array();
+
+        foreach ($events as $event) {
+            if ($this->getExternalIcsValue($event, 'RRULE') !== null) {
+                $recurringEvents[] = $event;
+            } else {
+                $plainEvents[] = $event;
+            }
+        }
+
+        $sourceRecords = $this->buildSpecialDaysIcsSourceRecords($plainEvents);
 
         if ($sourceRecords) {
-            return $this->buildSpecialDaysPreviewFromRecords($sourceRecords, $options, $sourceFields);
+            $preview = $this->buildSpecialDaysPreviewFromRecords($sourceRecords, $options, $sourceFields);
+
+            foreach ($recurringEvents as $event) {
+                $result = $this->normaliseSpecialDaysIcsEvent($event, $options, count($preview['rows']) + 1);
+                $preview['rows'][] = $result['preview'];
+                $preview['error_count']++;
+                $preview['skipped_count']++;
+                $preview['has_errors'] = true;
+            }
+
+            if ($recurringEvents) {
+                $preview['summary'] = Text::sprintf(
+                    'COM_JEM_IMPORT_SPECIAL_DAYS_PREVIEW_SUMMARY',
+                    $preview['valid_count'],
+                    $preview['error_count']
+                );
+            }
+
+            return $preview;
         }
 
         $rows = array();
@@ -3449,7 +3800,8 @@ class JemControllerImport extends BaseController
             $start = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTSTART'));
             $end = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTEND'));
 
-            if ($end['date'] && !$end['time'] && $start['date'] && !$start['time']) {
+            if (JemSpecialDayDate::normalise($end['date']) !== null && !$end['time']
+                && JemSpecialDayDate::normalise($start['date']) !== null && !$start['time']) {
                 $endTimestamp = strtotime($end['date']);
                 $startTimestamp = strtotime($start['date']);
 
@@ -3577,6 +3929,7 @@ class JemControllerImport extends BaseController
         $lines = explode("\n", $content);
         $events = array();
         $current = null;
+        $depth = 0;
 
         foreach ($lines as $line) {
             $line = trim($line);
@@ -3587,6 +3940,7 @@ class JemControllerImport extends BaseController
 
             if (strcasecmp($line, 'BEGIN:VEVENT') === 0) {
                 $current = array();
+                $depth = 0;
                 continue;
             }
 
@@ -3596,6 +3950,18 @@ class JemControllerImport extends BaseController
                     JemImportBudgetHelper::assertRecordCount(count($events));
                 }
                 $current = null;
+                continue;
+            }
+
+            if ($current !== null && str_starts_with(strtoupper($line), 'BEGIN:')) {
+                ++$depth;
+                continue;
+            }
+            if ($current !== null && str_starts_with(strtoupper($line), 'END:')) {
+                --$depth;
+                continue;
+            }
+            if ($depth > 0) {
                 continue;
             }
 
@@ -3651,6 +4017,32 @@ class JemControllerImport extends BaseController
         $description = JemImportSecurityHelper::sanitiseValue('introtext', $description, 'events', $line);
         $location = JemImportSecurityHelper::sanitiseValue('location', $location, 'events', $line);
         $uid = JemImportSecurityHelper::sanitiseValue('uid', $uid, 'events', $line);
+        $recurrenceId = (string) ($event['_jem_ics_identity'] ?? trim((string) $this->getExternalIcsValue($event, 'RECURRENCE-ID')));
+        $recurrenceId = JemImportSecurityHelper::sanitiseValue('uid', $recurrenceId, 'events', $line);
+        $metadata = $uid !== ''
+            ? json_encode(array('jem_ics_uid_hash' => hash('sha256', $uid . "\n" . $recurrenceId)))
+            : '{}';
+        // Preserve explicit instants in the existing metadata: the repeated DST hour
+        // cannot be reconstructed from JEM's local date/time fields alone.
+        if (($options['mode'] ?? '') !== 'openday' && isset($event['_jem_ics_identity'])
+            && str_ends_with((string) ($event['DTSTART'][0]['raw'] ?? ''), 'Z')) {
+            $values = json_decode($metadata, true);
+            $values['jem_ics_time'] = array(
+                'zone' => (string) Factory::getApplication()->get('offset', 'UTC'),
+                'start' => $event['DTSTART'][0]['raw'],
+                'end' => $event['DTEND'][0]['raw'] ?? null,
+            );
+            $metadata = json_encode($values);
+        }
+        if (strtoupper((string) $this->getExternalIcsValue($event, 'STATUS')) === 'CANCELLED') {
+            // A cancellation may legally contain only UID/RECURRENCE-ID; it is never a new event.
+            return [
+                'valid' => $uid !== '',
+                'record' => [$title, null, null, null, null, '', '', $metadata, 0, '', null, null, '*', '', '_jem_source_line' => (int) $line],
+                'preview' => ['title' => $title ?: $uid, 'date_label' => '-', 'time_label' => '-', 'notes' => [],
+                    'status' => Text::_('COM_JEM_IMPORT_ICS_REVIEW_CANCELLED')],
+            ];
+        }
         $start = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTSTART'));
         $end = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTEND'));
 
@@ -3658,7 +4050,7 @@ class JemControllerImport extends BaseController
             $endTimestamp = strtotime($end['date']);
             $startTimestamp = strtotime($start['date']);
 
-            if ($endTimestamp && $startTimestamp && $endTimestamp > $startTimestamp) {
+            if ($endTimestamp !== false && $startTimestamp !== false && $endTimestamp > $startTimestamp) {
                 $end['date'] = date('Y-m-d', strtotime('-1 day', $endTimestamp));
             }
         }
@@ -3677,8 +4069,12 @@ class JemControllerImport extends BaseController
             $notes[] = Text::sprintf('COM_JEM_IMPORT_EXTERNAL_ICS_LOCATION_NOTE', $location);
         }
 
-        if (!empty($start['utc']) || !empty($end['utc'])) {
-            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ICS_UTC_NOTE');
+        if (!empty($start['converted']) || !empty($end['converted'])) {
+            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ICS_CONVERTED_NOTE');
+        }
+
+        if (!empty($start['error']) || !empty($end['error'])) {
+            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ICS_TIMEZONE_ERROR');
         }
 
         if ($end['time'] && !$start['time']) {
@@ -3690,6 +4086,10 @@ class JemControllerImport extends BaseController
         }
 
         $valid = true;
+
+        if (!empty($start['error']) || !empty($end['error'])) {
+            $valid = false;
+        }
 
         if ($title === '') {
             $valid = false;
@@ -3711,7 +4111,30 @@ class JemControllerImport extends BaseController
             $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_END_BEFORE_START');
         }
 
+        if ($valid && $options['mode'] !== 'openday') {
+            $zone = new \DateTimeZone((string) Factory::getApplication()->get('offset', 'UTC'));
+            foreach (array(array($start['date'], $start['time']), array($end['date'] ?: $start['date'], $end['time'])) as $boundary) {
+                if (!$boundary[0] || !$boundary[1]) {
+                    continue;
+                }
+
+                $wallTime = $boundary[0] . ' ' . $boundary[1];
+                $instant = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $wallTime, $zone);
+                if (!$instant || $instant->format('Y-m-d H:i:s') !== $wallTime) {
+                    $valid = false;
+                    $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ICS_INVALID_LOCAL_TIME');
+                    break;
+                }
+            }
+        }
+
         $status = $valid ? Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_OK') : Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_ERROR');
+        if (!$valid) {
+            foreach ($notes as $note) {
+                $this->addImportLogEntry('external_ics', 'entity=events row=' . (int) $line
+                    . ' phase=validation ' . $note, Log::ERROR, false);
+            }
+        }
 
         return array(
             'valid' => $valid,
@@ -3723,13 +4146,14 @@ class JemControllerImport extends BaseController
                 $end['time'],
                 $description,
                 '',
-                '{}',
+                $metadata,
                 (int) $options['published'],
                 (string) $options['publish_up'],
                 !empty($options['type_id']) ? (int) $options['type_id'] : null,
                 !empty($options['locid']) ? (int) $options['locid'] : null,
                 (string) $options['language'],
                 (string) (int) $options['catid'],
+                '_jem_source_line' => (int) $line,
             ),
             'preview' => array(
                 'status' => $status,
@@ -3789,6 +4213,30 @@ class JemControllerImport extends BaseController
         return $property['value'] ?? null;
     }
 
+    /** Resolve an IANA or Windows iCalendar timezone without guessing. */
+    protected function resolveExternalIcsTimezone(string $tzid): \DateTimeZone
+    {
+        $tzid = trim($tzid, " \t\r\n\"'");
+
+        if (preg_match('#^/mozilla\.org/[^/]+/(.+)$#i', $tzid, $matches)) {
+            $tzid = $matches[1];
+        }
+
+        try {
+            return new \DateTimeZone($tzid);
+        } catch (\Exception $e) {
+            if (class_exists(\IntlTimeZone::class)) {
+                $iana = \IntlTimeZone::getIDForWindowsID($tzid, '001');
+
+                if (is_string($iana) && $iana !== '') {
+                    return new \DateTimeZone($iana);
+                }
+            }
+
+            throw $e;
+        }
+    }
+
     /**
      * Normalise an ICS date/time property into JEM date and time values.
      *
@@ -3798,7 +4246,7 @@ class JemControllerImport extends BaseController
      */
     protected function normaliseExternalIcsDateProperty($property)
     {
-        $empty = array('date' => null, 'time' => null, 'utc' => false);
+        $empty = array('date' => null, 'time' => null, 'utc' => false, 'converted' => false, 'error' => false);
 
         if (!$property || empty($property['raw'])) {
             return $empty;
@@ -3808,7 +4256,7 @@ class JemControllerImport extends BaseController
         $isDate = isset($property['params']['VALUE']) && strtoupper($property['params']['VALUE']) === 'DATE';
 
         if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $value, $match)) {
-            return array('date' => $match[1] . '-' . $match[2] . '-' . $match[3], 'time' => null, 'utc' => false);
+            return array('date' => $match[1] . '-' . $match[2] . '-' . $match[3], 'time' => null, 'utc' => false, 'converted' => false, 'error' => false);
         }
 
         if ($isDate) {
@@ -3816,11 +4264,38 @@ class JemControllerImport extends BaseController
         }
 
         if (preg_match('/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/', $value, $match)) {
-            return array(
+            $result = array(
                 'date' => $match[1] . '-' . $match[2] . '-' . $match[3],
                 'time' => $match[4] . ':' . $match[5] . ':' . (!empty($match[6]) ? $match[6] : '00'),
                 'utc' => !empty($match[7]),
+                'converted' => false,
+                'error' => false,
             );
+
+            $source = $result['utc'] ? 'UTC' : (string) ($property['params']['TZID'] ?? '');
+
+            if ($source !== '') {
+                try {
+                    $sourceZone = $this->resolveExternalIcsTimezone($source);
+                    $siteZone = new \DateTimeZone((string) Factory::getApplication()->get('offset', 'UTC'));
+                    $wallTime = $result['date'] . ' ' . $result['time'];
+                    $moment = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $wallTime, $sourceZone);
+
+                    if (!$moment || $moment->format('Y-m-d H:i:s') !== $wallTime) {
+                        $result['error'] = true;
+                        return $result;
+                    }
+
+                    $converted = $moment->setTimezone($siteZone);
+                    $result['date'] = $converted->format('Y-m-d');
+                    $result['time'] = $converted->format('H:i:s');
+                    $result['converted'] = $sourceZone->getName() !== $siteZone->getName();
+                } catch (\Exception $e) {
+                    $result['error'] = true;
+                }
+            }
+
+            return $result;
         }
 
         $timestamp = strtotime($value);
@@ -3829,6 +4304,8 @@ class JemControllerImport extends BaseController
             'date' => $timestamp ? date('Y-m-d', $timestamp) : null,
             'time' => $timestamp ? date('H:i:s', $timestamp) : null,
             'utc' => substr($value, -1) === 'Z',
+            'converted' => false,
+            'error' => false,
         );
     }
 
@@ -3984,6 +4461,19 @@ class JemControllerImport extends BaseController
 
     protected function getEffectiveExternalMapping(array $sourceFields, array $mapping = array(), $context = 'events')
     {
+        foreach ($mapping as $source => $target) {
+            $separator = strpos((string) $source, '.');
+
+            if ($separator === false || in_array($source, $sourceFields, true)) {
+                continue;
+            }
+
+            $short = substr((string) $source, $separator + 1);
+            if (in_array($short, $sourceFields, true) && !array_key_exists($short, $mapping)) {
+                $mapping[$short] = $target;
+            }
+        }
+
         $fields = $this->normaliseExternalSourceFields($sourceFields, $mapping, $context);
         $effective = array();
 
@@ -4022,6 +4512,9 @@ class JemControllerImport extends BaseController
         foreach ($fields as $field) {
             $record[] = array_key_exists($field, $data) ? $data[$field] : '';
         }
+        if (isset($data['_jem_source_line'])) {
+            $record['_jem_source_line'] = (int) $data['_jem_source_line'];
+        }
 
         return $record;
     }
@@ -4035,6 +4528,8 @@ class JemControllerImport extends BaseController
             'enddates',
             'times',
             'endtimes',
+            'start_datetime',
+            'end_datetime',
             'introtext',
             'fulltext',
             'metadata',
@@ -4045,6 +4540,10 @@ class JemControllerImport extends BaseController
             'locid',
             'language',
             'categories',
+            'category_ids',
+            'venue',
+            'city',
+            'country',
             'online_meeting_url',
             'online_meeting_label',
             'meta_keywords',
@@ -4520,6 +5019,9 @@ class JemControllerImport extends BaseController
         $record = JemImportSecurityHelper::sanitiseSourceRecord($record, $context, $sourceLine, $warnings);
 
         if ($warnings) {
+            foreach ($warnings as $warning) {
+                $this->addImportLogEntry('external_csv', 'row=' . (int) $sourceLine . ' ' . $warning, Log::WARNING, false);
+            }
             $this->externalSourceWarningCount += count($warnings);
             $remaining = max(0, 100 - count($this->externalSourceWarnings));
 
@@ -4592,7 +5094,15 @@ class JemControllerImport extends BaseController
         }
 
         foreach ($xml->children() as $child) {
-            $flat = $this->flattenExternalXmlNode($child);
+            $flat = array();
+
+            foreach ($child->children() as $field) {
+                $flat += $this->flattenExternalXmlNode($field);
+            }
+
+            if (!$flat) {
+                $flat = $this->flattenExternalXmlNode($child);
+            }
 
             if ($flat) {
                 $records[] = $flat;
@@ -4622,6 +5132,126 @@ class JemControllerImport extends BaseController
     }
 
     /**
+     * Resolve external category names or IDs before writing event relations.
+     * Ambiguous or unknown values are errors rather than silently reassigned.
+     */
+    protected function resolveExternalCategoryIds($value, $fallback, array &$notes, &$valid)
+    {
+        static $lookup = null;
+
+        if ($lookup === null) {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            $query = $db->getQuery(true)
+                ->select($db->quoteName(array('id', 'catname', 'alias')))
+                ->from($db->quoteName('#__jem_categories'))
+                ->where($db->quoteName('id') . ' > 1');
+            $lookup = array('ids' => array(), 'names' => array());
+
+            foreach ((array) $db->setQuery($query)->loadObjectList() as $category) {
+                $id = (int) $category->id;
+                $lookup['ids'][$id] = true;
+
+                foreach (array($category->catname, $category->alias) as $name) {
+                    $name = mb_strtolower(trim((string) $name));
+                    if ($name !== '') {
+                        $lookup['names'][$name][$id] = true;
+                    }
+                }
+            }
+        }
+
+        $raw = trim((string) $value);
+        $tokens = $raw === '' ? array() : preg_split('/\s*[,;|]\s*/', $raw);
+        $exactName = mb_strtolower($raw);
+
+        if ($raw !== '' && isset($lookup['names'][$exactName])) {
+            $tokens = array($raw);
+        }
+
+        if (!$tokens && (int) $fallback > 0) {
+            $tokens = array((string) (int) $fallback);
+        }
+
+        $ids = array();
+
+        foreach ($tokens as $token) {
+            if ($token === '') {
+                continue;
+            }
+
+            if (ctype_digit($token) && isset($lookup['ids'][(int) $token])) {
+                $ids[] = (int) $token;
+                continue;
+            }
+
+            $matches = $lookup['names'][mb_strtolower($token)] ?? array();
+            if (count($matches) === 1) {
+                $ids[] = (int) array_key_first($matches);
+                continue;
+            }
+
+            $valid = false;
+            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_CATEGORY_UNRESOLVED');
+        }
+
+        if (!$ids) {
+            $valid = false;
+            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_CATEGORY_REQUIRED');
+        }
+
+        return implode(',', array_values(array_unique($ids)));
+    }
+
+    /** Match a catalog venue by its visible name and optional location. */
+    protected function resolveExternalVenueId(array $data, $fallback, array &$notes, &$valid)
+    {
+        static $venues = null;
+        $name = mb_strtolower(trim((string) ($data['venue'] ?? '')));
+        $id = (int) ($data['locid'] ?? $fallback);
+
+        if ($name === '') {
+            return $id > 0 ? $id : null;
+        }
+
+        if ($venues === null) {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            $query = $db->getQuery(true)
+                ->select($db->quoteName(array('id', 'venue', 'city', 'country')))
+                ->from($db->quoteName('#__jem_venues'));
+            $venues = (array) $db->setQuery($query)->loadObjectList();
+        }
+
+        $matches = array();
+        $city = mb_strtolower(trim((string) ($data['city'] ?? '')));
+        $country = mb_strtolower(trim((string) ($data['country'] ?? '')));
+
+        foreach ($venues as $venue) {
+            if (mb_strtolower(trim((string) $venue->venue)) !== $name) {
+                continue;
+            }
+
+            if ($city !== '' && mb_strtolower(trim((string) $venue->city)) !== $city) {
+                continue;
+            }
+
+            if ($country !== '' && mb_strtolower(trim((string) $venue->country)) !== $country) {
+                continue;
+            }
+
+            $matches[] = (int) $venue->id;
+        }
+
+        if (count($matches) === 1) {
+            return $matches[0];
+        }
+
+        $valid = false;
+        $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_VENUE_UNRESOLVED');
+
+        return null;
+    }
+
+    /**
      * Normalise a friendly CSV row into a JEM event import record.
      *
      * @param   array    $data     Row data keyed by normalized fields.
@@ -4639,16 +5269,37 @@ class JemControllerImport extends BaseController
         $startTime = $this->normaliseExternalCsvTime($data['times'] ?? '');
         $endTime = $this->normaliseExternalCsvTime($data['endtimes'] ?? '');
 
-        if (!empty($data['start_datetime'])) {
-            $startParts = $this->normaliseExternalCsvDateTime($data['start_datetime']);
-            $startDate = $startParts['date'] ?: $startDate;
-            $startTime = $startParts['time'] ?: $startTime;
+        $valid = true;
+        foreach (array('dates' => $startDate, 'enddates' => $endDate, 'times' => $startTime, 'endtimes' => $endTime) as $field => $parsed) {
+            $raw = trim((string) ($data[$field] ?? ''));
+            $isTime = in_array($field, array('times', 'endtimes'), true);
+            if (($isTime && $options['mode'] === 'openday') || $raw === '' || strtoupper($raw) === 'NULL'
+                || (!$isTime && $raw === '0000-00-00')) {
+                continue;
+            }
+            if ($parsed === null) {
+                $valid = false;
+                $notes[] = Text::sprintf($isTime ? 'COM_JEM_IMPORT_EXTERNAL_ERROR_INVALID_TIME' : 'COM_JEM_IMPORT_EXTERNAL_ERROR_INVALID_DATE', $field, $raw);
+            }
         }
-
-        if (!empty($data['end_datetime'])) {
-            $endParts = $this->normaliseExternalCsvDateTime($data['end_datetime']);
-            $endDate = $endParts['date'] ?: $endDate;
-            $endTime = $endParts['time'] ?: $endTime;
+        foreach (array('start_datetime', 'end_datetime') as $field) {
+            $raw = trim((string) ($data[$field] ?? ''));
+            if ($raw === '' || strtoupper($raw) === 'NULL') {
+                continue;
+            }
+            $parts = $this->normaliseExternalCsvDateTime($raw, $options['mode'] === 'openday');
+            if (!$parts['valid']) {
+                $valid = false;
+                $notes[] = Text::sprintf('COM_JEM_IMPORT_EXTERNAL_ERROR_INVALID_DATETIME', $field, $raw);
+                continue;
+            }
+            if ($field === 'start_datetime') {
+                $startDate = $parts['date'];
+                $startTime = $parts['time'] ?? $startTime;
+            } else {
+                $endDate = $parts['date'];
+                $endTime = $parts['time'] ?? $endTime;
+            }
         }
 
         if ($options['mode'] === 'openday') {
@@ -4658,6 +5309,7 @@ class JemControllerImport extends BaseController
         }
 
         if ($endTime && !$startTime) {
+            $valid = false;
             $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_END_TIME_WITHOUT_START');
         }
 
@@ -4665,16 +5317,21 @@ class JemControllerImport extends BaseController
             $endDate = $startDate;
         }
 
-        $valid = true;
-
         if ($title === '') {
             $valid = false;
             $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_MISSING_TITLE');
         }
 
         if (!$startDate) {
-            $valid = false;
-            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_MISSING_DATE');
+            $rawStart = trim((string) ($data['dates'] ?? ''));
+            $rawDateTime = trim((string) ($data['start_datetime'] ?? ''));
+
+            if (array_key_exists('dates', $data) && in_array(strtoupper($rawStart), array('', 'NULL', '0000-00-00'), true) && in_array(strtoupper($rawDateTime), array('', 'NULL'), true) && !$endDate) {
+                $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_OPEN_DATE_NOTE');
+            } else {
+                $valid = false;
+                $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_MISSING_DATE');
+            }
         }
 
         if ($startDate && $endDate && $endDate < $startDate) {
@@ -4686,8 +5343,6 @@ class JemControllerImport extends BaseController
             $valid = false;
             $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_END_BEFORE_START');
         }
-
-        $status = $valid ? Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_OK') : Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_ERROR');
 
         $recordData = array(
             'title' => $title,
@@ -4701,9 +5356,14 @@ class JemControllerImport extends BaseController
             'published' => array_key_exists('published', $data) ? (int) $data['published'] : (int) $options['published'],
             'publish_up' => (string) ($data['publish_up'] ?? $options['publish_up']),
             'type_id' => array_key_exists('type_id', $data) ? (int) $data['type_id'] : (!empty($options['type_id']) ? (int) $options['type_id'] : null),
-            'locid' => array_key_exists('locid', $data) ? (int) $data['locid'] : (!empty($options['locid']) ? (int) $options['locid'] : null),
+            'locid' => $this->resolveExternalVenueId($data, $options['locid'] ?? 0, $notes, $valid),
             'language' => (string) ($data['language'] ?? $options['language']),
-            'categories' => (string) ($data['categories'] ?? (int) $options['catid']),
+            'categories' => $this->resolveExternalCategoryIds(
+                !empty($data['categories']) ? $data['categories'] : ($data['category_ids'] ?? ''),
+                (int) $options['catid'],
+                $notes,
+                $valid
+            ),
         );
 
         foreach ($data as $field => $value) {
@@ -4712,12 +5372,17 @@ class JemControllerImport extends BaseController
             }
         }
         $recordData = JemImportSecurityHelper::sanitiseRecord($recordData, 'events', $line);
+        $recordData['_jem_source_line'] = (int) $line;
+        foreach ($notes as $note) {
+            $this->addImportLogEntry('external_csv', 'entity=events row=' . (int) $line
+                . ' phase=validation ' . $note, $valid ? Log::WARNING : Log::ERROR, false);
+        }
 
         return array(
             'valid' => $valid,
             'record' => $this->buildExternalRecord((array) ($options['record_fields'] ?? $this->getExternalEventRecordFields()), $recordData),
             'preview' => array(
-                'status' => $status,
+                'status' => $valid ? Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_OK') : Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_ERROR'),
                 'title' => $title !== '' ? $title : Text::sprintf('COM_JEM_IMPORT_EXTERNAL_UNTITLED_ROW', $line),
                 'date_label' => trim(($startDate ?: '-') . ($endDate ? ' - ' . $endDate : '')),
                 'time_label' => trim(($startTime ?: '-') . ($endTime ? ' - ' . $endTime : '')),
@@ -4814,6 +5479,11 @@ class JemControllerImport extends BaseController
             }
         }
         $recordData = JemImportSecurityHelper::sanitiseRecord($recordData, 'venues', $line);
+        $recordData['_jem_source_line'] = (int) $line;
+        foreach ($notes as $note) {
+            $this->addImportLogEntry('external_csv', 'entity=venues row=' . (int) $line
+                . ' phase=validation ' . $note, $valid ? Log::WARNING : Log::ERROR, false);
+        }
 
         return array(
             'valid' => $valid,
@@ -4841,53 +5511,91 @@ class JemControllerImport extends BaseController
         return number_format((float) $value, 6, '.', '');
     }
 
+    /** @param mixed $date External date. @return string|null Strict ISO or day-first date; null when absent/invalid. */
     protected function normaliseExternalCsvDate($date)
     {
         $date = trim((string) $date);
-
-        if ($date === '' || strtoupper($date) === 'NULL' || $date === '0000-00-00') {
-            return null;
-        }
-
-        if (preg_match('/^\d{1,2}[\/-]\d{1,2}[\/-]\d{4}$/', $date)) {
-            $format = strpos($date, '/') !== false ? '!d/m/Y' : '!d-m-Y';
-            $dateValue = \DateTime::createFromFormat($format, $date);
-            $errors = \DateTime::getLastErrors();
-
-            if ($dateValue && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
-                return $dateValue->format('Y-m-d');
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $parts)) {
+            [$year, $month, $day] = [(int) $parts[1], (int) $parts[2], (int) $parts[3]];
+        } elseif (preg_match('/^(\d{1,2})([\/.-])(\d{1,2})\2(\d{2}|\d{4})$/D', $date, $parts)) {
+            [$year, $month, $day] = [(int) $parts[4], (int) $parts[3], (int) $parts[1]];
+            // Fixed century pivot, independent of today's date. Four-digit years are preferred.
+            if (strlen($parts[4]) === 2) {
+                $year += $year <= 69 ? 2000 : 1900;
             }
-
+        } else {
             return null;
         }
-
-        $timestamp = strtotime($date);
-
-        return $timestamp ? date('Y-m-d', $timestamp) : null;
+        return checkdate($month, $day, $year) ? sprintf('%04d-%02d-%02d', $year, $month, $day) : null;
     }
 
+    /** @param mixed $time External clock value. @return string|null Valid 24-hour time; no relative-date interpretation. */
     protected function normaliseExternalCsvTime($time)
     {
         $time = trim((string) $time);
-
-        if ($time === '' || strtoupper($time) === 'NULL') {
+        if (!preg_match('/^(\d{1,2})(?:([:.])(\d{2})(?:\2(\d{2}))?)?\s*(AM|PM)?$/iD', $time, $parts)) {
             return null;
         }
-
-        $timestamp = strtotime($time);
-
-        return $timestamp ? date('H:i:s', $timestamp) : null;
+        $hour = (int) $parts[1];
+        $minute = (int) ($parts[3] ?? 0);
+        $second = (int) ($parts[4] ?? 0);
+        $meridiem = strtoupper($parts[5] ?? '');
+        if ($minute > 59 || $second > 59 || ($meridiem === '' && (!isset($parts[3]) || $hour > 23))) {
+            return null;
+        }
+        if ($meridiem !== '') {
+            if ($hour < 1 || $hour > 12) {
+                return null;
+            }
+            $hour = $hour % 12 + ($meridiem === 'PM' ? 12 : 0);
+        }
+        return sprintf('%02d:%02d:%02d', $hour, $minute, $second);
     }
 
-    protected function normaliseExternalCsvDateTime($value)
+    /**
+     * Parse a combined external date/time with the same rules as separate fields.
+     *
+     * @param mixed $value Combined ISO/day-first value, optionally carrying a numeric UTC offset.
+     * @param bool $ignoreTime Open-day mode deliberately discards the clock component.
+     * @return array Date, time and explicit validity; invalid input must never trigger silent fallback.
+     */
+    protected function normaliseExternalCsvDateTime($value, $ignoreTime = false)
     {
         $value = trim((string) $value);
-        $timestamp = $value !== '' ? strtotime($value) : false;
-
-        return array(
-            'date' => $timestamp ? date('Y-m-d', $timestamp) : null,
-            'time' => $timestamp ? date('H:i:s', $timestamp) : null,
-        );
+        $invalid = array('date' => null, 'time' => null, 'valid' => false);
+        if (!preg_match('/^(\d{4}-\d{2}-\d{2}|\d{1,2}[\/.-]\d{1,2}[\/.-](?:\d{4}|\d{2}))(?:[Tt ](.+))?$/D', $value, $parts)) {
+            return $invalid;
+        }
+        $date = $this->normaliseExternalCsvDate($parts[1]);
+        if ($date === null) {
+            return $invalid;
+        }
+        if ($ignoreTime || !isset($parts[2])) {
+            return array('date' => $date, 'time' => null, 'valid' => true);
+        }
+        $clock = trim($parts[2]);
+        $offset = null;
+        if (preg_match('/(Z|[+-]\d{2}:?\d{2})$/iD', $clock, $suffix)) {
+            $offset = strtoupper($suffix[1]);
+            $clock = trim(substr($clock, 0, -strlen($suffix[1])));
+            if ($offset !== 'Z') {
+                $digits = str_replace(':', '', substr($offset, 1));
+                if ((int) substr($digits, 0, 2) > 23 || (int) substr($digits, 2, 2) > 59) {
+                    return $invalid;
+                }
+            }
+        }
+        $time = $this->normaliseExternalCsvTime($clock);
+        if ($time === null) {
+            return $invalid;
+        }
+        if ($offset !== null) {
+            $moment = new \DateTimeImmutable($date . 'T' . $time . $offset);
+            $moment = $moment->setTimezone(new \DateTimeZone((string) Factory::getApplication()->get('offset', 'UTC')));
+            $date = $moment->format('Y-m-d');
+            $time = $moment->format('H:i:s');
+        }
+        return array('date' => $date, 'time' => $time, 'valid' => true);
     }
 
     protected function normaliseExternalPublishUp($value)
@@ -5047,7 +5755,7 @@ class JemControllerImport extends BaseController
         $startDate = $this->normaliseSpecialDaysDate($data['start_date'] ?? '');
         $endDate = $this->normaliseSpecialDaysDate($data['end_date'] ?? '');
 
-        if ($startDate && !$endDate) {
+        if ($startDate && trim((string) ($data['end_date'] ?? '')) === '') {
             $endDate = $startDate;
         }
 
@@ -5066,7 +5774,7 @@ class JemControllerImport extends BaseController
 
         if (!$startDate || !$endDate) {
             $valid = false;
-            $notes[] = Text::_('COM_JEM_SPECIAL_DAY_ERROR_DATE_RANGE_REQUIRED');
+            $notes[] = Text::_('COM_JEM_IMPORT_SPECIAL_DAYS_DATE_FORMAT_ERROR');
         }
 
         if ($startDate && $endDate && $endDate < $startDate) {
@@ -5156,7 +5864,8 @@ class JemControllerImport extends BaseController
         $start = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTSTART'));
         $end = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTEND'));
 
-        if ($end['date'] && !$end['time'] && $start['date'] && !$start['time']) {
+        if (JemSpecialDayDate::normalise($end['date']) !== null && !$end['time']
+            && JemSpecialDayDate::normalise($start['date']) !== null && !$start['time']) {
             $endTimestamp = strtotime($end['date']);
             $startTimestamp = strtotime($start['date']);
 
@@ -5173,6 +5882,11 @@ class JemControllerImport extends BaseController
         $dayTypeId = (int) ($options['day_type_id'] ?? 0);
         $valid = true;
 
+        if ($this->getExternalIcsValue($event, 'RRULE') !== null) {
+            $valid = false;
+            $notes[] = Text::_('COM_JEM_IMPORT_SPECIAL_DAYS_RRULE_UNSUPPORTED');
+        }
+
         if ($title === '') {
             $valid = false;
             $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_MISSING_TITLE');
@@ -5183,13 +5897,18 @@ class JemControllerImport extends BaseController
             $notes[] = Text::_('COM_JEM_SPECIAL_DAY_ERROR_TYPE_REQUIRED');
         }
 
-        if (!$start['date'] || !$end['date']) {
+        if (JemSpecialDayDate::normalise($start['date']) === null || JemSpecialDayDate::normalise($end['date']) === null) {
             $valid = false;
-            $notes[] = Text::_('COM_JEM_SPECIAL_DAY_ERROR_DATE_RANGE_REQUIRED');
+            $notes[] = Text::_('COM_JEM_IMPORT_SPECIAL_DAYS_DATE_FORMAT_ERROR');
         }
 
-        if (!empty($start['utc']) || !empty($end['utc'])) {
-            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ICS_UTC_NOTE');
+        if (!empty($start['converted']) || !empty($end['converted'])) {
+            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ICS_CONVERTED_NOTE');
+        }
+
+        if (!empty($start['error']) || !empty($end['error'])) {
+            $valid = false;
+            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ICS_TIMEZONE_ERROR');
         }
 
         $record = array(
@@ -5242,15 +5961,7 @@ class JemControllerImport extends BaseController
 
     protected function normaliseSpecialDaysDate($date)
     {
-        $date = trim((string) $date);
-
-        if ($date === '' || strtoupper($date) === 'NULL' || $date === '0000-00-00') {
-            return null;
-        }
-
-        $timestamp = strtotime($date);
-
-        return $timestamp ? date('Y-m-d', $timestamp) : null;
+        return JemSpecialDayDate::fromCsv($date);
     }
 
     protected function normaliseSpecialDaysWeekdays($weekdays)
@@ -5314,6 +6025,26 @@ class JemControllerImport extends BaseController
 
             if ($replace && $id > 0) {
                 $exists = $table->load($id);
+            }
+
+            if (!$exists) {
+                $db = Factory::getContainer()->get('DatabaseDriver');
+                $query = $db->getQuery(true)
+                    ->select($db->quoteName('id'))
+                    ->from($db->quoteName('#__jem_special_days'));
+
+                foreach (array('title', 'day_type', 'start_date', 'end_date', 'weekdays', 'country', 'region', 'city', 'description') as $field) {
+                    $query->where($db->quoteName($field) . ' = ' . $db->quote((string) ($record[$field] ?? '')));
+                }
+
+                foreach (array('day_type_id', 'show_dates', 'published', 'access') as $field) {
+                    $query->where($db->quoteName($field) . ' = ' . (int) ($record[$field] ?? 0));
+                }
+
+                if ($db->setQuery($query, 0, 1)->loadResult()) {
+                    $result['ignored']++;
+                    continue;
+                }
             }
 
             if (!$replace || !$exists) {
@@ -5442,7 +6173,7 @@ class JemControllerImport extends BaseController
      */
     public function eventlistImport() {
         // Check for request forgeries
-        Session::checkToken() or jexit('Invalid Token');
+        (Session::checkToken() || Session::checkToken('get')) or jexit('Invalid Token');
         $this->assertCanImport();
 
         $model = $this->getModel('import');
@@ -5514,8 +6245,33 @@ class JemControllerImport extends BaseController
                 // The real work is done here:
                 // Loading from EL tables, changing data, storing in JEM tables
                 $data = $model->getEventlistData("eventlist_".$tables->eltables[$table], $current, $size);
-                $data = $model->transformEventlistData($tables->jemtables[$table], $data);
-                $model->storeJemData("jem_".$tables->jemtables[$table], $data);
+                $db = Factory::getContainer()->get('DatabaseDriver');
+                $transactionStarted = false;
+
+                try {
+                    $data = $model->transformEventlistData($tables->jemtables[$table], $data);
+                    $db->transactionStart();
+                    $transactionStarted = true;
+                    $result = $model->storeJemData("jem_".$tables->jemtables[$table], $data);
+
+                    if (!empty($result['error'])) {
+                        $db->transactionRollback();
+                        $transactionStarted = false;
+                        $this->setRedirect($link, Text::sprintf('COM_JEM_IMPORT_NUMBER_OF_ROWS_ERROR', $result['error']), 'error');
+                        return;
+                    }
+
+                    $db->transactionCommit();
+                    $transactionStarted = false;
+                } catch (\Throwable $e) {
+                    if ($transactionStarted) {
+                        $db->transactionRollback();
+                    }
+
+                    $this->addImportLogEntry('eventlist', $e->getMessage(), Log::ERROR);
+                    $this->setRedirect($link, Text::_('COM_JEM_IMPORT_PARSE_ERROR'), 'error');
+                    return;
+                }
             }
 
             // Proceed with next bunch of data

@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
@@ -89,11 +91,11 @@ class JemViewMyattendances extends JemView
             $showcountry = (int) $params->get('showcountry', 0);
 
             // get variables
-            $filter_order = $app->getUserStateFromRequest('com_jem.myattendances.filter_order', 'filter_order', 'a.dates', 'cmd');
-            $filter_order_Dir = $app->getUserStateFromRequest('com_jem.myattendances.filter_order_Dir', 'filter_order_Dir', '', 'word');
+            $filter_order = $this->getModel()->getState('list.ordering', 'a.dates');
+            $filter_order_Dir = $this->getModel()->getState('list.direction', 'ASC');
 //         $filter_state     = $app->getUserStateFromRequest('com_jem.myattendances.filter_state',     'filter_state',     '*',      'word');
-            $filter = $app->getUserStateFromRequest('com_jem.myattendances.filter', 'filter', 0, 'int');
-            $search = $app->getUserStateFromRequest('com_jem.myattendances.filter_search', 'filter_search', '', 'string');
+            $filter = JemFilterInput::state($app, 'com_jem.myattendances.filter', 'filter', 0, 'int');
+            $search = JemFilterInput::state($app, 'com_jem.myattendances.filter_search', 'filter_search', '', 'string');
 
             // search filter
             $filters = array();
@@ -146,13 +148,13 @@ class JemViewMyattendances extends JemView
 
             if ($task == 'archive') {
                 $pathway->addItem(Text::_('COM_JEM_ARCHIVE'), Route::_(JemHelperRoute::getMyAttendancesRoute() . '&task=archive'));
-                $print_link = Route::_(JemHelperRoute::getMyAttendancesRoute() . '&task=archive&print=1&tmpl=component');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getMyAttendancesRoute() . '&task=archive&print=1&tmpl=component'));
                 $pagetitle .= ' - ' . Text::_('COM_JEM_ARCHIVE');
                 $pageheading .= ' - ' . Text::_('COM_JEM_ARCHIVE');
                 $archive_link = Route::_('index.php?option=com_jem&view=myattendances');
                 $params->set('page_heading', $pageheading);
             } else {
-                $print_link = Route::_(JemHelperRoute::getMyAttendancesRoute() . '&print=1&tmpl=component');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getMyAttendancesRoute() . '&print=1&tmpl=component'));
                 $archive_link = $uri->toString();
             }
 

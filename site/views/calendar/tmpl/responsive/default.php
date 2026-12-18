@@ -9,11 +9,14 @@
 defined('_JEXEC') or die;
 
 require_once JPATH_SITE . '/components/com_jem/helpers/calendaragenda.php';
+require_once JPATH_SITE . '/components/com_jem/helpers/calendarfilter.php';
 
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Factory;
+
+require_once JPATH_SITE . '/components/com_jem/helpers/calendardaylink.php';
 ?>
 
 <style>
@@ -52,11 +55,21 @@ use Joomla\CMS\Factory;
     if (JemCalendarAgendaHelper::getMode($this->params) === 'agenda') :
         $agendaStartDate = sprintf('%04d-%02d-01', (int) $this->calendarYear, (int) $this->calendarMonth);
         $agendaEndDate = date('Y-m-t', strtotime($agendaStartDate));
-        echo JemCalendarAgendaHelper::renderAgenda((array) $this->rows, $agendaStartDate, $agendaEndDate, date('F Y', strtotime($agendaStartDate)));
+        $displayLegend = (int) $this->params->get('displayLegend', 1);
+        $legend = JemCalendarFilterHelper::render((array) $this->rows, $displayLegend, $agendaStartDate, $agendaEndDate);
+        if (in_array($displayLegend, array(2, 4, 6), true)) {
+            echo $legend;
+        }
+        echo JemCalendarAgendaHelper::renderAgenda((array) $this->rows, $agendaStartDate, $agendaEndDate, Text::_(strtoupper(date('F', strtotime($agendaStartDate)))) . ' ' . date('Y', strtotime($agendaStartDate)), true);
+        if (in_array($displayLegend, array(1, 3, 5), true)) {
+            echo $legend;
+        }
         if ($this->params->get('showfootertext')) :
             echo '<div class="description no_space floattext">' . $this->params->get('footertext') . '</div>';
         endif;
-        echo JemOutput::footer();
+        echo '<div class="copyright">';
+        JemOutput::footer();
+        echo '</div>';
         echo '</div>';
         return;
     endif;
@@ -122,7 +135,7 @@ use Joomla\CMS\Factory;
         $countperday[$dateKey] = ($countperday[$dateKey] ?? 0) + 1;
 
         if ($countperday[$dateKey] === $limit + 1) {
-             $url  = Route::_('index.php?option=com_jem&view=day&id=' . $year.$month.$day . $this->param_topcat);
+             $url  = Route::_(JemCalendarDayLink::build('index.php?option=com_jem&view=day&id=' . $year.$month.$day . $this->param_topcat, Factory::getApplication()->input->getInt('Itemid', 0), $this->task));
              $text = Text::_('COM_JEM_AND_MORE');
              $link = '<a href="' . $url . '">' . $text . '</a>';
 
@@ -416,7 +429,7 @@ use Joomla\CMS\Factory;
         //generate the output
         // if we have exact one color from categories we can use this as background color of event
         $content .= '<div class="event-filter ' . implode(' ', $eventFilterClasses) . '" data-categories="' . $this->escape(implode(' ', array_filter($eventFilterClasses, static function ($class) { return strpos($class, 'cat') === 0; }))) . '" data-venue="' . ($venueId > 0 ? 'venue' . $venueId : '') . '">';
-        $content .= '<div class="eventcontentinner event_id' . $eventid . ' cat_id' . $category->id . ' ' . $featuredclass . ($categoryColorMarker ? ' pt-0 pb-2' : '') . '" style="' . $featuredstyle;
+        $content .= '<div class="eventcontentinner jem-calendar-event event_id' . $eventid . ' cat_id' . $category->id . ' ' . $featuredclass . '" style="' . $featuredstyle;
         $style = '';
         $eventBackgroundColor = '';
         if (!empty($evbg_usecatcolor) && count($catcolor) === 1) {
@@ -440,7 +453,7 @@ use Joomla\CMS\Factory;
 
         $content .= '<div class="eventcontenttextbody">';
         $content .= $editicon;
-        $content .= JemHelper::caltooltip($catname.$eventname.$timehtml.$venue.$contact.$eventstate, $eventdate, $row->title . $statusicon, $detaillink, 'editlinktip hasTip', $timetp, $category->color);
+        $content .= JemHelper::caltooltip($catname.$eventname.$timehtml.$venue.$contact.$eventstate . JemOutput::moduleEventStatusBadge($row), $eventdate, $row->title . $statusicon . JemOutput::moduleEventStatusBadge($row), $detaillink, 'editlinktip hasTip', $timetp, $category->color);
         $content .= $eventaccess . '</div>' . $venueColorBar . '</div></div></div>';
 
         $this->cal->setEventContent($year, $month, $day, $content);
@@ -472,7 +485,7 @@ use Joomla\CMS\Factory;
                 </button>
             </div>
 
-            <?php include __DIR__ . '/default_legend.php'; ?>
+            <?php echo $this->loadTemplate('legend'); ?>
             <?php echo $specialDaysLegendHtml; ?>
         </div>
     <?php endif; ?>
@@ -496,7 +509,7 @@ use Joomla\CMS\Factory;
                 </button>
             </div>
 
-            <?php include __DIR__ . '/default_legend.php'; ?>
+            <?php echo $this->loadTemplate('legend'); ?>
             <?php echo $specialDaysLegendHtml; ?>
         </div>
     <?php endif; ?>

@@ -130,7 +130,8 @@ if (!empty($this->item->event_status_indicators_prepared)) {
         && (bool) $params->get('event_show_venue', '1')
         && !empty($this->limage['original']);
     $this->item->event_status_indicator_image_available = $hasEventStatusImage || $hasVenueStatusImage;
-    $showEventStatusBadge = false;
+    $showEventStatusBadge = $showEventStatusBadge
+        && (($this->item->module_event_status['status'] ?? '') !== $eventStatus);
     $showTicketAvailabilityBadge = false;
 }
 $renderEventDetailImage = function ($layoutClass = '', $style = '', $useOriginalImage = false) use ($detailImageField) {
@@ -323,13 +324,14 @@ $renderVenueCompact = function ($venueaccess, $includeAddress = true) use ($para
                 $mapUrl = 'https://nominatim.openstreetmap.org/ui/search.html?q=' . urlencode(implode(', ', $addressParts));
             }
         } else {
-            if ($hasCoordinates) {
-                $mapUrl = 'https://maps.google.' . $params->get('event_tld', 'com') . '/maps?hl=' . $params->get('event_lg', 'en')
-                    . '&q=loc:' . urlencode($this->item->latitude) . ',+' . urlencode($this->item->longitude);
-            } else {
-                $mapUrl = 'https://www.google.' . $params->get('event_tld', 'com') . '/maps/place/' . urlencode(implode(', ', $addressParts))
-                    . '?hl=' . $params->get('event_lg', 'en');
-            }
+            $query = $hasCoordinates
+                ? $this->item->latitude . ',' . $this->item->longitude
+                : implode(', ', $addressParts);
+            $mapUrl = JemOutput::googleMapsSearchUrl(
+                $query,
+                (string) $params->get('event_tld', 'com'),
+                (string) $params->get('event_lg', 'en')
+            );
         }
 
         $links[] = '<a class="venue_mapicon" target="_blank" href="' . $this->escape($mapUrl) . '">' . Text::_('COM_JEM_MAP_LINK') . '</a>';
@@ -479,7 +481,23 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
 
         <div class="buttons jem-event-toolbar">
             <?php
-            $btn_params = array('slug' => $this->item->slug, 'print_link' => $this->print_link, 'pdf_link' => $this->pdf_link);
+            $btn_hide = array();
+            $eventButtons = array(
+                'print' => 'event_show_print_icon',
+                'mail' => 'event_show_email_icon',
+                'ical' => 'event_show_ical_icon',
+            );
+            foreach ($eventButtons as $button => $setting) {
+                if (!$this->item->params->get($setting, 1)) {
+                    $btn_hide[] = $button;
+                }
+            }
+            $btn_params = array(
+                'slug' => $this->item->slug,
+                'print_link' => $this->print_link,
+                'pdf_link' => $this->pdf_link,
+                'hide' => $btn_hide,
+            );
             echo JemOutput::createButtonBar($this->getName(), $this->permissions, $btn_params);
             ?>
             <a class="jem-layout-toggle" href="<?php echo $this->escape($layoutToggleUrl); ?>" title="<?php echo $this->escape($layoutToggleText); ?>" aria-label="<?php echo $this->escape($layoutToggleText); ?>" data-jem-layout-target="<?php echo $this->escape($layoutToggleTarget); ?>">
@@ -549,7 +567,7 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
                             echo JemOutput::formatLongDateTime($this->item->dates, $this->item->times, $this->item->enddates, $this->item->endtimes);
                             echo JemOutput::formatSchemaOrgDateTime($this->item->dates, $this->item->times, $this->item->enddates, $this->item->endtimes, true, $this->item);
                             ?>
-                            <?php if (!empty($this->item->times)) : ?>
+                            <?php if (!empty($this->item->times) && ((int) $params->get('event_show_timezone', 1) === 1)) : ?>
                                 <small class="jem-event-timezone"><?php echo $this->escape(JemHelper::getEventTimeZoneName($this->item)); ?></small>
                             <?php endif; ?>
                         </div>
@@ -587,7 +605,7 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
               ?>
             </span>
                     </dd>
-                    <?php if (!empty($this->item->times)) : ?>
+                    <?php if (!empty($this->item->times) && ((int) $params->get('event_show_timezone', 1) === 1)) : ?>
                         <dt class="jem-timezone"><?php echo Text::_('COM_JEM_EVENT_TIMEZONE'); ?>:</dt>
                         <dd class="jem-timezone"><?php echo $this->escape(JemHelper::getEventTimeZoneName($this->item)); ?></dd>
                     <?php endif; ?>
@@ -597,7 +615,7 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
                             if (($params->get('event_show_detlinkvenue') == 1) && (!empty($this->item->url))) :
                                 ?><a target="_blank" href="<?php echo JemOutput::escapeHtmlAttribute($this->item->url); ?>"><?php echo $this->escape($this->item->venue); ?></a><?php
                             elseif (($params->get('event_show_detlinkvenue') == 2) && (!empty($this->item->venueslug))) :
-                                ?><a href="<?php echo $this->escape(Route::_(JemHelperRoute::getVenueRoute($this->item->venueslug))); ?>"><?php echo $this->escape($this->item->venue); ?></a><?php
+                                ?><a href="<?php echo $this->escape(Route::_(JemHelperRoute::getVenueRoute($this->item->venueslug), false)); ?>"><?php echo $this->escape($this->item->venue); ?></a><?php
                             else :
                                 echo $this->escape($this->item->venue);
                             endif;
@@ -737,22 +755,12 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
             $moreInformationText = Text::_($moreInformationText);
         }
         $showMoreInformation = $params->get('access-view') && $moreInformationDisplay !== '' && !empty($this->item->articlelink);
-        $eventIntroHtml = trim((string) $this->item->introtext);
         $eventFullHtml = trim((string) $this->item->fulltext);
         $eventCompactHasMore = $eventLayout === 'compact'
             && $eventFullHtml !== ''
             && $eventFullHtml !== '<br>';
-        $eventDescriptionHtml = '';
-
-        if ($eventLayout === 'compact') {
-            $eventDescriptionHtml = $eventIntroHtml;
-        } elseif ($eventFullHtml !== '' && $eventFullHtml !== '<br>') {
-            $eventDescriptionHtml = $params->get('event_show_intro')
-                ? trim($eventIntroHtml . $eventFullHtml)
-                : $eventFullHtml;
-        } else {
-            $eventDescriptionHtml = $this->item->text;
-        }
+        // The view has already selected and prepared the visible text once.
+        $eventDescriptionHtml = (string) $this->item->text;
 
         $showEventDescription = $params->get('event_show_description','1')
             && ($eventDescriptionHtml !== '' && $eventDescriptionHtml !== '<br>' || $eventCompactHasMore)

@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
@@ -63,6 +65,14 @@ class JemViewMyevents extends JemView
             if ($print) {
                 JemHelper::loadCss('print');
                 $document->setMetaData('robots', 'noindex, nofollow');
+            } else {
+                $document->getWebAssetManager()->registerAndUseScript(
+                    'com_jem.frontend-list-actions',
+                    'media/com_jem/js/frontend-list-actions.js',
+                    array(),
+                    array('defer' => true),
+                    array('core')
+                );
             }
 
             $events = $this->get('Events');
@@ -90,11 +100,11 @@ class JemViewMyevents extends JemView
             $showdate = (int) $params->get('showdate', 1);
 
             // get variables
-            $filter_order = $app->getUserStateFromRequest('com_jem.myevents.filter_order', 'filter_order', 'a.dates', 'cmd');
-            $filter_order_Dir = $app->getUserStateFromRequest('com_jem.myevents.filter_order_Dir', 'filter_order_Dir', '', 'word');
+            $filter_order = $this->getModel()->getState('list.ordering', 'a.dates');
+            $filter_order_Dir = $this->getModel()->getState('list.direction', 'ASC');
             // $filter_state     = $app->getUserStateFromRequest('com_jem.myevents.filter_state', 'filter_state',     '*', 'word');
-            $filter = $app->getUserStateFromRequest('com_jem.myevents.filter', 'filter', 0, 'int');
-            $search = $app->getUserStateFromRequest('com_jem.myevents.filter_search', 'filter_search', '', 'string');
+            $filter = JemFilterInput::state($app, 'com_jem.myevents.filter', 'filter', 0, 'int');
+            $search = JemFilterInput::state($app, 'com_jem.myevents.filter_search', 'filter_search', '', 'string');
 
             // search filter
             $filters = array();
@@ -147,14 +157,14 @@ class JemViewMyevents extends JemView
 
             if ($task == 'archive') {
                 $pathway->addItem(Text::_('COM_JEM_ARCHIVE'), Route::_(JemHelperRoute::getMyEventsRoute() . '&task=archive'));
-                $print_link = Route::_(JemHelperRoute::getMyEventsRoute() . '&task=archive&print=1&tmpl=component');
-                $pdf_link = Route::_(JemHelperRoute::getMyEventsRoute() . '&task=archive&format=raw&layout=pdf');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getMyEventsRoute() . '&task=archive&print=1&tmpl=component'));
+                $pdf_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getMyEventsRoute() . '&task=archive&format=raw&layout=pdf'));
                 $pagetitle .= ' - ' . Text::_('COM_JEM_ARCHIVE');
                 $pageheading .= ' - ' . Text::_('COM_JEM_ARCHIVE');
                 $archive_link = Route::_('index.php?option=com_jem&view=myevents');
             } else {
-                $print_link = Route::_(JemHelperRoute::getMyEventsRoute() . '&print=1&tmpl=component');
-                $pdf_link = Route::_(JemHelperRoute::getMyEventsRoute() . '&format=raw&layout=pdf');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getMyEventsRoute() . '&print=1&tmpl=component'));
+                $pdf_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getMyEventsRoute() . '&format=raw&layout=pdf'));
                 $archive_link = $uri->toString();
             }
 
@@ -208,7 +218,7 @@ class JemViewMyevents extends JemView
             $this->pdf_link = $pdf_link;
             $this->archive_link = $archive_link;
             $this->pageclass_sfx = $pageclass_sfx ? htmlspecialchars($pageclass_sfx) : $pageclass_sfx;
-            $this->itemid = $menuitem->id;
+            $this->itemid = (int) ($menuitem->id ?? 0);
         }
         parent::display($tpl);
     }

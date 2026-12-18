@@ -26,10 +26,15 @@ class plgAcymJem extends AcymPlugin
     {
         parent::__construct();
 
+        // Load bundled text even when JEM is not installed; keep Joomla overrides.
+        acym_loadLanguageFile('plg_acym_jem', __DIR__, 'en-GB');
+        // Other languages are supplied by separate JEM language packs.
+        acym_loadLanguageFile('plg_acym_jem', JPATH_ADMINISTRATOR, null, false, false);
+
         $this->cms = 'Joomla';
         $this->addonDefinition = [
-            'name' => 'JEM - Events for AcyMailing',
-            'description' => '- Insert JEM events in emails<br>- Insert upcoming JEM events automatically by category',
+            'name' => acym_translation('PLG_ACYM_JEM_NAME'),
+            'description' => acym_translation('PLG_ACYM_JEM_DESCRIPTION'),
             'documentation' => 'https://www.joomlaeventmanager.net/',
             'category' => 'Events management',
             'level' => 'starter',
@@ -38,8 +43,8 @@ class plgAcymJem extends AcymPlugin
         // JEM category ID 1 is the technical tree root; show its children.
         $this->rootCategoryId = 1;
 
-        $this->pluginDescription->name = 'JEM Events';
-        $this->pluginDescription->title = 'Insert JEM events';
+        $this->pluginDescription->name = acym_translation('PLG_ACYM_JEM_EVENTS');
+        $this->pluginDescription->title = acym_translation('PLG_ACYM_JEM_INSERT_EVENTS');
         $this->pluginDescription->category = 'Events management';
         $this->pluginDescription->description = $this->addonDefinition['description'];
         $this->pluginDescription->icon = ACYM_DYNAMICS_URL.basename(__DIR__).'/icon.png';
@@ -60,7 +65,7 @@ class plgAcymJem extends AcymPlugin
         $this->displayOptions = [
             'title' => ['ACYM_TITLE', true],
             'date' => ['ACYM_DATE', true],
-            'venue' => ['Venue', true],
+            'venue' => [acym_translation('PLG_ACYM_JEM_VENUE'), true],
             'description' => ['ACYM_DESCRIPTION', false],
         ];
         $this->initCustomView();
@@ -86,8 +91,8 @@ class plgAcymJem extends AcymPlugin
             ],
             'itemid' => [
                 'type' => 'select',
-                'label' => 'JEM menu item',
-                'info' => 'Selects the Joomla menu context used by event links. It does not render a JEM module or use module settings.',
+                'label' => acym_translation('PLG_ACYM_JEM_MENU_ITEM'),
+                'info' => acym_translation('PLG_ACYM_JEM_MENU_INFO'),
                 'value' => $savedMenuItemId,
                 'data' => $this->getJemMenuSettingOptions(),
             ],
@@ -194,24 +199,33 @@ class plgAcymJem extends AcymPlugin
                 'defaultdir' => 'asc',
             ],
             [
-                'title' => 'Open-date events',
+                'title' => acym_translation('PLG_ACYM_JEM_OPEN_DATES'),
                 'type' => 'select',
                 'name' => 'opendates',
                 'options' => [
-                    'exclude' => 'Exclude events without a date',
-                    'include' => 'Include events without a date',
-                    'only' => 'Only events without a date',
+                    'exclude' => acym_translation('PLG_ACYM_JEM_OPEN_DATES_EXCLUDE'),
+                    'include' => acym_translation('PLG_ACYM_JEM_OPEN_DATES_INCLUDE'),
+                    'only' => acym_translation('PLG_ACYM_JEM_OPEN_DATES_ONLY'),
                 ],
                 'default' => 'exclude',
             ],
             [
-                'title' => 'Featured events only',
+                'title' => acym_translation('PLG_ACYM_JEM_FEATURED_ONLY'),
                 'type' => 'boolean',
                 'name' => 'featured',
                 'default' => false,
             ],
         ];
         $this->autoContentOptions($categoryOptions, 'event');
+        // These labels describe a date interval, not an email sender/recipient.
+        foreach ($categoryOptions as &$option) {
+            if (($option['name'] ?? '') === 'from') {
+                $option['title'] = 'PLG_ACYM_JEM_FROM_DATE';
+            } elseif (($option['name'] ?? '') === 'to') {
+                $option['title'] = 'PLG_ACYM_JEM_TO_DATE';
+            }
+        }
+        unset($option);
         $this->autoCampaignOptions($categoryOptions);
 
         $this->displaySelectionZone($this->getCategoryListing());
@@ -226,7 +240,7 @@ class plgAcymJem extends AcymPlugin
         $identifier = 'next'.$this->name;
         $displayOptions = $this->getDisplayOptions($identifier, 'grouped');
         $tabHelper->startTab(
-            'Next event',
+            acym_translation('PLG_ACYM_JEM_NEXT_EVENT'),
             !empty($this->defaultValues->defaultPluginTab) && $identifier === $this->defaultValues->defaultPluginTab
         );
 
@@ -237,7 +251,7 @@ class plgAcymJem extends AcymPlugin
                 'name' => 'language',
             ],
             [
-                'title' => 'Featured events only',
+                'title' => acym_translation('PLG_ACYM_JEM_FEATURED_ONLY'),
                 'type' => 'boolean',
                 'name' => 'featured',
                 'default' => false,
@@ -284,7 +298,7 @@ class plgAcymJem extends AcymPlugin
             'header' => [
                 'title' => ['label' => 'ACYM_TITLE', 'size' => '5'],
                 'dates' => ['label' => 'ACYM_DATE', 'size' => '3', 'type' => 'date'],
-                'venue' => ['label' => 'Venue', 'size' => '3'],
+                'venue' => ['label' => acym_translation('PLG_ACYM_JEM_VENUE'), 'size' => '3'],
                 'id' => ['label' => 'ACYM_ID', 'size' => '1', 'class' => 'text-center'],
             ],
             'id' => 'id',
@@ -490,7 +504,7 @@ class plgAcymJem extends AcymPlugin
                 'options' => [
                     'title' => ['ACYM_TITLE', true],
                     'date' => ['ACYM_DATE', true],
-                    'venue' => ['Venue', true],
+                    'venue' => [acym_translation('PLG_ACYM_JEM_VENUE'), true],
                     'image' => ['ACYM_IMAGE', true],
                     'description' => ['ACYM_DESCRIPTION', false],
                 ],
@@ -508,8 +522,8 @@ class plgAcymJem extends AcymPlugin
             ],
             ['title' => 'ACYM_DISPLAY_PICTURES', 'type' => 'pictures', 'name' => 'pictures'],
             [
-                'title' => 'JEM menu item',
-                'tooltip' => 'Selects the published JEM menu item used to route event links. This does not load a JEM module or apply module parameters.',
+                'title' => acym_translation('PLG_ACYM_JEM_MENU_ITEM'),
+                'tooltip' => acym_translation('PLG_ACYM_JEM_MENU_TOOLTIP'),
                 'type' => 'select',
                 'name' => 'itemid',
                 'options' => $this->getJemMenuEditorOptions(),
@@ -552,7 +566,7 @@ class plgAcymJem extends AcymPlugin
 
     private function getJemMenuSettingOptions(): array
     {
-        $options = [acym_selectOption(0, 'Automatic JEM routing')];
+        $options = [acym_selectOption(0, acym_translation('PLG_ACYM_JEM_AUTOMATIC_ROUTING'))];
 
         foreach ($this->jemMenuItems as $item) {
             $options[] = acym_selectOption((int) $item->id, $this->formatJemMenuLabel($item));
@@ -563,7 +577,7 @@ class plgAcymJem extends AcymPlugin
 
     private function getJemMenuEditorOptions(): array
     {
-        $options = [0 => 'Automatic JEM routing'];
+        $options = [0 => acym_translation('PLG_ACYM_JEM_AUTOMATIC_ROUTING')];
 
         foreach ($this->jemMenuItems as $item) {
             $options[(int) $item->id] = $this->formatJemMenuLabel($item);
@@ -626,8 +640,8 @@ class plgAcymJem extends AcymPlugin
             .' if (jemPreviewNode'.$suffix.') jemPreviewNode'.$suffix.'.textContent = jemPreviewUrl'.$suffix.';';
 
         return [
-            'title' => 'Generated event link',
-            'tooltip' => 'Shows the absolute event URL before Joomla applies SEF routing. The selected JEM menu item controls its Itemid.',
+            'title' => acym_translation('PLG_ACYM_JEM_LINK_PREVIEW'),
+            'tooltip' => acym_translation('PLG_ACYM_JEM_LINK_PREVIEW_DESC'),
             'type' => 'custom',
             'name' => 'linkpreview',
             'output' => '<code id="'.acym_escape($previewId).'">'.acym_escape($initialUrl).'</code>',

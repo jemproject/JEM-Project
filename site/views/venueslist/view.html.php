@@ -74,13 +74,11 @@ class JemViewVenueslist extends JemView
         // are no venues available?
         $novenues = (!$rows) ? 1 : 0;
 
-        // get variables
-        $filter_order     = $app->getUserStateFromRequest('com_jem.venueslist.filter_order', 'filter_order',     'a.city', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.venueslist.filter_order_Dir', 'filter_order_Dir',    '', 'word');
-//         $filter_state     = $app->getUserStateFromRequest('com_jem.venueslist.filter_state', 'filter_state',     '*', 'word');
-        $filter           = $app->getUserStateFromRequest('com_jem.venueslist.filter_type', 'filter_type', '', 'int');
-        $search           = $app->getUserStateFromRequest('com_jem.venueslist.filter_search', 'filter_search', '', 'string');
-        $state            = $this->get('State');
+        // Display the same menu-scoped, validated state used by the model query.
+        $state = $this->get('State');
+        [$filter_order, $filter_order_Dir] = explode(' ', (string) $state->get('filter.orderby', 'a.city ASC'), 2);
+        $filter           = (int) $state->get('filter.filter_type', 0);
+        $search           = (string) $state->get('filter.filter_search', '');
         $filterCountries  = (array) $state->get('filter.countries', array());
         $lists['show_venue_event_filter'] = (bool) $state->get('filter.show_venue_event_filter', false);
         $lists['show_all_venues'] = (bool) $state->get('filter.show_all_venues', false);
@@ -121,7 +119,7 @@ class JemViewVenueslist extends JemView
                 'select.genericlist',
                 $countries,
                 'filter_country[]',
-                array('class' => 'form-select', 'onchange' => 'document.adminForm.submit();'),
+                array('class' => 'form-select', 'onchange' => 'this.form.submit();'),
                 'value',
                 'text',
                 reset($filterCountries) ?: '',
@@ -144,6 +142,7 @@ class JemViewVenueslist extends JemView
         $pagetitle = Text::_('COM_JEM_VENUESLIST_PAGETITLE');
         $pageheading = $pagetitle;
         $pageclass_sfx = '';
+        $print_link = Route::_(JemOutput::prepareExportLink('index.php?option=com_jem&view=venueslist&print=1&tmpl=component'));
 
         // Check to see which parameters should take priority
         if ($useMenuItemParams) {
@@ -152,7 +151,6 @@ class JemViewVenueslist extends JemView
             $pagetitle = $params->get('page_title', Text::_('COM_JEM_VENUESLIST_PAGETITLE'));
             $pageheading = $params->get('page_heading', $pagetitle);
             $pageclass_sfx = $params->get('pageclass_sfx');
-            $print_link = Route::_('index.php?option=com_jem&view=venueslist&print=1&tmpl=component');
         }
 
         $params->set('page_heading', $pageheading);

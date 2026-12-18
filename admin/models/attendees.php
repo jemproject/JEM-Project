@@ -126,13 +126,13 @@ class JemModelAttendees extends ListModel
         // load only data from current event
         $query->where('r.event = '.$db->Quote($this->eventid));
 
-    // TODO: filter status
+        // Filter stored membership, independently of whether new waiting entries are enabled.
         $filter_status = $this->getState('filter_status', -2);
         if ($filter_status > -2) {
             if ($filter_status >= 1) {
                 $waiting = $filter_status == 2 ? 1 : 0;
                 $filter_status = 1;
-                $query->where('(a.waitinglist = 0 OR r.waiting = '.$db->quote($waiting).')');
+                $query->where('r.waiting = ' . $db->quote($waiting));
             }
             $query->where('r.status = '.$db->quote($filter_status));
         }
@@ -141,13 +141,13 @@ class JemModelAttendees extends ListModel
         $filter_type   = $this->getState('filter_type');
         $filter_search = $this->getState('filter_search');
 
-        if (!empty($filter_search) && $filter_type == 1) {
+        if (trim((string) $filter_search) !== '' && $filter_type == 1) {
             $filter_search = $db->Quote('%'.$db->escape($filter_search, true).'%');
             $query->where('u.name LIKE '.$filter_search);
         }
 
         // search username
-        if (!empty($filter_search) && $filter_type == 2) {
+        if (trim((string) $filter_search) !== '' && $filter_type == 2) {
             $filter_search = $db->Quote('%'.$db->escape($filter_search, true).'%');
             $query->where('u.username LIKE '.$filter_search);
         }
@@ -164,6 +164,23 @@ class JemModelAttendees extends ListModel
         $query->order($db->escape($orderCol.' '.$orderDirn));
 
         return $query;
+    }
+
+    /**
+     * Read every filtered attendee for CSV or print, independently of list pagination.
+     * Reuse the list query without changing page state, session preferences or cache.
+     *
+     * @return  array|false  All matching attendees, or false on a database error.
+     */
+    public function getAllItems()
+    {
+        try {
+            return $this->_getList($this->getListQuery(), 0, 0);
+        } catch (\RuntimeException $e) {
+            $this->setError($e->getMessage());
+
+            return false;
+        }
     }
 
     /**
@@ -235,7 +252,7 @@ class JemModelAttendees extends ListModel
         $comments  = $jemconfig->get('regallowcomments', 0);
 
         $event = $this->getEvent();
-        $items = $this->getItems();
+        $items = $this->getAllItems();
 
         $waitinglist = $event->waitinglist ?? false;
 
@@ -279,7 +296,7 @@ class JemModelAttendees extends ListModel
                 // comments are limited to 255 characters in db so we don't need to truncate them on export
                 $data[] = $comment;
             }
-            $data[] = $item->uid;
+            $data[] = $item->id;
 
             JemCsv::putRow($csv, $data, $separator, $delimiter, '', "\n");
         }

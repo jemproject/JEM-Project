@@ -170,12 +170,12 @@ $namelabel = $this->settings->get('global_regname', '1') ? 'COM_JEM_NAME' : 'COM
         </div>
     <?php endif; ?>
 
-    <h2><?php echo $this->escape($this->event->title); ?></h2>
+    <h2><?php echo $this->escape($this->event->title) . JemOutput::eventStatusNotice($this->event); ?></h2>
 
     <form action="<?php echo htmlspecialchars($this->action); ?>"  method="post" name="adminForm" id="adminForm">
         <dl class="jem-dl">
             <dt class="jem-title"><?php echo Text::_('COM_JEM_TITLE').':'; ?></dt>
-                <a href="<?php echo $detaillink ; ?>"><?php echo $this->escape($this->event->title); ?></a> <?php echo ($this->event->recurrence_type || !empty($this->event->series_id)) ? '<i class="fa fa-fw fa-refresh jem-recurrenceicon"></i>':'' ?>
+                <a href="<?php echo $detaillink ; ?>"><?php echo $this->escape($this->event->title) . JemOutput::eventStatusNotice($this->event); ?></a> <?php echo ($this->event->recurrence_type || !empty($this->event->series_id)) ? '<i class="fa fa-fw fa-refresh jem-recurrenceicon"></i>':'' ?>
             <dt class="jem-date"><?php echo Text::_('COM_JEM_DATE').':'; ?></dt>
             <dd class="jem-date">
                 <?php echo JemOutput::formatLongDateTime($this->event->dates, $this->event->times, $this->event->enddates, $this->event->endtimes, $this->settings->get('global_show_timedetails', 1)); ?>
@@ -201,10 +201,10 @@ $namelabel = $this->settings->get('global_regname', '1') ? 'COM_JEM_NAME' : 'COM
             </div>
         </div>
 
-        <?php if ($this->event->waitinglist) : ?>
+        <?php if ($this->event->waitinglist || (int) $this->waitingListStatus->waitingBefore > 0) : ?>
             <div class="alert alert-info" role="status">
                 <?php echo Text::sprintf('COM_JEM_WAITINGLIST_CAPACITY_SUMMARY', (int) $this->waitingListStatus->availableBefore, (int) $this->waitingListStatus->waitingBefore); ?>
-                <?php if ((int) ($this->jemsettings->waitinglist_automatic ?? 1)) : ?>
+                <?php if ($this->event->waitinglist && (int) ($this->jemsettings->waitinglist_automatic ?? 1)) : ?>
                     <?php echo ($this->jemsettings->waitinglist_strategy ?? 'strict') === 'fill'
                         ? Text::_('COM_JEM_WAITINGLIST_MODE_AUTOMATIC_FILL')
                         : Text::_('COM_JEM_WAITINGLIST_MODE_AUTOMATIC_STRICT'); ?>
@@ -256,7 +256,7 @@ $namelabel = $this->settings->get('global_regname', '1') ? 'COM_JEM_NAME' : 'COM
 
                     <?php if ($this->enableemailaddress == 1) :?>
                         <div class="jem-event-info-small jem-attendee-email">
-                            <a href="mailto:<?php echo htmlspecialchars($row->email, ENT_QUOTES, 'UTF-8'); ?>"><?php echo $this->escape($row->email); ?></a>
+                            <a href="mailto:<?php echo htmlspecialchars((string) $row->email, ENT_QUOTES, 'UTF-8'); ?>"><?php echo $this->escape($row->email); ?></a>
                         </div>
                     <?php endif; ?>
 
@@ -266,11 +266,13 @@ $namelabel = $this->settings->get('global_regname', '1') ? 'COM_JEM_NAME' : 'COM
 
                     <div class="jem-event-info-small jem-attendee-status">
                         <?php
-                        $status = (int)$row->status;
-                        if($this->event->waitinglist) {
-                            if ($status === 1 && $row->waiting == 1) { $status = 2; }
+                        $status = (int) $row->status;
+                        if ($status === 1 && (int) $row->waiting === 1) {
+                            $status = 2;
+                        }
+                        if ($this->event->waitinglist || ($status === 2 && (int) $this->event->maxplaces > 0)) {
                             echo jemhtml::toggleAttendanceStatus($row->id, $status, true);
-                        }else{
+                        } else {
                             echo jemhtml::toggleAttendanceStatus($row->id, $status, false);
                         }
                         ?>
@@ -280,9 +282,9 @@ $namelabel = $this->settings->get('global_regname', '1') ? 'COM_JEM_NAME' : 'COM
                     </div>
 
                     <?php if (!empty($this->jemsettings->regallowcomments)) : ?>
-                        <?php $cmnt = (StringHelper::strlen($row->comment) > 16) ? (StringHelper::substr($row->comment, 0, 14).'&hellip;') : $row->comment; ?>
+                        <?php $cmnt = (StringHelper::strlen($row->comment) > 16) ? (StringHelper::substr($row->comment, 0, 14).'…') : $row->comment; ?>
                         <div class="jem-event-info-small jem-attendee-comment">
-                            <?php if (!empty($cmnt)) { echo HTMLHelper::_('tooltip', $this->escape($row->comment), null, null, $this->escape($cmnt), null, null); } ?>
+                            <?php if ($cmnt !== '') { echo '<span title="' . $this->escape((string) $row->comment) . '">' . $this->escape($cmnt) . '</span>'; } ?>
                         </div>
                     <?php endif;?>
 

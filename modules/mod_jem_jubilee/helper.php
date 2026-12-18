@@ -133,10 +133,12 @@ abstract class ModJemJubileeHelper
         # Build SQL condition for matching events on specific calendar dates
         switch ($date_match_mode) {
             case 0: # somewhen from start date to end date
-                $cal_from  = " IF(YEAR(IFNULL(a.enddates, a.dates)) > YEAR(a.dates)";
+                // A span with an entire intervening calendar year covers every month/day.
+                $cal_from  = " (YEAR(COALESCE(a.enddates, a.dates)) - YEAR(a.dates) > 1";
+                $cal_from .= " OR IF(YEAR(IFNULL(a.enddates, a.dates)) > YEAR(a.dates)";
                 $cal_from .= " , (DATE_FORMAT(a.dates, '%m%d') <= '$cur_md') OR ('$cur_md' <= DATE_FORMAT(IFNULL(a.enddates, a.dates), '%m%d'))";
                 $cal_from .= " , (DATE_FORMAT(a.dates, '%m%d') <= '$cur_md') AND ('$cur_md' <= DATE_FORMAT(IFNULL(a.enddates, a.dates), '%m%d'))";
-                $cal_from .= " ) ";
+                $cal_from .= " )) ";
                 break;
             case 1: # on start date
             default:
@@ -244,8 +246,12 @@ abstract class ModJemJubileeHelper
 
             # cut title
             $fulltitle = htmlspecialchars($row->title, ENT_COMPAT, 'UTF-8');
-            if (mb_strlen($fulltitle) > $max_title_length) {
-                $title = mb_substr($fulltitle, 0, $max_title_length) . '&hellip;';
+            if (mb_strlen($row->title, 'UTF-8') > $max_title_length) {
+                $title = htmlspecialchars(
+                    mb_substr($row->title, 0, $max_title_length, 'UTF-8'),
+                    ENT_COMPAT,
+                    'UTF-8'
+                ) . '&hellip;';
             } else {
                 $title = $fulltitle;
             }
@@ -300,6 +306,13 @@ abstract class ModJemJubileeHelper
                 $lists[$i]->eventimagestyle = $dimage['display_style'];
                 $lists[$i]->eventimagecontainerstyle = $dimage['display_container_style'];
             }
+
+            // Image navigation is independent of the title-link setting.
+            $lists[$i]->flyerlink = match ((int) $params->get('flyer_link_type', 0)) {
+                0, 1 => $lists[$i]->eventimageorig,
+                2 => $hasEventAccess ? $lists[$i]->link : '',
+                default => '',
+            };
 
             if ($limage == null) {
                 $lists[$i]->venueimage     = '';
@@ -427,9 +440,10 @@ abstract class ModJemJubileeHelper
             return false;
         }
 
-        $years  = $dateDiff->format('%y');
-        $months = $dateDiff->format('%m');
-        $days   = $dateDiff->format('%a');
+        // DateInterval::format() returns strings; singular labels require integer values.
+        $years  = (int) $dateDiff->format('%y');
+        $months = (int) $dateDiff->format('%m');
+        $days   = (int) $dateDiff->format('%a');
 
         # prepare / sanitize token parts
         $fmt1 = 'MOD_JEM_JUBILEE';
@@ -444,7 +458,7 @@ abstract class ModJemJubileeHelper
         if ($months > 10) {
             ++$years;
             $fmt3 = '_NEARLY';
-        } elseif ($months > 0) {
+        } elseif ($months > 0 && $years > 0) {
             $fmt3 = '_OVER';
         } else {
             $fmt3 = '';
@@ -497,7 +511,8 @@ abstract class ModJemJubileeHelper
             # datemethod show day difference
             if ($method == 2) {
                 $dateToday = self::_get_local_now();//new DateTime('today');
-                $diffStart = !empty($row->dates)    ? $dateToday->diff(date_create($row->dates))   : null;
+                // Calendar dates must use the same user/site timezone as the reference day.
+                $diffStart = !empty($row->dates)    ? $dateToday->diff(date_create($row->dates, $dateToday->getTimezone()))   : null;
                 //    $diffEnd   = !empty($row->enddates) ? $dateToday->diff(date_create($row->enddates)): null;
                 $diffEnd   = null; // it doesn't make sense on a Jubilee list
                 $daysStart = is_object($diffStart)  ? $diffStart->format('%r%a') : null;
@@ -568,7 +583,7 @@ abstract class ModJemJubileeHelper
                     $startdate = JEMOutput::formatdate($row->dates, $dateFormat);
                     $date = Text::sprintf('MOD_JEM_JUBILEE_ON_DATE', $startdate);
                     # additionally show endtime, but on single day events only to prevent user confusion
-                    if (empty($row->enddates)) {
+                    if (empty($row->enddates) || $row->enddates === $row->dates) {
                         $endtimes = $row->endtimes;
                     }
                 }

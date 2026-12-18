@@ -9,22 +9,26 @@
 defined('_JEXEC') or die;
 
 require_once JPATH_SITE . '/components/com_jem/helpers/calendaragenda.php';
+require_once JPATH_SITE . '/components/com_jem/helpers/calendarhourgrid.php';
+require_once JPATH_SITE . '/components/com_jem/helpers/calendarfilter.php';
 
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Factory;
+
+require_once JPATH_SITE . '/components/com_jem/helpers/calendardaylink.php';
 ?>
 
 <div id="jem" class="jlcalendar jem_calendar<?php echo $this->pageclass_sfx;?>">
     <div class="buttons">
         <?php
-        $btn_params = array('print_link' => $this->print_link, 'ical_link' => $this->ical_link, 'archive_link' => $this->archive_link);
+        $btn_params = array('task' => $this->task, 'print_link' => $this->print_link, 'ical_link' => $this->ical_link, 'archive_link' => $this->archive_link);
         if (!$this->params->get('show_archived_events', 0)) {
             $btn_params['show'] = array('archive');
         }
         echo JemOutput::createButtonBar($this->getName(), $this->permissions, $btn_params);
-        echo JemCalendarAgendaHelper::renderToggle();
+        echo JemCalendarAgendaHelper::renderCycleToggle('week', $this->params);
         ?>
     </div>
 
@@ -42,19 +46,62 @@ use Joomla\CMS\Factory;
     <?php endif; ?>
 
     <?php
-    if (JemCalendarAgendaHelper::getMode($this->params) === 'agenda') :
-        $agendaWeek = (int) $this->currentweek;
-        $agendaStartDate = date("Y-m-d", $this->cal->getFirstDayTimeOfWeek($agendaWeek));
-        $agendaNrWeeks = max(1, (int) $this->params->get('nrweeks', 1));
-        $agendaEndDate = (new DateTimeImmutable($agendaStartDate))->modify('+' . (($agendaNrWeeks * 7) - 1) . ' days')->format('Y-m-d');
-        $agendaSubtitle = $agendaNrWeeks > 1
-            ? Text::_('COM_JEM_WKCAL_WEEKS') . ' ' . (int) date('W', strtotime($agendaStartDate)) . '-' . (int) date('W', strtotime($agendaEndDate)) . ', ' . date('o', strtotime($agendaStartDate))
-            : Text::sprintf('COM_JEM_WEEKCAL_WEEK_NUMBER', (int) date('W', strtotime($agendaStartDate)), (int) date('o', strtotime($agendaStartDate)));
-        echo JemCalendarAgendaHelper::renderAgenda((array) $this->rows, $agendaStartDate, $agendaEndDate, $agendaSubtitle);
+    if (JemCalendarAgendaHelper::getWeekMode($this->params) === 'timetable') :
+        $firstDate = $this->calendarPeriod['start']->format('Y-m-d');
+        $nrWeeks = $this->calendarPeriod['weeks'];
+        echo JemCalendarHourGridHelper::renderNavigation(
+            'weekcal',
+            $firstDate,
+            $nrWeeks * 7,
+            JemHelper::firstWeekDay($this->params) === 0
+        );
+        $lastDate = $this->calendarPeriod['end']->format('Y-m-d');
+        $displayLegend = (int) $this->params->get('displayLegend', 1);
+        $legend = JemCalendarFilterHelper::render((array) $this->rows, $displayLegend, $firstDate, $lastDate);
+        if (in_array($displayLegend, array(2, 4, 6), true)) {
+            echo $legend;
+        }
+        echo JemCalendarHourGridHelper::render((array) $this->rows, $firstDate, $nrWeeks * 7, (int) $this->params->get('top_category', 0));
+        if (in_array($displayLegend, array(1, 3, 5), true)) {
+            echo $legend;
+        }
         if ($this->params->get('showfootertext')) :
             echo '<div class="description no_space floattext">' . $this->params->get('footertext') . '</div>';
         endif;
-        echo JemOutput::footer();
+        echo '<div class="copyright">';
+        JemOutput::footer();
+        echo '</div>';
+        echo '</div>';
+        return;
+    endif;
+
+    if (JemCalendarAgendaHelper::getMode($this->params) === 'agenda') :
+        $agendaStartDate = $this->calendarPeriod['start']->format('Y-m-d');
+        $agendaNrWeeks = $this->calendarPeriod['weeks'];
+        echo JemCalendarHourGridHelper::renderNavigation(
+            'weekcal',
+            $agendaStartDate,
+            $agendaNrWeeks * 7,
+            JemHelper::firstWeekDay($this->params) === 0,
+            'agenda'
+        );
+        $agendaEndDate = $this->calendarPeriod['end']->format('Y-m-d');
+        $agendaSubtitle = $this->weekTitle;
+        $displayLegend = (int) $this->params->get('displayLegend', 1);
+        $legend = JemCalendarFilterHelper::render((array) $this->rows, $displayLegend, $agendaStartDate, $agendaEndDate);
+        if (in_array($displayLegend, array(2, 4, 6), true)) {
+            echo $legend;
+        }
+        echo JemCalendarAgendaHelper::renderAgenda((array) $this->rows, $agendaStartDate, $agendaEndDate, $agendaSubtitle, true);
+        if (in_array($displayLegend, array(1, 3, 5), true)) {
+            echo $legend;
+        }
+        if ($this->params->get('showfootertext')) :
+            echo '<div class="description no_space floattext">' . $this->params->get('footertext') . '</div>';
+        endif;
+        echo '<div class="copyright">';
+        JemOutput::footer();
+        echo '</div>';
         echo '</div>';
         return;
     endif;
@@ -66,9 +113,9 @@ use Joomla\CMS\Factory;
     $limit = $this->params->get('daylimit', 10);
     $evbg_usecatcolor = $this->params->get('eventbg_usecatcolor', 0);
     $currentWeek = $this->currentweek;
-    $firstDate = date("Y-m-d", $this->cal->getFirstDayTimeOfWeek($currentWeek));
-    $nrweeks = max(1, (int) $this->params->get('nrweeks', 1));
-    $weekLegendEndDate = (new DateTimeImmutable($firstDate))->modify('+' . (($nrweeks * 7) - 1) . ' days')->format('Y-m-d');
+    $firstDate = $this->calendarPeriod['start']->format('Y-m-d');
+    $nrweeks = $this->calendarPeriod['weeks'];
+    $weekLegendEndDate = $this->calendarPeriod['end']->format('Y-m-d');
     $specialDaysLegendHtml = JemHelper::renderCalendarSpecialDayLegend($firstDate, $weekLegendEndDate, $this->params);
     JemHelper::applyCalendarSpecialDayAttributes($this->cal, $firstDate, $weekLegendEndDate);
     $recurrenceIconRender = $this->params->get('recurrenceIconRender', 0);
@@ -94,7 +141,7 @@ use Joomla\CMS\Factory;
 
         @$countperday[$year.$month.$day]++;
         if ($countperday[$year.$month.$day] == $limit+1) {
-            $var1a = Route::_('index.php?option=com_jem&view=day&id='.$year.$month.$day . $this->param_topcat);
+            $var1a = Route::_(JemCalendarDayLink::build('index.php?option=com_jem&view=day&id='.$year.$month.$day . $this->param_topcat, Factory::getApplication()->input->getInt('Itemid', 0), $this->task));
             $var1b = Text::_('COM_JEM_AND_MORE');
             $var1c = "<a href=\"".$var1a."\">".$var1b."</a>";
             $id = 'eventandmore';
@@ -197,7 +244,10 @@ use Joomla\CMS\Factory;
 
         $categoryFilterClasses = array_values(array_unique($categoryFilterClasses));
         $categoryFilterClassAttribute = implode(' ', $categoryFilterClasses);
-        $content = '<div class="event-filter ' . $categoryFilterClassAttribute . '" data-categories="' . $this->escape($categoryFilterClassAttribute) . '">';
+        $venueFilterClass = (int) ($row->locid ?? 0) > 0 ? 'venue' . (int) $row->locid : '';
+        $content = '<div class="event-filter ' . $categoryFilterClassAttribute . ' ' . $venueFilterClass
+            . '" data-categories="' . $this->escape($categoryFilterClassAttribute)
+            . '" data-venue="' . $venueFilterClass . '">';
         $contentend = '</div>';
 
         // Build color output depending on $categoryColorMarker
@@ -389,7 +439,7 @@ use Joomla\CMS\Factory;
 
         //generate the output
         // if we have exact one color from categories we can use this as background color of event
-        $content .= '<div class="eventcontentinner event_id' . $eventid . ' cat_id' . $category->id . ' ' . $featuredclass . ($categoryColorMarker ? ' pt-0 ps-0 pe-0 ' : '') . '" style="' . $featuredstyle;
+        $content .= '<div class="eventcontentinner jem-calendar-event event_id' . $eventid . ' cat_id' . $category->id . ' ' . $featuredclass . '" style="' . $featuredstyle;
         $style = '';
         $eventBackgroundColor = '';
         if (!empty($evbg_usecatcolor) && count($catcolor) === 1) {
@@ -409,9 +459,9 @@ use Joomla\CMS\Factory;
             $content .= $color;
         }
 
-        $content .= $editicon;
-        $content .= JemHelper::caltooltip($catname.$eventname.$timehtml.$venue.$contact.$eventstate, $eventdate, $row->title . $statusicon, $detaillink, 'editlinktip hasTip', $timetp, $category->color);
-        $content .= $eventaccess . $contentend . '</div></div>';
+        $content .= '<div class="eventcontenttextbody">' . $editicon;
+        $content .= JemHelper::caltooltip($catname.$eventname.$timehtml.$venue.$contact.$eventstate . JemOutput::moduleEventStatusBadge($row), $eventdate, $row->title . $statusicon . JemOutput::moduleEventStatusBadge($row), $detaillink, 'editlinktip hasTip', $timetp, $category->color);
+        $content .= $eventaccess . '</div></div></div>' . $contentend;
 
         $this->cal->setEventContent($year, $month, $day, $content);
     endforeach;
@@ -422,147 +472,20 @@ use Joomla\CMS\Factory;
         $this->cal->enableNewEventLinks($html);
     }
 
-    $displayLegend = (int)$this->params->get('displayLegend', 1);
-    if ($displayLegend == 2) : ?>
-        <!-- Calendar legend above -->
-        <div id="jlcalendarlegend">
+    $displayLegend = (int) $this->params->get('displayLegend', 1);
+    $weekLegend = JemCalendarFilterHelper::render((array) $this->rows, $displayLegend, $firstDate, $weekLegendEndDate);
 
-            <!-- Calendar buttons -->
-            <div class="calendarButtons">
-                <div class="calendarButtonsToggle">
-                    <div id="buttonshowall" class="calendarButton btn btn-outline-dark">
-                        <?php echo Text::_('COM_JEM_SHOWALL'); ?>
-                    </div>
-                    <div id="buttonhideall" class="calendarButton btn btn-outline-dark">
-                        <?php echo Text::_('COM_JEM_HIDEALL'); ?>
-                    </div>
-                </div>
-            </div>
-            <div class="clr"></div>
+    if (in_array($displayLegend, array(2, 4, 6), true)) {
+        echo $weekLegend . $specialDaysLegendHtml;
+    }
 
-            <!-- Calendar Legend -->
-            <div class="calendarLegends">
-                <?php if (!empty($countcatevents)) : ?>
-                    <div class="legend-label"><?php echo Text::_('COM_JEM_CATEGORIES'); ?></div>
-                <?php endif; ?>
-                <?php
-                if ($this->params->get('displayLegend')) {
-
-                    ##############
-                    ## FOR EACH ##
-                    ##############
-
-                    $counter = array();
-
-                    # walk through events
-                    foreach ($this->rows as $row) {
-                        foreach ($row->categories as $cat) {
-
-                            # sort out dupes for the counter (catid-legend)
-                            if (!in_array($cat->id, $counter)) {
-                                # add cat id to cat counter
-                                $counter[] = $cat->id;
-
-                                # build legend
-                                if (array_key_exists($cat->id, $countcatevents)) {
-                                    ?>
-                                    <div class="eventCat btn btn-outline-dark" id="cat<?php echo $cat->id; ?>">
-                                        <?php
-                                        if (!empty($cat->color)) {
-                                            $class = $categoryColorMarker ? 'colorpicbar' : 'colorpicblock';
-                                            echo '<span class="' . $class . '" style="background-color:' . $cat->color . ';"></span>';
-                                        }
-                                        echo $this->escape($cat->catname) . ' (' . (int) $countcatevents[$cat->id] . ')';
-                                        ?>
-                                    </div>
-                                    <?php
-                                }
-                            }
-                        }
-                    }
-                }
-                ?>
-            </div>
-            <?php echo $specialDaysLegendHtml; ?>
-        </div>
-    <?php endif; ?>
-
-    <?php
-    // print the calendar
     echo $this->cal->showWeeksByID($currentWeek, $nrweeks);
+
+    if (in_array($displayLegend, array(0, 1, 3, 5), true)) {
+        echo $weekLegend . $specialDaysLegendHtml;
+    }
     ?>
-
-    <?php if (($displayLegend == 1) || ($displayLegend == 0)) : ?>
-        <!-- Calendar legend below -->
-        <div id="jlcalendarlegend">
-
-            <!-- Calendar buttons -->
-            <div class="calendarButtons">
-                <div class="calendarButtonsToggle">
-                    <div id="buttonshowall" class="calendarButton btn btn-outline-dark me-2">
-                        <?php echo Text::_('COM_JEM_SHOWALL'); ?>
-                    </div>
-                    <div id="buttonhideall" class="calendarButton btn btn-outline-dark">
-                        <?php echo Text::_('COM_JEM_HIDEALL'); ?>
-                    </div>
-                </div>
-            </div>
-            <div class="clr"></div>
-
-            <!-- Calendar Legend -->
-            <div class="calendarLegends mt-4">
-                <?php
-                if ($displayLegend == 1) {
-                    if (!empty($countcatevents)) {
-                    ?>
-                    <div class="legend-label"><?php echo Text::_('COM_JEM_CATEGORIES'); ?></div>
-                    <?php
-                    }
-
-                    ##############
-                    ## FOR EACH ##
-                    ##############
-
-                    $counter = array();
-
-                    # walk through events
-                    foreach ($this->rows as $row) {
-                        foreach ($row->categories as $cat) {
-
-                            # sort out dupes for the counter (catid-legend)
-                            if (!in_array($cat->id, $counter)) {
-                                # add cat id to cat counter
-                                $counter[] = $cat->id;
-
-                                # build legend
-                                if (array_key_exists($cat->id, $countcatevents)) {
-                                    ?>
-                                    <div class="eventCat btn btn-outline-dark me-2" id="cat<?php echo $cat->id; ?>">
-                                        <?php
-                                        if (!empty($cat->color)) {
-                                            $class = $categoryColorMarker ? 'colorpicbar' : 'colorpicblock ms-2';
-                                            echo '<span class="' . $class . '" style="background-color:' . $cat->color . ';"></span>';
-                                        }
-
-                                        $text = $cat->catname . ' (' . $countcatevents[$cat->id] . ')';
-                                        $textClass = $categoryColorMarker ? 'colorpicbartext' : 'colorpicblocktext pe-2';
-                                        echo '<span class="' . $textClass . '">' . $this->escape($text) . '</span>';
-                                        ?>
-                                    </div>
-                                    <?php
-                                }
-                            }
-                        }
-                    }
-                }
-                ?>
-            </div>
-            <?php echo $specialDaysLegendHtml; ?>
-        </div>
-    <?php endif; ?>
-
     <div class="clr"></div>
-
     <?php if ($this->params->get('showfootertext')) : ?>
         <div class="description no_space floattext">
             <?php echo $this->params->get('footertext'); ?>

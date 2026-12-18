@@ -128,8 +128,8 @@ $wa->addInlineStyle($css);
                 <div class="event-card event_id<?php echo $item->eventid; ?><?php echo $showCategoryBadge ? ' has-event-badge' : ''; ?>" itemprop="event" itemscope itemtype="https://schema.org/Event">
                     <?php if ($showflyer == 1) : ?>
                         <div class="event-media<?php echo $hasEventImage ? ' jem-module-event-status-image' : ''; ?>"<?php echo $hasEventImage && $item->eventimagecontainerstyle !== '' ? ' style="'.$item->eventimagecontainerstyle.'"' : ''; ?>>
-                            <?php if (!empty($item->eventlink)) : ?>
-                                <a class="event-media-link" href="<?php echo $item->eventlink; ?>" aria-label="<?php echo $item->fulltitle; ?>">
+                            <?php if (!empty($item->flyerlink)) : ?>
+                                <a class="event-media-link" href="<?php echo htmlspecialchars($item->flyerlink, ENT_QUOTES, 'UTF-8', false); ?>" rel="<?php echo $modal; ?>" data-title="<?php echo $item->fulltitle; ?>" aria-label="<?php echo $item->fulltitle; ?>">
                             <?php else : ?>
                                 <div class="event-media-link">
                             <?php endif; ?>
@@ -143,7 +143,7 @@ $wa->addInlineStyle($css);
                                     </span>
                                 <?php endif; ?>
 
-                            <?php if (!empty($item->eventlink)) : ?>
+                            <?php if (!empty($item->flyerlink)) : ?>
                                 </a>
                             <?php else : ?>
                                 </div>
@@ -168,12 +168,14 @@ $wa->addInlineStyle($css);
                         </h3>
 
                         <div class="event-date-container">
+                            <?php if ($showcalendar && $datemethod === 1) : ?>
                             <div class="date-box" style="--event-specific-color: <?php echo (isset($item->color) ? $item->color : $item->colorclass); ?>;">
                                 <div class="date-day"><?php echo $item->startdate['day']; ?></div>
                                 <div class="date-month"><?php echo substr($item->startdate['month'], 0, 3); ?></div>
                             </div>
+                            <?php endif; ?>
                             <div class="date-time">
-                                <div class="date-weekday"><?php echo $item->startdate['weekday']; ?></div>
+                                <div class="date-weekday"><?php echo $showcalendar && $datemethod === 1 ? $item->startdate['weekday'] : $item->date; ?></div>
                                 <div class="date-hours"><?php echo $item->time ?: Text::_('MOD_JEM_BANNER_ALL_DAY'); ?></div>
                             </div>
                         </div>

@@ -129,7 +129,7 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
                         $showAttendenenames = 0;
                     }
                     break;
-                case 2: // show to registered
+                case 2: // show to confirmed event attendees
                     if ($this->user->get('guest') || !is_object($this->registration) || (int) $this->registration->status !== 1) {
                         $showAttendenenames = 0;
                     }
@@ -137,6 +137,25 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
                 case 3: // show to all
                     break;
                 case 4: // show only to user
+                    break;
+                case 5: // show to logged-in users, without requiring event registration
+                    if ($this->user->get('guest')) {
+                        $showAttendenenames = 0;
+                    }
+                    break;
+                case 6: // show to confirmed attendees and users waiting for a place
+                    if (
+                        $this->user->get('guest')
+                        || !is_object($this->registration)
+                        || !in_array((int) $this->registration->status, [1, 2], true)
+                    ) {
+                        $showAttendenenames = 0;
+                    }
+                    break;
+                case 7: // reuse the effective permission to manage this event's attendees
+                    if ($this->user->get('guest') || empty($this->permissions->canEditAttendees)) {
+                        $showAttendenenames = 0;
+                    }
                     break;
                 case 0: // show to none
                 default:
@@ -286,6 +305,9 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
             <dd><a href="<?php echo $linkreg; ?>" title="<?php echo Text::_('COM_JEM_MYEVENT_MANAGEATTENDEES'); ?>"><?php echo Text::_('COM_JEM_MYEVENT_MANAGEATTENDEES') ?> <i class="icon-out-2" aria-hidden="true"></i></a></dd>
         <?php endif; ?>
     </dl>
+    <?php if (!empty($this->registrationStatusMessage)) : ?>
+        <p class="alert alert-warning" role="status"><?php echo Text::_($this->registrationStatusMessage); ?></p>
+    <?php endif; ?>
     <?php if ($eventLayout !== 'compact' && $showRegistrationAction) : ?>
         <hr />
     <?php endif; ?>
@@ -298,8 +320,10 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
                 <?php
                 $uri = Uri::getInstance();
                 $returnUrl = $uri->toString();
-                $urlLogin   = Route::_($uri->root() . 'index.php?option=com_users&view=login&return='.base64_encode($returnUrl));
-                $urlRegister = Route::_('index.php?option=com_users&view=registration');
+                $urlLogin = Route::_('index.php?option=com_users&view=login', false);
+                // Append the encoded return after routing: Joomla may decode query values while building a route.
+                $urlLogin .= (str_contains($urlLogin, '?') ? '&' : '?') . 'return=' . rawurlencode(base64_encode($returnUrl));
+                $urlRegister = Route::_('index.php?option=com_users&view=registration', false);
 
                 if ($this->item->published != 1) {
                     echo Text::_('COM_JEM_WRONG_STATE_FOR_REGISTER');
@@ -315,7 +339,9 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
                             echo Text::_('COM_JEM_TOO_LATE_UNREGISTER');
                             break;
                         case 1:
-                            echo Text::_('COM_JEM_TOO_LATE_REGISTER');
+                            if (empty($this->registrationStatusMessage)) {
+                                echo Text::_('COM_JEM_TOO_LATE_REGISTER');
+                            }
                             break;
                         case 2:
                             if ($this->item->requestanswer) { ?>

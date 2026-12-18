@@ -10,6 +10,7 @@ defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
 
+$highlightFeatured = (bool) $params->get('highlight_featured', 0);
 $showCategory = ((int) $params->get('showcategory', 1) === 1) && !JemHelper::jemStringContains($params->get('moduleclass_sfx'), 'jem-nocats');
 $showVenue = ((int) $params->get('showvenue', 1) === 1) && !JemHelper::jemStringContains($params->get('moduleclass_sfx'), 'jem-novenue');
 
@@ -44,7 +45,7 @@ $showVenue = ((int) $params->get('showvenue', 1) === 1) && !JemHelper::jemString
     $isSafari  = (strpos($userAgent, 'Safari') !== false && strpos($userAgent, 'Chrome') === false);
     ?>
     <?php foreach ($list as $item) : ?>
-        <?php if (!empty($item->featured)) :   ?>
+        <?php if ($highlightFeatured && !empty($item->featured)) :   ?>
             <li itemprop="event" itemscope itemtype="https://schema.org/Event" class="jem-event jem-list-row jem-small-list jem-featured <?php echo ' event_id'.$item->eventid; ?>" <?php if ($params->get('linkevent') == 1 && (!$isSafari)) : echo 'onclick="location.href=\''.$item->eventlink.'"'; endif; ?> >
         <?php else : ?>
             <li itemprop="event" itemscope itemtype="https://schema.org/Event" class="jem-event jem-list-row jem-small-list <?php echo ' event_id'.$item->eventid; ?>" <?php if ($params->get('linkevent') == 1 && (!$isSafari)) : echo 'onclick="location.href=\''.$item->eventlink.'\'"'; endif; ?> >
@@ -59,7 +60,7 @@ $showVenue = ((int) $params->get('showvenue', 1) === 1) && !JemHelper::jemString
             endif;
             ?>
             <?php if (JemHelper::jemStringContains($params->get('moduleclass_sfx'), 'jem-notitle')) : ?>
-                <?php if (!empty($item->featured)) :?>
+                <?php if ($highlightFeatured && !empty($item->featured)) :?>
                     <i class="jem-featured-icon fa fa-exclamation-circle" aria-hidden="true"></i>
                 <?php endif; ?>
                 <?php echo JemOutput::moduleEventStatusBadge($item); ?>
@@ -76,7 +77,7 @@ $showVenue = ((int) $params->get('showvenue', 1) === 1) && !JemHelper::jemString
                 <?php else : ?>
                     <?php echo $item->title; ?>
                 <?php endif; ?>
-                <?php if (!empty($item->featured)) :?>
+                <?php if ($highlightFeatured && !empty($item->featured)) :?>
                     <i class="jem-featured-icon fa fa-exclamation-circle" aria-hidden="true"></i>
                 <?php endif; ?>
                 <?php echo JemOutput::moduleEventStatusBadge($item); ?>

@@ -12,6 +12,8 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 
+require_once JPATH_SITE . '/components/com_jem/helpers/calendardaylink.php';
+
 JemHelper::loadCss('timetable');
 
 $getCategoryColor = static function ($row) {
@@ -116,7 +118,7 @@ $formatGridTime = static function ($timestamp) {
 };
 
 $buildTooltip = function ($row, $timeRange = '') {
-    $parts = array($this->escape($row->title));
+    $parts = array($this->escape($row->title), $this->escape(JemOutput::eventStatusLabel($row)));
 
     if ($timeRange !== '') {
         $parts[] = $this->escape($timeRange);
@@ -203,6 +205,16 @@ $itemId = $input->getInt('Itemid', 0);
 $catId = $input->getInt('catid', 0);
 $locId = $input->getInt('locid', 0);
 $extraLinkParts = array();
+foreach (JemCalendarDayLink::context($input) as $key => $value) {
+    $extraLinkParts[] = $key . '=' . rawurlencode((string) $value);
+}
+if ($input->getCmd('task', '') === 'archive') {
+    $extraLinkParts[] = 'task=archive';
+}
+if ($input->getBool('print', false)) {
+    $extraLinkParts[] = 'print=1';
+    $extraLinkParts[] = 'tmpl=component';
+}
 if ($itemId > 0) {
     $extraLinkParts[] = 'Itemid=' . $itemId;
 }
@@ -217,9 +229,7 @@ $previousWeekLink = Route::_('index.php?option=com_jem&view=day&layout=timetable
 $nextWeekLink = Route::_('index.php?option=com_jem&view=day&layout=timetable&id=' . $nextWeekDate->format('Ymd') . $extraLink);
 $previousLink = Route::_('index.php?option=com_jem&view=day&layout=timetable&id=' . $previousDate->format('Ymd') . $extraLink);
 $nextLink = Route::_('index.php?option=com_jem&view=day&layout=timetable&id=' . $nextDate->format('Ymd') . $extraLink);
-$todayMenuLink = 'index.php?option=com_jem&view=day&id=0';
-$todayMenuItem = Factory::getApplication()->getMenu()->getItems('link', $todayMenuLink, true);
-$todayLink = Route::_($todayMenuLink . ($todayMenuItem ? '&Itemid=' . (int) $todayMenuItem->id : ''));
+$todayLink = Route::_('index.php?option=com_jem&view=day&layout=timetable&id=' . str_replace('-', '', JemHelper::getJoomlaDate()) . $extraLink);
 $specialDayBadges = JemHelper::renderCalendarSpecialDayBadges($currentDate->format('Y-m-d'));
 ?>
 <div id="jem" class="jem_day jem_day_timetable jem_day_timetable_<?php echo $this->escape($orientation); ?> jem_day_timetable_axis_<?php echo $this->escape($horizontalAxis); ?><?php echo $this->pageclass_sfx;?>">
@@ -240,25 +250,25 @@ $specialDayBadges = JemHelper::renderCalendarSpecialDayBadges($currentDate->form
 
     <nav class="jem-calendar-navigation jem-timetable-navigation" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_DAY_NAVIGATION'); ?>">
         <?php if ($showWeekNavigation) : ?>
-            <a class="jem-calendar-nav-link jem-timetable-nav-link" href="<?php echo $previousWeekLink; ?>" rel="prev" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_PREVIOUS_WEEK'); ?>">
+            <a class="jem-calendar-nav-link jem-timetable-nav-link" <?php echo JemHelper::calendarNavigationAttributes($previousWeekLink, $previousWeekDate, null, 'prev'); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_PREVIOUS_WEEK'); ?>">
                 <?php echo jemhtml::icon('com_jem/prev.webp', 'fa-solid fa-angles-left jem-calendar-nav-icon', Text::_('COM_JEM_TIMETABLE_PREVIOUS_WEEK'), array('class' => 'jem-calendar-nav-icon')); ?>
             </a>
         <?php endif; ?>
-        <a class="jem-calendar-nav-link jem-timetable-nav-link" href="<?php echo $previousLink; ?>" rel="prev" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_PREVIOUS_DAY'); ?>">
+        <a class="jem-calendar-nav-link jem-timetable-nav-link" <?php echo JemHelper::calendarNavigationAttributes($previousLink, $previousDate, null, 'prev'); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_PREVIOUS_DAY'); ?>">
             <?php echo jemhtml::icon('com_jem/prev.webp', 'fa-solid fa-angle-left jem-calendar-nav-icon', Text::_('COM_JEM_TIMETABLE_PREVIOUS_DAY'), array('class' => 'jem-calendar-nav-icon')); ?>
         </a>
         <div class="jem-calendar-nav-title jem-timetable-nav-title">
             <span><?php echo $this->daydate; ?></span>
             <?php echo $specialDayBadges; ?>
         </div>
-        <a class="jem-calendar-nav-link jem-timetable-nav-link jem-timetable-nav-today" href="<?php echo $todayLink; ?>" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_TODAY'); ?>">
+        <a class="jem-calendar-nav-link jem-timetable-nav-link jem-timetable-nav-today" <?php echo JemHelper::calendarNavigationAttributes($todayLink, JemHelper::getJoomlaDate()); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_TODAY'); ?>">
             <?php echo Text::_('COM_JEM_TIMETABLE_TODAY'); ?>
         </a>
-        <a class="jem-calendar-nav-link jem-timetable-nav-link" href="<?php echo $nextLink; ?>" rel="next" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_NEXT_DAY'); ?>">
+        <a class="jem-calendar-nav-link jem-timetable-nav-link" <?php echo JemHelper::calendarNavigationAttributes($nextLink, $nextDate, null, 'next'); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_NEXT_DAY'); ?>">
             <?php echo jemhtml::icon('com_jem/next.webp', 'fa-solid fa-angle-right jem-calendar-nav-icon', Text::_('COM_JEM_TIMETABLE_NEXT_DAY'), array('class' => 'jem-calendar-nav-icon')); ?>
         </a>
         <?php if ($showWeekNavigation) : ?>
-            <a class="jem-calendar-nav-link jem-timetable-nav-link" href="<?php echo $nextWeekLink; ?>" rel="next" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_NEXT_WEEK'); ?>">
+            <a class="jem-calendar-nav-link jem-timetable-nav-link" <?php echo JemHelper::calendarNavigationAttributes($nextWeekLink, $nextWeekDate, null, 'next'); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_NEXT_WEEK'); ?>">
                 <?php echo jemhtml::icon('com_jem/next.webp', 'fa-solid fa-angles-right jem-calendar-nav-icon', Text::_('COM_JEM_TIMETABLE_NEXT_WEEK'), array('class' => 'jem-calendar-nav-icon')); ?>
             </a>
         <?php endif; ?>
@@ -289,7 +299,6 @@ $specialDayBadges = JemHelper::renderCalendarSpecialDayBadges($currentDate->form
             return $timestamp ?: $fallback;
         };
         $timedRows = array();
-        $visibleTimedRows = array();
         $allDayRows = array();
         $minTime = null;
         $maxTime = null;
@@ -313,33 +322,26 @@ $specialDayBadges = JemHelper::renderCalendarSpecialDayBadges($currentDate->form
             if ($eventEndHour < $eventStartHour) {
                 $eventEndHour = 23;
             }
-            $isInConfiguredRange = ($eventStartHour < $rangeEndHour && $eventEndHour >= $rangeStartHour);
-
             $timedRows[] = array($row, $startTime, $endTime);
-            if ($isInConfiguredRange) {
-                $visibleTimedRows[] = array($row, $startTime, $endTime);
-            }
             $minTime = $minTime === null ? $startTime : min($minTime, $startTime);
             $maxTime = $maxTime === null ? $endTime : max($maxTime, $endTime);
 
-            if (!$isInConfiguredRange) {
-                continue;
-            }
-
-            for ($hour = max($rangeStartHour, $eventStartHour); $hour <= min($rangeEndHour - 1, $eventEndHour); $hour++) {
+            // Retain every occupied hour, including events outside the configured grid.
+            for ($hour = $eventStartHour; $hour <= $eventEndHour; $hour++) {
                 $activeHourKeys[$hour] = $hour;
             }
         }
 
-        if ($minTime === null) {
-            $minTime = strtotime($gridDate . ' 08:00');
-            $maxTime = strtotime($gridDate . ' 18:00');
-        }
-
         $configuredGridStart = strtotime($gridDate . ' ' . sprintf('%02d:00', $rangeStartHour));
         $configuredGridEnd = strtotime($gridDate . ' ' . sprintf('%02d:00', $rangeEndHour));
-        $gridStart = max($configuredGridStart, floor($minTime / $slotSeconds) * $slotSeconds);
-        $gridEnd = min($configuredGridEnd, ceil($maxTime / $slotSeconds) * $slotSeconds);
+        $minTime = $minTime ?? $configuredGridStart;
+        $maxTime = $maxTime ?? $configuredGridEnd;
+        // The configured range is a baseline, never an event visibility filter.
+        $gridStart = min($configuredGridStart, floor($minTime / $slotSeconds) * $slotSeconds);
+        $gridEnd = min(
+            strtotime($gridDate . ' +1 day'),
+            max($configuredGridEnd, ceil($maxTime / $slotSeconds) * $slotSeconds)
+        );
         if ($gridEnd <= $gridStart) {
             $gridStart = $configuredGridStart;
             $gridEnd = $configuredGridEnd;
@@ -392,8 +394,7 @@ $specialDayBadges = JemHelper::renderCalendarSpecialDayBadges($currentDate->form
         }
 
         $venueRows = array();
-        $renderedTimedRows = $hourDisplay === 'event_hours' ? $visibleTimedRows : $timedRows;
-        foreach ($renderedTimedRows as $eventData) {
+        foreach ($timedRows as $eventData) {
             list($row, $startTime, $endTime) = $eventData;
             $venueKey = !empty($row->locid) ? 'venue-' . (int) $row->locid : 'venue-0';
             if (!isset($venueRows[$venueKey])) {
@@ -452,7 +453,7 @@ $specialDayBadges = JemHelper::renderCalendarSpecialDayBadges($currentDate->form
                                         $gridColumnStart = array_search($venueIndex, $venueKeys, true) + 1;
                                         ?>
                                         <a class="jem-timetable-block" href="<?php echo $getEventUrl($row); ?>" title="<?php echo $buildTooltip($row, $timeRange); ?>" aria-label="<?php echo $buildTooltip($row, $timeRange); ?>" style="--jem-timetable-accent: <?php echo $this->escape($accentColor); ?>; --jem-timetable-event-text: <?php echo $this->escape($textColor); ?>; grid-column: <?php echo (int) $gridColumnStart; ?> / <?php echo (int) ($gridColumnStart + 1); ?>;" itemscope="itemscope" itemtype="https://schema.org/Event">
-                                            <span class="jem-timetable-block-title" itemprop="name"><?php echo $this->escape($row->title); ?></span>
+                                            <span class="jem-timetable-block-title" itemprop="name"><?php echo JemOutput::moduleEventStatusBadge($row) . $this->escape($row->title); ?></span>
                                             <span class="jem-timetable-block-time"><?php echo $this->escape($timeRange); ?></span>
                                             <?php echo JemOutput::formatSchemaOrgDateTime($row->dates, $row->times, $row->enddates, $row->endtimes, true, $row); ?>
                                         </a>
@@ -477,7 +478,7 @@ $specialDayBadges = JemHelper::renderCalendarSpecialDayBadges($currentDate->form
                                     $gridColumnStart = max(1, (int) array_search($venueKey, $venueKeys, true) + 1);
                                     ?>
                                     <a class="jem-timetable-block" href="<?php echo $getEventUrl($row); ?>" title="<?php echo $buildTooltip($row); ?>" aria-label="<?php echo $buildTooltip($row); ?>" style="--jem-timetable-accent: <?php echo $this->escape($accentColor); ?>; --jem-timetable-event-text: <?php echo $this->escape($textColor); ?>; grid-column: <?php echo (int) $gridColumnStart; ?> / <?php echo (int) ($gridColumnStart + 1); ?>;" itemscope="itemscope" itemtype="https://schema.org/Event">
-                                        <span class="jem-timetable-block-title" itemprop="name"><?php echo $this->escape($row->title); ?></span>
+                                        <span class="jem-timetable-block-title" itemprop="name"><?php echo JemOutput::moduleEventStatusBadge($row) . $this->escape($row->title); ?></span>
                                         <?php echo JemOutput::formatSchemaOrgDateTime($row->dates, $row->times, $row->enddates, $row->endtimes, true, $row); ?>
                                     </a>
                                 <?php endforeach; ?>
@@ -530,7 +531,7 @@ $specialDayBadges = JemHelper::renderCalendarSpecialDayBadges($currentDate->form
                                     $textColor = $getContrastColor($accentColor);
                                     ?>
                                     <a class="jem-timetable-block" href="<?php echo $getEventUrl($row); ?>" title="<?php echo $buildTooltip($row, $timeRange); ?>" aria-label="<?php echo $buildTooltip($row, $timeRange); ?>" style="--jem-timetable-accent: <?php echo $this->escape($accentColor); ?>; --jem-timetable-event-text: <?php echo $this->escape($textColor); ?>; left: <?php echo round($leftPercent, 4); ?>%; width: <?php echo round($widthPercent, 4); ?>%;" itemscope="itemscope" itemtype="https://schema.org/Event">
-                                        <span class="jem-timetable-block-title" itemprop="name"><?php echo $this->escape($row->title); ?></span>
+                                        <span class="jem-timetable-block-title" itemprop="name"><?php echo JemOutput::moduleEventStatusBadge($row) . $this->escape($row->title); ?></span>
                                         <span class="jem-timetable-block-time"><?php echo $this->escape($timeRange); ?></span>
                                         <?php echo JemOutput::formatSchemaOrgDateTime($row->dates, $row->times, $row->enddates, $row->endtimes, true, $row); ?>
                                     </a>
@@ -549,7 +550,7 @@ $specialDayBadges = JemHelper::renderCalendarSpecialDayBadges($currentDate->form
                                     $textColor = $getContrastColor($accentColor);
                                     ?>
                                     <a class="jem-timetable-block" href="<?php echo $getEventUrl($row); ?>" title="<?php echo $buildTooltip($row); ?>" aria-label="<?php echo $buildTooltip($row); ?>" style="--jem-timetable-accent: <?php echo $this->escape($accentColor); ?>; --jem-timetable-event-text: <?php echo $this->escape($textColor); ?>; grid-column: 1 / -1;" itemscope="itemscope" itemtype="https://schema.org/Event">
-                                        <span class="jem-timetable-block-title" itemprop="name"><?php echo $this->escape($row->title); ?></span>
+                                        <span class="jem-timetable-block-title" itemprop="name"><?php echo JemOutput::moduleEventStatusBadge($row) . $this->escape($row->title); ?></span>
                                         <?php echo JemOutput::formatSchemaOrgDateTime($row->dates, $row->times, $row->enddates, $row->endtimes, true, $row); ?>
                                     </a>
                                 <?php endforeach; ?>

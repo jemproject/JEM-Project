@@ -11,6 +11,8 @@ defined('_JEXEC') or die;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Plugin\PluginHelper;
 
+require_once __DIR__ . '/registrationaccesspolicy.class.php';
+
 /**
  * Applies one waiting-list promotion policy to frontend and backend workflows.
  */
@@ -46,15 +48,6 @@ final class JemWaitingListPromotion
             : self::STRATEGY_STRICT;
         $result->strategy = $mode === self::MODE_AUTOMATIC ? $strategy : self::MODE_MANUAL;
 
-        if ($mode === self::MODE_AUTOMATIC
-            && !(int) ($jemsettings->waitinglist_automatic ?? 1)) {
-            $result->success = true;
-            $result->skipped = true;
-            $result->reason = 'automatic_disabled';
-            self::loadAvailability($result);
-            return $result;
-        }
-
         $selectedIds = self::normaliseIds($options['registrationIds'] ?? array());
         $excludedIds = self::normaliseIds($options['excludeIds'] ?? array());
         $notify = !array_key_exists('notify', $options) || (bool) $options['notify'];
@@ -77,7 +70,12 @@ final class JemWaitingListPromotion
             $db->transactionStart();
 
             $query = $db->getQuery(true)
-                ->select(array('maxplaces', 'waitinglist', 'reservedplaces'))
+                ->select(array(
+                    'maxplaces', 'waitinglist', 'reservedplaces', 'event_status',
+                    'dates', 'times', 'start_utc', 'timezone_mode', 'timezone', 'locid',
+                    'published', 'publish_up', 'publish_down',
+                    'registra', 'registra_from', 'registra_until',
+                ))
                 ->from($db->quoteName('#__jem_events'))
                 ->where($db->quoteName('id') . ' = ' . $eventId);
             $db->setQuery((string) $query . ' FOR UPDATE');
@@ -87,7 +85,77 @@ final class JemWaitingListPromotion
                 throw new RuntimeException('event_not_found');
             }
 
-            if (!(int) $event->waitinglist || (int) $event->maxplaces < 1) {
+            $statusMessage = JemRegistrationAccessPolicy::eventStatusMessage($event);
+            if ($statusMessage !== '') {
+                $result->success = $mode === self::MODE_AUTOMATIC;
+                $result->skipped = true;
+                $result->reason = $statusMessage === 'COM_JEM_EVENT_REGISTRATION_CANCELLED'
+                    ? 'event_cancelled' : 'event_postponed';
+                self::loadAvailability($result);
+                $db->transactionCommit();
+                return $result;
+            }
+
+            // Automatic reconciliation must not change attendance after the event starts.
+            // Use the event/venue/Joomla timezone policy; authorised manual corrections remain possible.
+            if ($mode === self::MODE_AUTOMATIC && !empty($event->dates)) {
+                $eventStart = JemHelper::getEventStartTimestamp($event);
+                if ($eventStart > 0 && time() >= $eventStart) {
+                    $result->success = true;
+                    $result->skipped = true;
+                    $result->reason = 'event_started';
+                    self::loadAvailability($result);
+                    $db->transactionCommit();
+                    return $result;
+                }
+            }
+
+            // Automatic reconciliation follows the stored UTC publication window.
+            // Explicit manual corrections retain their existing permission and capacity checks.
+            if ($mode === self::MODE_AUTOMATIC
+                && JemRegistrationAccessPolicy::invitationEventMessage($event)
+                    === 'COM_JEM_INVITATION_PUBLISH_FIRST') {
+                $result->success = true;
+                $result->skipped = true;
+                $result->reason = 'event_not_published';
+                self::loadAvailability($result);
+                $db->transactionCommit();
+                return $result;
+            }
+
+            if ($mode === self::MODE_AUTOMATIC
+                && !(int) ($jemsettings->waitinglist_automatic ?? 1)) {
+                $result->success = true;
+                $result->skipped = true;
+                $result->reason = 'automatic_disabled';
+                self::loadAvailability($result);
+                $db->transactionCommit();
+                return $result;
+            }
+
+            // Automatic confirmation follows the signup window, including global Yes/No priority.
+            // Existing queue rows are retained; authorised manual corrections remain unchanged.
+            if ($mode === self::MODE_AUTOMATIC) {
+                $registrationSetting = (int) ($jemsettings->showfroregistra ?? 0);
+                $effectiveEvent = clone $event;
+                if ($registrationSetting === 1) {
+                    $effectiveEvent->registra = 1;
+                } elseif ($registrationSetting !== 2) {
+                    $effectiveEvent->registra = 0;
+                }
+                if (JemHelper::getEventRegistrationWindowState($effectiveEvent) !== 'open') {
+                    $result->success = true;
+                    $result->skipped = true;
+                    $result->reason = 'registration_window_closed';
+                    self::loadAvailability($result);
+                    $db->transactionCommit();
+                    return $result;
+                }
+            }
+
+            // A closed waiting list still allows manual resolution of existing waiting rows.
+            if (($mode === self::MODE_AUTOMATIC && !(int) $event->waitinglist)
+                || (int) $event->maxplaces < 1) {
                 $db->transactionCommit();
                 $result->success = true;
                 $result->skipped = true;
@@ -122,12 +190,42 @@ final class JemWaitingListPromotion
             $result->availableBefore = $available;
             $result->waitingBefore = count($waiting);
 
+            // Keep every stored waiting row in the counts; filter owner eligibility below.
+            // uid=0 retains its existing guest/legacy behaviour.
+            $eligibleWaiting = $waiting;
+            $ownerIds = array_values(array_unique(array_filter(array_map(
+                static fn ($registration): int => (int) $registration->uid,
+                $waiting
+            ), static fn (int $uid): bool => $uid > 0)));
+            if ($ownerIds) {
+                $query = $db->getQuery(true)
+                    ->select($db->quoteName('id'))
+                    ->from($db->quoteName('#__users'))
+                    ->whereIn($db->quoteName('id'), $ownerIds);
+                // Skip inactive accounts only for automatic promotion; preserve queue/history and uid=0.
+                if ($mode === self::MODE_AUTOMATIC) {
+                    $query->where($db->quoteName('block') . ' = 0')
+                        ->where('TRIM(COALESCE(' . $db->quoteName('activation') . ", '')) IN ('', '0')");
+                }
+                $db->setQuery($query);
+                $existingOwners = array_fill_keys(array_map('intval', (array) $db->loadColumn()), true);
+                foreach ($eligibleWaiting as $id => $registration) {
+                    if ((int) $registration->uid > 0 && !isset($existingOwners[(int) $registration->uid])) {
+                        unset($eligibleWaiting[$id]);
+                    }
+                }
+            }
+
             if ($mode === self::MODE_MANUAL) {
                 if (array_diff($selectedIds, array_keys($waiting))) {
                     throw new RuntimeException('selection_not_waiting');
                 }
 
-                $candidates = array_values(array_intersect_key($waiting, array_flip($selectedIds)));
+                if (array_diff($selectedIds, array_keys($eligibleWaiting))) {
+                    throw new RuntimeException('selected_user_missing');
+                }
+
+                $candidates = array_values(array_intersect_key($eligibleWaiting, array_flip($selectedIds)));
                 $required = array_sum(array_map(static function ($registration) {
                     return (int) $registration->places;
                 }, $candidates));
@@ -138,7 +236,7 @@ final class JemWaitingListPromotion
 
                 $promoted = $candidates;
             } else {
-                $candidates = array_values(array_diff_key($waiting, array_flip($excludedIds)));
+                $candidates = array_values(array_diff_key($eligibleWaiting, array_flip($excludedIds)));
                 $promoted = self::selectForAvailablePlaces($candidates, $available, $strategy);
             }
 

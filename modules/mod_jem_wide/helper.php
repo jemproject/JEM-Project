@@ -52,12 +52,12 @@ abstract class ModJemWideHelper
         # -2: trashed
 
         $type = (int)$params->get('type');
-        $offset_hours = (int)$params->get('offset_hours', 0);
+        $offset_hours = $params->get('offset_hours', 0);
         $max_title_length = (int)$params->get('cuttitle', '25');
 
         # all upcoming or unfinished events
         if (($type == 0) || ($type == 1)) {
-            $offset_minutes = $offset_hours * 60;
+            $offset_minutes = JemHelper::normaliseHourOffsetMinutes($offset_hours);
 
             $model->setState('filter.published',1);
             $model->setState('filter.orderby',array('a.start_utc ASC', 'a.dates ASC', 'a.times ASC', 'a.created ASC'));
@@ -75,14 +75,12 @@ abstract class ModJemWideHelper
             $cal_from = "";
         }
 
-        # currently running events only (today + offset is inbetween start and end date of event)
+        # Events occurring on the Joomla-local date reached by the hour offset.
         elseif ($type == 3) {
-            $offset_days = (int)round($offset_hours / 24);
-
             $model->setState('filter.published',1);
             $model->setState('filter.orderby',array('a.dates ASC', 'a.times ASC', 'a.created ASC'));
 
-            $targetDate = $db->quote(JemHelper::getJoomlaDate($offset_days));
+            $targetDate = $db->quote(JemHelper::getJoomlaDateWithHourOffset($offset_hours));
             $cal_from = ' (a.dates <= ' . $targetDate . ' AND IFNULL(a.enddates,a.dates) >= ' . $targetDate . ')';
         }
 
@@ -137,8 +135,12 @@ abstract class ModJemWideHelper
 
             # cut titel
             $fulltitle = htmlspecialchars($row->title, ENT_COMPAT, 'UTF-8');
-            if (mb_strlen($fulltitle) > $max_title_length) {
-                $title = mb_substr($fulltitle, 0, $max_title_length) . '...';
+            if (mb_strlen($row->title, 'UTF-8') > $max_title_length) {
+                $title = htmlspecialchars(
+                    mb_substr($row->title, 0, $max_title_length, 'UTF-8'),
+                    ENT_COMPAT,
+                    'UTF-8'
+                ) . '...';
             } else {
                 $title = $fulltitle;
             }
@@ -298,7 +300,7 @@ abstract class ModJemWideHelper
                     $startdate = JEMOutput::formatdate($row->dates, $dateFormat);
                     $date = Text::sprintf('MOD_JEM_WIDE_ON_DATE', $startdate);
                     // additionally show endtime, but on single day events only to prevent user confusion
-                    if (empty($row->enddates)) {
+                    if (empty($row->enddates) || $row->enddates === $row->dates) {
                         $endtimes = $row->endtimes;
                     }
                 }

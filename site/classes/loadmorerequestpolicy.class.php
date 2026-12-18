@@ -25,6 +25,7 @@ final class JemLoadMoreRequestPolicy
         'task',
         'format',
         'Itemid',
+        'id',
         'offset',
         'limit',
         'lastDisplayedMonth',
@@ -53,6 +54,11 @@ final class JemLoadMoreRequestPolicy
 
         if (array_key_exists('Itemid', $parameters)) {
             self::normaliseInteger($parameters['Itemid'], 0, 2147483647, 'Itemid');
+        }
+
+        // SEF routing adds id=0 for eventslist; it must never select an individual event.
+        if (array_key_exists('id', $parameters)) {
+            self::normaliseInteger($parameters['id'], 0, 0, 'id');
         }
 
         $context = self::normaliseScalar($parameters['loadmore_context'] ?? '', 'context');

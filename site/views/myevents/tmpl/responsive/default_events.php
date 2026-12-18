@@ -361,7 +361,7 @@ $showAttendeeColumn = ((int) $this->params->get('displayattendeecolumn', 0) === 
 
             <?php if ($this->jemsettings->showtitle == 1) : ?>
               <div class="jem-event-info-small jem-event-title" title="<?php echo Text::_('COM_JEM_TABLE_TITLE').': '.$this->escape($row->title); ?>">
-                <a href="<?php echo Route::_(JemHelperRoute::getEventRoute($row->slug)); ?>"><?php echo $this->escape($row->title); ?></a>
+                <a href="<?php echo Route::_(JemHelperRoute::getEventRoute($row->slug)); ?>"><?php echo $this->escape($row->title) . JemOutput::moduleEventStatusBadge($row); ?></a>
                 <?php echo JemOutput::recurrenceicon($row); ?>
                 <?php if (!empty($row->featured)) :?>
                   <i class="jem-featured-icon fa fa-exclamation-circle" aria-hidden="true"></i>
@@ -456,7 +456,7 @@ $showAttendeeColumn = ((int) $this->params->get('displayattendeecolumn', 0) === 
                         if ($enabled && ((int) $row->published >= 0)) :
                             $statusTask = ((int) $row->published === 1) ? 'unpublish' : 'publish';
                             ?>
-                            <a href="javascript:void(0);" onclick="return listItemTask('cb<?php echo $i; ?>','myevents.<?php echo $statusTask; ?>')" class="jem-status-link">
+                            <a href="#" class="jem-status-link" data-jem-item-id="cb<?php echo (int) $i; ?>" data-jem-task="myevents.<?php echo $statusTask; ?>">
                                 <?php echo $statusIcon; ?>
                             </a>
                         <?php else :

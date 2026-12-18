@@ -15,6 +15,8 @@ use Joomla\CMS\Language\Text;
 use Joomla\Registry\Registry;
 use Joomla\Filesystem\File;
 use Joomla\Utilities\ArrayHelper;
+require_once JPATH_SITE . '/components/com_jem/classes/imagefilenamepolicy.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/deletedobjectcleanup.class.php';
 /**
  * JEM Event Table
  */
@@ -113,6 +115,11 @@ class JemTableEvent extends Table
     public function check()
     {
         $jinput = Factory::getApplication()->input;
+
+        if ($this->attribs === null || $this->attribs === '') {
+            $this->attribs = '{}';
+        }
+
         $this->created_by_alias = trim(strip_tags((string) ($this->created_by_alias ?? '')));
 
         if (trim($this->title) == '') {
@@ -194,6 +201,29 @@ class JemTableEvent extends Table
                 $this->setError(Text::sprintf('COM_JEM_EVENT_ERROR_INVALID_DATE', Text::_($labelKey)));
 
                 return false;
+            }
+        }
+
+        if ($this->dates !== null) {
+            $zone = new DateTimeZone(JemHelper::getEventTimeZoneName($this));
+            $boundaries = array(
+                array($this->dates, $this->times),
+                array($this->enddates ?: $this->dates, $this->endtimes),
+            );
+
+            foreach ($boundaries as $boundary) {
+                if (empty($boundary[1])) {
+                    continue;
+                }
+
+                $time = strlen((string) $boundary[1]) === 5 ? $boundary[1] . ':00' : (string) $boundary[1];
+                $wallTime = $boundary[0] . ' ' . $time;
+                $instant = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $wallTime, $zone);
+
+                if (!$instant || $instant->format('Y-m-d H:i:s') !== $wallTime) {
+                    $this->setError(Text::_('COM_JEM_EVENT_ERROR_INVALID_LOCAL_TIME'));
+                    return false;
+                }
             }
         }
 
@@ -289,6 +319,8 @@ class JemTableEvent extends Table
         $allowable = explode(',', strtolower($filetypes));
         array_walk($allowable, function(&$v){$v = trim($v);});
         $images_to_delete = array();
+        $uploadedImages = array();
+        $replacedImages = array();
 
         // get image (frontend) - allow "removal on save" (Hoffi, 2014-06-07)
         if (!$backend) {
@@ -313,19 +345,14 @@ class JemTableEvent extends Table
                 if (!empty($file['name'])) {
                     // only on first event, skip on recurrence events
                     //if (empty($this->recurrence_first_id)) {
-                        //check the image
-                        $check = JemImage::check($file, $jemsettings);
-
-                        if ($check !== false) {
-                            //sanitize the image filename
-                            $filename = JemImage::sanitize($image_dir, $file['name']);
-                            $filepath = $image_dir . $filename;
-
-                            if (File::upload($file['tmp_name'], $filepath)) {
-                                $images_to_delete[] = $this->datimage; // delete previous image
-                                $this->datimage = $filename;
-                            }
+                        $filename = JemImageFilenamePolicy::upload(
+                            $file, $image_dir, $jemsettings, 'userfile', $uploadedImages, $replacedImages
+                        );
+                        if ($filename === false) {
+                            return false;
                         }
+                        $images_to_delete[] = $this->datimage;
+                        $this->datimage = $filename;
                     //}
                 } elseif (!empty($removeimage)) {
                     // if removeimage is non-zero remove image from event
@@ -341,17 +368,16 @@ class JemTableEvent extends Table
                 }
 
                 if (!empty($fullFile['name'])) {
-                    $check = JemImage::check($fullFile, $jemsettings);
+                    $filename = JemImageFilenamePolicy::upload(
+                        $fullFile, $image_dir, $jemsettings, 'fulluserfile', $uploadedImages, $replacedImages
+                    );
+                    if ($filename === false) {
+                        JemImageFilenamePolicy::finish($uploadedImages, $replacedImages, false);
 
-                    if ($check !== false) {
-                        $filename = JemImage::sanitize($image_dir, $fullFile['name']);
-                        $filepath = $image_dir . $filename;
-
-                        if (File::upload($fullFile['tmp_name'], $filepath)) {
-                            $images_to_delete[] = $this->fullimage;
-                            $this->fullimage = $filename;
-                        }
+                        return false;
                     }
+                    $images_to_delete[] = $this->fullimage;
+                    $this->fullimage = $filename;
                 } elseif (!empty($removefullimage)) {
                     $images_to_delete[] = $this->fullimage;
                     $this->fullimage = '';
@@ -381,14 +407,35 @@ class JemTableEvent extends Table
 
         // user check on frontend but not if caused by cleanup function (recurrence)
         if (!$backend && !(isset($this->_autocreate) && ($this->_autocreate === true))) {
-            // check if the user has the required rank to publish this event
-            if (!$this->id && !$user->can('publish', 'event', $this->id, $this->created_by)) {
-                $this->published = 0;
+            if (!$this->id) {
+                $formData = $jinput->post->get('jform', array(), 'array');
+                $categories = array_values(array_unique(array_filter(array_map(
+                    'intval',
+                    (array) ($formData['cats'] ?? array())
+                ))));
+                $canPublish = !empty($categories);
+
+                // A legacy group may grant one category in a mixed selection.
+                foreach ($categories as $categoryId) {
+                    if (!$user->can('publish', 'event', 0, $this->created_by, array($categoryId))) {
+                        $canPublish = false;
+                        break;
+                    }
+                }
+
+                if (!$canPublish) {
+                    $this->published = 0;
+                }
             }
         }
 
+        // Recurrence generation calls store() directly, without check(). Never
+        // persist UTC values copied from the source event's previous dates.
+        JemHelper::setEventUtcDates($this);
+
         // item must be stored BEFORE image deletion
         $ret = parent::store($updateNulls);
+        JemImageFilenamePolicy::finish($uploadedImages, $replacedImages, (bool) $ret);
         if ($ret && $images_to_delete) {
             foreach (array_filter(array_unique($images_to_delete)) as $image_to_delete) {
                 JemHelper::delete_unused_image_files('event', $image_to_delete);
@@ -551,26 +598,28 @@ class JemTableEvent extends Table
      */
     public function delete($pk = null)
     {
-        $id = $this->id;
-
-        if (parent::delete($pk)) {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $query = $db->getQuery(true);
-            $query->delete($db->quoteName('#__jem_cats_event_relations'));
-            $query->where('itemid = '.$db->quote($id));
-            $db->setQuery($query);
-            $db->execute();
-
-            $query = $db->getQuery(true);
-            $query->delete($db->quoteName('#__jem_register'));
-            $query->where('event = '.$db->quote($id));
-            $db->setQuery($query);
-            $db->execute();
-
+        $id = (int) ($pk ?: $this->id);
+        $db = $this->getDatabase();
+        $db->transactionStart(true);
+        try {
+            if (!parent::delete($pk)) {
+                throw new RuntimeException($this->getError() ?: 'Could not delete the JEM event.');
+            }
+            foreach (['#__jem_cats_event_relations' => 'itemid', '#__jem_register' => 'event', '#__jem_links' => 'event_id'] as $table => $column) {
+                $query = $db->getQuery(true)->delete($db->quoteName($table))
+                    ->where($db->quoteName($column) . ' = ' . $id);
+                if (!$db->setQuery($query)->execute()) {
+                    throw new RuntimeException('Could not delete the event relations.');
+                }
+            }
+            $db->transactionCommit(true);
+            JemDeletedObjectCleanup::afterDelete($db, 'event' . $id);
             return true;
+        } catch (Throwable $error) {
+            $db->transactionRollback(true);
+            $this->setError($error->getMessage());
+            return false;
         }
-
-        return false;
     }
 }
 ?>

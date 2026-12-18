@@ -7,6 +7,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -37,10 +39,7 @@ class JemViewAttendeeregistrations extends JemView
                 && $user->authorise('jem.attendees.manage', 'com_jem'));
 
         if (!$canManageAttendees) {
-            $app->enqueueMessage(Text::_('COM_JEM_ATTENDEE_REGISTRATIONS_NO_ACCESS'), 'warning');
-            $app->redirect(Route::_('index.php', false));
-
-            return;
+            throw new \Exception(Text::_('COM_JEM_ATTENDEE_REGISTRATIONS_NO_ACCESS'), 403);
         }
 
         $document = $app->getDocument();
@@ -56,11 +55,11 @@ class JemViewAttendeeregistrations extends JemView
 
         $rows = $this->get('Data');
         $pagination = $this->get('Pagination');
-        $filter = $app->getUserStateFromRequest('com_jem.attendeeregistrations.filter', 'filter', 0, 'int');
-        $search = $app->getUserStateFromRequest('com_jem.attendeeregistrations.filter_search', 'filter_search', '', 'string');
-        $filterStatus = $app->getUserStateFromRequest('com_jem.attendeeregistrations.filter_status', 'filter_status', -2, 'int');
-        $filterOrder = $app->getUserStateFromRequest('com_jem.attendeeregistrations.filter_order', 'filter_order', 'r.uregdate', 'cmd');
-        $filterOrderDir = $app->getUserStateFromRequest('com_jem.attendeeregistrations.filter_order_Dir', 'filter_order_Dir', 'DESC', 'word');
+        $filter = JemFilterInput::state($app, 'com_jem.attendeeregistrations.filter', 'filter', 0, 'int');
+        $search = JemFilterInput::state($app, 'com_jem.attendeeregistrations.filter_search', 'filter_search', '', 'string');
+        $filterStatus = JemFilterInput::state($app, 'com_jem.attendeeregistrations.filter_status', 'filter_status', -2, 'int');
+        $filterOrder = JemFilterInput::state($app, 'com_jem.attendeeregistrations.filter_order', 'filter_order', 'r.uregdate', 'cmd');
+        $filterOrderDir = JemFilterInput::state($app, 'com_jem.attendeeregistrations.filter_order_Dir', 'filter_order_Dir', 'DESC', 'word');
 
         $filters = array(
             HTMLHelper::_('select.option', 0, Text::_('JALL')),
@@ -131,8 +130,8 @@ class JemViewAttendeeregistrations extends JemView
             $filterQuery['Itemid'] = $this->itemid;
         }
 
-        $this->print_link = Route::_('index.php?option=com_jem&view=attendeeregistrations&print=1&tmpl=component');
-        $this->pdf_link = Route::_('index.php?' . http_build_query($filterQuery), false);
+        $this->print_link = Route::_(JemOutput::prepareExportLink('index.php?option=com_jem&view=attendeeregistrations&print=1&tmpl=component'));
+        $this->pdf_link = Route::_(JemOutput::prepareExportLink('index.php?' . http_build_query($filterQuery)), false);
         $this->pageclass_sfx = htmlspecialchars((string) $params->get('pageclass_sfx', ''), ENT_COMPAT, 'UTF-8');
         $this->columns = $this->getColumns($params);
 

@@ -142,7 +142,7 @@ Joomla.submitbutton = function(task)
                 </td>
                 <td>
                     <textarea name="comment" id="reg_comment" rows="3" cols="30" maxlength="255"
-                        ><?php if (!empty($this->row->comment)) { echo $this->row->comment; }
+                        ><?php echo $this->escape((string) ($this->row->comment ?? ''));
                         /* looks crazy, but required to prevent unwanted white spaces within textarea content! */
                     ?></textarea>
                 </td>
@@ -156,7 +156,7 @@ Joomla.submitbutton = function(task)
                     </label>
                 </td>
                 <td>
-                    <input type="checkbox" id="seriesbooking" name="seriesbooking" value="1"/>
+                    <input type="checkbox" id="seriesbooking" name="seriesbooking" value="1"<?php echo !empty($this->formDraft['seriesbooking']) ? ' checked="checked"' : ''; ?>/>
                 </td>
             </tr>
             <?php endif; ?>
@@ -167,7 +167,7 @@ Joomla.submitbutton = function(task)
                     </label>
                 </td>
                 <td>
-                    <input type="checkbox" id="sendemail" name="sendemail" value="1" checked="checked"/>
+                    <input type="checkbox" id="sendemail" name="sendemail" value="1"<?php echo !isset($this->formDraft['sendemail']) || $this->formDraft['sendemail'] ? ' checked="checked"' : ''; ?>/>
                 </td>
             </tr>
 

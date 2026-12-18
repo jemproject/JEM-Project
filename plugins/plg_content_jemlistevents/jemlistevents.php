@@ -233,13 +233,16 @@ class PlgContentJemlistevents extends CMSPlugin
     }
 
     /**
-     * Convert the show_featured parameter.
+     * Normalise current and legacy show_featured settings.
+     *
+     * @param mixed $value Stored plugin setting.
+     * @return string 'on', 'off' or 'only'; unknown values use 'on'.
      */
     private function convertShowFeatured($value): string
     {
-        if ($value == '0') {
+        if ($value === 'off' || $value === '0' || $value === 0) {
             return 'off';
-        } elseif ($value == '2') {
+        } elseif ($value === 'only' || $value === '2' || $value === 2) {
             return 'only';
         } else {
             return 'on'; // Default for 1 or any other value
@@ -616,8 +619,14 @@ class PlgContentJemlistevents extends CMSPlugin
         if ($parameters['title'] === 'link') {
             $html .= '<a href="' . $linkdetails . '">';
         }
-        $fulltitle = htmlspecialchars($event->title, ENT_QUOTES, 'UTF-8');
-        $title = mb_strlen($fulltitle) > $parameters['cut_title'] ? mb_substr($fulltitle, 0, $parameters['cut_title']) . '&nbsp;…' : $fulltitle;
+        $title = htmlspecialchars($event->title, ENT_QUOTES, 'UTF-8');
+        if (mb_strlen($event->title, 'UTF-8') > $parameters['cut_title']) {
+            $title = htmlspecialchars(
+                mb_substr($event->title, 0, $parameters['cut_title'], 'UTF-8'),
+                ENT_QUOTES,
+                'UTF-8'
+            ) . '&nbsp;…';
+        }
         $html .= $title;
         if ($parameters['title'] === 'link') {
             $html .= '</a>';

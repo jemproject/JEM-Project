@@ -16,9 +16,11 @@ use Joomla\CMS\MVC\Model\BaseDatabaseModel;
 use Joomla\Filesystem\File;
 use Joomla\Registry\Registry;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\User\User;
 
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importsecurity.php';
+require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importpersistence.php';
+require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importauthor.php';
+require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importjournal.php';
 
 /**
  * JEM Component Import Model
@@ -26,6 +28,64 @@ require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importsecurity.php';
  */
 class JemModelImport extends BaseDatabaseModel
 {
+    private ?int $importAuthor = null;
+    private ?JemImportJournal $importJournal = null;
+
+    /**
+     * Validate the explicit author selected in the JEM CSV migration form.
+     *
+     * @param string $type Imported entity kind.
+     * @param int $id Selected local user ID.
+     * @return void
+     * @throws RuntimeException When the author is not eligible.
+     */
+    public function setImportAuthor(string $type, int $id): void
+    {
+        JemImportAuthorHelper::validate($type, $id);
+        $this->importAuthor = $id;
+    }
+
+    /**
+     * Share deferred row outcomes with the controller that owns the transaction.
+     *
+     * @return JemImportJournal Request-local row journal.
+     */
+    public function getImportJournal(): JemImportJournal
+    {
+        return $this->importJournal ??= new JemImportJournal();
+    }
+
+    /**
+     * Replace source user references while preserving existing local authorship.
+     *
+     * @param array $values Parsed source fields.
+     * @param string $type Imported entity kind.
+     * @param object $table Destination table with stored values loaded when present.
+     * @param bool $loaded Whether an existing destination record was loaded.
+     * @return array Normalised record fields.
+     */
+    private function applyImportAuthor(array $values, string $type, object $table, bool $loaded): array
+    {
+        $actor = (int) Factory::getApplication()->getIdentity()->id;
+        // External imports use the executing user; JEM CSV requires an explicit selection.
+        $normalised = JemImportAuthorHelper::normalise(
+            $values,
+            $type,
+            $loaded ? (object) $table->getProperties() : null,
+            $this->importAuthor ?? $actor,
+            $actor,
+            Factory::getDate()->toSql()
+        );
+        $dateField = $type === 'categories' ? 'created_time' : 'created';
+        $sourceDate = trim((string) ($values[$dateField] ?? ''));
+        if (!$loaded && $sourceDate !== '' && $normalised[$dateField] !== $sourceDate
+            && $normalised[$dateField] !== $sourceDate . ' 00:00:00') {
+            $this->getImportJournal()->record('warning', 0, 'Invalid source creation date; using the import time.');
+        }
+
+        return $normalised;
+    }
+
     /**
      *  The table prefix of this site.
      *  @var string
@@ -49,6 +109,9 @@ class JemModelImport extends BaseDatabaseModel
      *  @var array
      */
     protected static $_user_ids = null;
+
+    /** @var boolean|null Whether the EventList source uses Joomla 1.5 access values. */
+    private $legacyEventlistAccess = null;
 
 
     /**
@@ -238,9 +301,7 @@ class JemModelImport extends BaseDatabaseModel
      */
     private function importSimpleTable($tableclass, $tablename, $fieldsname, &$data, $replace = true)
     {
-        $rec = array('added' => 0, 'updated' => 0, 'ignored' => 0, 'ignoredids' => '',
-                     'duplicated' => 0, 'duplicatedids' => '', 'replaced' => 0, 'replacedids' => '',
-                     'error' => 0, 'errorids' => '');
+        $rec = $this->emptyImportResult();
 
         $db = Factory::getContainer()->get('DatabaseDriver');
 
@@ -260,10 +321,16 @@ class JemModelImport extends BaseDatabaseModel
                 $values[$field] = ($field !== $pk) ? $row[$k] : 0;
             }
 
+            $kind = $tableclass === 'jem_types' ? 'types' : 'attachments';
+            $this->getImportJournal()->begin($kind, $sourceLine, (int) ($values['id'] ?? 0));
             $values = JemImportSecurityHelper::sanitiseRecord($values, $tablename, $sourceLine);
-            $this->normaliseImportedManagerUserIds($values);
 
             $object = Table::getInstance($tableclass, '');
+            $loaded = $replace && !empty($values['id']) && $object->load((int) $values['id']);
+            $values = $this->applyImportAuthor($values, $kind, $object, $loaded);
+            if ($kind === 'attachments') {
+                $object->useImportAudit();
+            }
             $object->bind($values);
 
             if (!$object->check()) {
@@ -271,92 +338,113 @@ class JemModelImport extends BaseDatabaseModel
                 echo Text::_('COM_JEM_IMPORT_ERROR_CHECK') . $object->getError() . "\n";
                 $rec['error']++;
                 $rec['errorids'] .= ($rec['errorids'] !== '' ? ',' : '') . $row[0];
+                $this->appendImportErrorDetail($rec, $sourceLine, (string) $object->getError());
                 continue;
             }
 
-            if ($replace) {
-                $checkQuery = $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName($tablename))
-                    ->where($db->quoteName('id') . ' = ' . (int) $object->id);
-                $db->setQuery($checkQuery);
-                $exists = (bool) $db->loadResult();
-
-                if ($exists) {
-                    if (!$object->store()) {
-                        echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $object->getError() . "\n";
-                        $rec['error']++;
-                        $rec['errorids'] .= ($rec['errorids'] !== '' ? ',' : '') . $row[0];
-                        continue;
-                    }
-                    $rec['updated']++;
-                } else {
-                    try {
-                        $rowData = (object) get_object_vars($object);
-                        $db->insertObject($tablename, $rowData, 'id');
-                        $rec['added']++;
-                    } catch (\Exception $e) {
-                        echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $e->getMessage() . "\n";
-                        $rec['error']++;
-                        $rec['errorids'] .= ($rec['errorids'] !== '' ? ',' : '') . $row[0];
-                    }
-                }
-            } else {
-                if (!$object->store()) {
-                    echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $object->getError() . "\n";
-                    $rec['error']++;
-                    $rec['errorids'] .= ($rec['errorids'] !== '' ? ',' : '') . $row[0];
-                    continue;
-                }
-                $rec['added']++;
+            try {
+                // Do not let table defaults replace an unknown historical author on update.
+                $object->created = $values['created'];
+                $object->created_by = $values['created_by'];
+                $outcome = JemImportPersistenceHelper::store($object, $db, (bool) $replace, 'store', true);
+                $rec[$outcome]++;
+                $this->getImportJournal()->record($outcome, (int) $object->id);
+            } catch (\RuntimeException $e) {
+                $this->setError($e->getMessage());
+                echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $e->getMessage() . "\n";
+                $rec['error']++;
+                $rec['errorids'] .= ($rec['errorids'] !== '' ? ',' : '') . $row[0];
+                $this->appendImportErrorDetail($rec, $sourceLine, $e->getMessage());
             }
         }
 
         return $rec;
     }
 
+
     /**
-     * Keep imported creator/editor ids tied to users allowed to manage JEM.
+     * Create the complete result consumed by the CSV controller and row journal.
      *
-     * @param  array  $values  Row values prepared for binding
-     *
-     * @return void
+     * @return array Counts, identifier lists and bounded validation details.
      */
-    private function normaliseImportedManagerUserIds(array &$values)
+    private function emptyImportResult(): array
     {
-        $currentUserId = (int) Factory::getApplication()->getIdentity()->id;
-
-        if (array_key_exists('created_by', $values) && !$this->isImportManagerUser((int) $values['created_by'])) {
-            $values['created_by'] = $currentUserId;
-        }
-
-        if (!empty($values['modified_by']) && !$this->isImportManagerUser((int) $values['modified_by'])) {
-            $values['modified_by'] = $currentUserId;
-        }
+        return array(
+            'added' => 0, 'updated' => 0, 'ignored' => 0, 'ignoredids' => '',
+            'duplicated' => 0, 'duplicatedids' => '', 'replaced' => 0, 'replacedids' => '',
+            'error' => 0, 'errorids' => '', 'error_details' => array(),
+        );
     }
 
     /**
-     * Checks whether an imported user id belongs to an administrator or JEM manager.
+     * Validate an original relation ID before converting it to an integer.
      *
-     * @param  int  $userId
-     *
-     * @return bool
+     * @param mixed $value Original CSV value or an already validated record ID.
+     * @param string $field Reference field used in the validation message.
+     * @return int Positive ID representable by the relation table's signed INT columns.
+     * @throws RuntimeException When the value is not a valid positive integer ID.
      */
-    private function isImportManagerUser($userId)
+    private function normaliseRelationId($value, string $field): int
     {
-        if ($userId <= 0) {
-            return false;
+        $digits = is_int($value) || is_string($value) ? trim((string) $value, " \t\r\n") : '';
+        $number = ltrim($digits, '0');
+        if (
+            !ctype_digit($digits) || $number === '' || strlen($number) > 10
+            || (strlen($number) === 10 && strcmp($number, '2147483647') > 0)
+        ) {
+            throw new RuntimeException(Text::sprintf('COM_JEM_IMPORT_RELATION_INVALID_ID', $field));
         }
 
-        try {
-            $user = User::getInstance($userId);
-        } catch (\Throwable $e) {
-            return false;
+        return (int) $number;
+    }
+
+    /**
+     * Check all relation references before deleting or updating any existing link.
+     *
+     * @param array $events Event IDs mapped to category IDs and ordering values.
+     * @param array $sourceLines CSV line numbers indexed by event and category IDs.
+     * @return array|null First invalid reference with its line and reason, or null.
+     */
+    private function findInvalidRelationReference(array $events, array $sourceLines): ?array
+    {
+        $references = array('itemid' => array(), 'catid' => array());
+        foreach ($events as $itemid => $cats) {
+            $lines = $sourceLines[$itemid] ?? array();
+            $line = (int) (reset($lines) ?: 0);
+            try {
+                $eventId = $this->normaliseRelationId($itemid, 'itemid');
+                $references['itemid'][$eventId] ??= $line;
+                foreach (array_keys((array) $cats) as $catid) {
+                    $line = (int) ($sourceLines[$itemid][$catid] ?? 0);
+                    $categoryId = $this->normaliseRelationId($catid, 'catid');
+                    $references['catid'][$categoryId] ??= $line;
+                }
+            } catch (RuntimeException $error) {
+                return array('line' => $line, 'reason' => $error->getMessage());
+            }
         }
 
-        return $user
-            && !$user->guest
-            && JemHelperBackend::canManage('jem.tools.manage');
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        foreach (array('itemid' => '#__jem_events', 'catid' => '#__jem_categories') as $field => $table) {
+            // Bound query size without issuing a separate lookup for every CSV row.
+            foreach (array_chunk($references[$field], 500, true) as $ids) {
+                $query = $db->getQuery(true)
+                    ->select($db->quoteName('id'))
+                    ->from($db->quoteName($table))
+                    ->where($db->quoteName('id') . ' IN (' . implode(',', array_keys($ids)) . ')');
+                $existing = array_fill_keys(array_map('intval', $db->setQuery($query)->loadColumn()), true);
+                foreach ($ids as $id => $line) {
+                    if (!isset($existing[$id])) {
+                        return array(
+                            'line' => $line,
+                            'reason' => Text::sprintf('COM_JEM_IMPORT_RELATION_MISSING_ID', $field, $id),
+                        );
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -375,6 +463,20 @@ class JemModelImport extends BaseDatabaseModel
         return is_numeric($line) && (int) $line > 0 ? (int) $line : null;
     }
 
+    /** Keep only a few bounded row errors for the import result message. */
+    private function appendImportErrorDetail(array &$result, $sourceLine, string $reason): void
+    {
+        $this->getImportJournal()->record('error', 0, $reason);
+        if (count($result['error_details']) >= 3) {
+            return;
+        }
+
+        $result['error_details'][] = array(
+            'line' => (int) $sourceLine,
+            'reason' => substr(trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', strip_tags($reason))), 0, 300),
+        );
+    }
+
     /**
      * Import data corresponding to fieldsname into events table
      *
@@ -388,11 +490,12 @@ class JemModelImport extends BaseDatabaseModel
      */
     private function import($tablename, $prefix, $fieldsname, &$data, $replace = true)
     {
-        $rec = array('added' => 0, 'updated' => 0, 'ignored' => 0, 'ignoredids' => "" , 'duplicated' => 0, 'duplicatedids' => "", 'replaced' => 0, 'replacedids' => "", 'error' => 0, 'errorids' => "");
+        $rec = $this->emptyImportResult();
 
         // cats_event_relations table requires different handling
         if (strcasecmp($tablename, 'jem_cats_event_relations') == 0) {
             $events = array();
+            $sourceLines = array();
             $itemidx = $catidx = $orderidx = false;
 
             foreach ($fieldsname as $k => $field) {
@@ -403,15 +506,26 @@ class JemModelImport extends BaseDatabaseModel
                 }
             }
             if (($itemidx === false) || ($catidx === false)) {
-                echo Text::_('COM_JEM_IMPORT_PARSE_ERROR') . "\n";
+                $rec['error'] = 1;
+                $this->appendImportErrorDetail($rec, 1, Text::_('COM_JEM_IMPORT_RELATION_REQUIRED_FIELDS'));
                 return $rec;
             }
 
             // parse each row
             foreach ($data as $row) {
+                $sourceLine = $this->getImportSourceLine($row);
+                try {
+                    $itemid = $this->normaliseRelationId($row[$itemidx] ?? null, 'itemid');
+                    $catid = $this->normaliseRelationId($row[$catidx] ?? null, 'catid');
+                } catch (RuntimeException $error) {
+                    $rec['error']++;
+                    $this->getImportJournal()->begin('catevents', $sourceLine, 0);
+                    $this->appendImportErrorDetail($rec, $sourceLine, $error->getMessage());
+                    continue;
+                }
                 $values = array(
-                    'itemid' => $row[$itemidx],
-                    'catid' => $row[$catidx],
+                    'itemid' => $itemid,
+                    'catid' => $catid,
                     'ordering' => ($orderidx !== false) ? $row[$orderidx] : 0,
                 );
                 $values = JemImportSecurityHelper::sanitiseRecord(
@@ -421,11 +535,12 @@ class JemModelImport extends BaseDatabaseModel
                 );
 
                 // collect categories for each event; we get array( itemid => array( catid => ordering ) )
-                $events[$values['itemid']][$values['catid']] = $values['ordering'];
+                $events[$itemid][$catid] = $values['ordering'];
+                $sourceLines[$itemid][$catid] = $sourceLine;
             }
 
-            // store data
-            return $this->storeCatsEventRelations($events, $replace);
+            // Reject the entire file before touching any existing category assignment.
+            return $rec['error'] ? $rec : $this->storeCatsEventRelations($events, $replace, $sourceLines);
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -442,9 +557,11 @@ class JemModelImport extends BaseDatabaseModel
         // retrieve the specified table
         $object = Table::getInstance($tablename, $prefix);
         $objectname = get_class($object);
+        $kind = array('JemTableEvent' => 'events', 'JemTableVenue' => 'venues', 'JemTableCategory' => 'categories')[$objectname] ?? $tablename;
         $rootkey = $this->_rootkey();
 
         $events = []; // collects cat event relations
+        $relationSourceLines = array();
 
         // parse each row
         foreach ($data as $row) {
@@ -460,6 +577,9 @@ class JemModelImport extends BaseDatabaseModel
                 $values[$field] = ($field !== $pk) ? $row[$k] : 0; // set key to given value or 0 depending on $replace
             }
 
+            $this->getImportJournal()->begin($kind, $sourceLine, (int) ($values['id'] ?? 0));
+            // Preserve the original category IDs for validation, before text sanitisation.
+            $rawCategories = $values['categories'] ?? null;
             $values = JemImportSecurityHelper::sanitiseRecord($values, $tablename, $sourceLine);
 
             if (strcasecmp($objectname, 'JemTableCategory') == 0) {
@@ -500,6 +620,8 @@ class JemModelImport extends BaseDatabaseModel
 
             // Bind the data
             $object->reset(); // clear old data first - which does NOT reset 'id' !
+            $loaded = $replace && !empty($values['id']) && $object->load((int) $values['id']);
+            $values = $this->applyImportAuthor($values, $kind, $object, $loaded);
             $object->bind($values);
 
             // check/store function for the Category Table
@@ -508,44 +630,10 @@ class JemModelImport extends BaseDatabaseModel
                 if (!$object->checkCsvImport()) {
                     $this->setError($object->getError());
                     echo Text::_('COM_JEM_IMPORT_ERROR_CHECK') . $object->getError() . "\n";
+                    $rec['error']++;
+                    $rec['errorids'] .= ($rec['errorids'] !== '' ? ',' : '') . $row[0];
+                    $this->appendImportErrorDetail($rec, $sourceLine, (string) $object->getError());
                     continue;
-                }
-
-                // Store it in the db
-                if ($replace) {
-                    if ($values['id'] != '1') {
-                        // We want to keep id from database so first we try to insert into database.
-                        // if it fails, it means the record already exists, we can use store().
-                        $results = $object->insertIgnore();
-                        if ($results < 0) {
-                            if (!$object->storeCsvImport()) {
-                                echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $object->getError() . "\n";
-                                $rec['error']++;
-                                $rec['errorids'] .= ($rec['errorids']!=""?',':'') . $row[0];
-                                continue;
-                            } else {
-                                $rec['updated']++;
-                            }
-                        } else if( $results == 0) {
-                            $rec['duplicated']++;
-                            $rec['duplicatedids'] .= ($rec['duplicatedids']!=""?',':'') . $row[0];
-                        }else{
-                            $rec['added']++;
-                        }
-                    } else {
-                        // category with id=1 detected but it's not added or updated
-                        $rec['ignored']++;
-                        $rec['ignoredids'] .= ($rec['ignoredids']!=""?',':'') . $row[0];
-                    }
-                } else {
-                    if (!$object->storeCsvImport()) {
-                        echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $object->getError() . "\n";
-                        $rec['error']++;
-                        $rec['errorids'] .= ($rec['errorids']!=""?',':'') . $row[0];
-                        continue;
-                    } else {
-                        $rec['added']++;
-                    }
                 }
             } else {
                 // Check/Store of tables other then Category
@@ -556,45 +644,41 @@ class JemModelImport extends BaseDatabaseModel
                     echo Text::_('COM_JEM_IMPORT_ERROR_CHECK') . $object->getError() . "\n";
                     $rec['error']++;
                     $rec['errorids'] .= ($rec['errorids']!=""?',':'') . $row[0];
+                    $this->appendImportErrorDetail($rec, $sourceLine, (string) $object->getError());
                     continue;
                 }
 
-                // Store it in the db
-                if ($replace) {
-                    // We want to keep id from database so first we try to insert into database.
-                    // if it fails, it means the record already exists, we can use store().
-                    if (!$object->insertIgnore()) {
-                        if (!$object->store()) {
-                            echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $object->getError() . "\n";
-                            $rec['error']++;
-                            $rec['errorids'] .= ($rec['errorids']!=""?',':'') . $row[0];
-                            continue;
-                        } else {
-                            $rec['updated']++;
-                        }
-                    } else {
-                        $rec['added']++;
-                    }
-                } else {
-                    if (!$object->store()) {
-                        echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $object->getError() . "\n";
-                        $rec['error']++;
-                        $rec['errorids'] .= ($rec['errorids']!=""?',':'') . $row[0];
-                        continue;
-                    } else {
-                        $rec['added']++;
-                    }
-                }
+            }
+
+            try {
+                $storeMethod = strcasecmp($objectname, 'JemTableCategory') === 0 ? 'storeCsvImport' : 'store';
+                $outcome = JemImportPersistenceHelper::store($object, $db, (bool) $replace, $storeMethod, true);
+                $rec[$outcome]++;
+                $this->getImportJournal()->record($outcome, (int) $object->id);
+            } catch (\RuntimeException $e) {
+                $this->setError($e->getMessage());
+                echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $e->getMessage() . "\n";
+                $rec['error']++;
+                $rec['errorids'] .= ($rec['errorids'] !== '' ? ',' : '') . $row[0];
+                $this->appendImportErrorDetail($rec, $sourceLine, $e->getMessage());
+                continue;
             }
 
             if (strcasecmp($objectname, 'JemTableEvent') == 0) {
                 // we need to update the categories-events table too
                 // store cat relations
                 if (isset($values['categories'])) {
-                    $cats = explode(',', $values['categories']);
+                    $cats = explode(',', (string) $rawCategories);
                     foreach ($cats as $cat) {
-                        // collect categories for each event; we get array( itemid => array( catid => 0 ) )
-                        $events[$object->id][$cat] = 0;
+                        try {
+                            $catid = $this->normaliseRelationId($cat, 'catid');
+                            $events[$object->id][$catid] = 0;
+                            $relationSourceLines[$object->id][$catid] = $sourceLine;
+                        } catch (RuntimeException $error) {
+                            $rec['error']++;
+                            $this->getImportJournal()->begin($kind, $sourceLine, (int) $object->id);
+                            $this->appendImportErrorDetail($rec, $sourceLine, $error->getMessage());
+                        }
                     }
                 }
             }
@@ -608,8 +692,10 @@ class JemModelImport extends BaseDatabaseModel
 
         if (strcasecmp($objectname, 'JemTableEvent') == 0) {
             // store cat event relations
-            if (!empty($events)) {
-                $this->storeCatsEventRelations($events, $replace);
+            if (!empty($events) && !$rec['error']) {
+                $relations = $this->storeCatsEventRelations($events, $replace, $relationSourceLines);
+                $rec['error'] += $relations['error'];
+                $rec['error_details'] = array_slice(array_merge($rec['error_details'], $relations['error_details']), 0, 3);
             }
 
             // force the cleanup to update the imported events status
@@ -625,17 +711,26 @@ class JemModelImport extends BaseDatabaseModel
      * @param  array   $events  event ids with categories and ordering
      *                          format: array(itemid => array(catid => ordering))
      * @param  boolean $replace Replace if event-cat pair already exists
+     * @param  array $sourceLines Source lines indexed by event and category IDs.
      *
-     * @return array   Number of records inserted and updated
+     * @return array Complete import result, including any reference validation failure.
      */
-    private function storeCatsEventRelations(array $events, $replace = true)
+    private function storeCatsEventRelations(array $events, $replace = true, array $sourceLines = array())
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $columns = array('catid', 'itemid', 'ordering');
-        $result  = array('added' => 0, 'updated' => 0, 'ignored' => 0);
+        $result = $this->emptyImportResult();
+        $invalid = $this->findInvalidRelationReference($events, $sourceLines);
+        if ($invalid !== null) {
+            $result['error'] = 1;
+            $this->getImportJournal()->begin('catevents', $invalid['line'], 0);
+            $this->appendImportErrorDetail($result, $invalid['line'], $invalid['reason']);
+            return $result;
+        }
 
         // store data
         foreach ($events as $itemid => $cats) {
+            $itemid = (int) $itemid;
             // remove "old", unneeded relations of this event
             $query = $db->getQuery(true);
             $query->delete($db->quoteName('#__jem_cats_event_relations'));
@@ -650,6 +745,7 @@ class JemModelImport extends BaseDatabaseModel
                 $values = array();
                 foreach($cats as $catid => $order)
                 {
+                    $catid = (int) $catid;
                     if ($replace) { // search for record to update
                         $query_id = $db->getQuery(true);
                         $query_id->select($db->quoteName('id'));
@@ -674,7 +770,7 @@ class JemModelImport extends BaseDatabaseModel
                         }
                     } else {
                         // not found: add new record
-                        $values[] = implode(',', array($catid, $itemid, $order));
+                        $values[] = implode(',', array($catid, $itemid, (int) $order));
                     }
                 }
 
@@ -782,10 +878,14 @@ class JemModelImport extends BaseDatabaseModel
     {
         $db = $this->_db;
         $db_tables = $db->setQuery('SHOW TABLES')->loadColumn();
-        $db_prefix = $db->getPrefix();
+        $resolvedPrefix = $prefix === '#__' ? $db->getPrefix() : $prefix;
+
+        if (!preg_match('/^[A-Za-z0-9_]+$/', $resolvedPrefix)) {
+            throw new RuntimeException('Invalid import table prefix.');
+        }
 
         foreach ($tables as $table => $value) {
-            if(in_array($db_prefix.$table,$db_tables)){
+            if (in_array($resolvedPrefix . $table, $db_tables, true)) {
                 $query = $db->getQuery('true');
 
                 $query->select('COUNT(*)')
@@ -796,8 +896,8 @@ class JemModelImport extends BaseDatabaseModel
                 try {
                     $tables[$table] = $db->loadResult();
                     // Don't count the root category
-                    if (strcasecmp($table, 'jem_categories') == 0) {
-                        $tables[$table];
+                    if (strcasecmp($table, 'jem_categories') === 0) {
+                        $tables[$table] = max(0, (int) $tables[$table] - 1);
                     }
                 } catch (Exception $e) {
                     $tables[$table] = null;
@@ -872,6 +972,12 @@ class JemModelImport extends BaseDatabaseModel
             $valid_user_ids     = $this->_getUserIds();
 
             foreach ($data as $row) {
+                if (isset($row->access) && $this->usesLegacyEventlistAccess()) {
+                    $row->access = (int) $row->access + 1;
+                }
+
+                $this->assertEventlistAccess($row->access ?? null, $valid_view_levels);
+
                 if (empty($row->access) || !in_array($row->access, $valid_view_levels)) {
                     $row->access = $this->_getObjectViewLevel($row->object, $default_view_level);
                 }
@@ -899,6 +1005,7 @@ class JemModelImport extends BaseDatabaseModel
                 // JEM now has a root category, so we shift IDs by 1
                 $row->id++;
                 $row->parent_id++;
+                $row->title = (string) ($row->catname ?? '');
 
                 // Description field has been renamed
                 if ($row->catdescription) {
@@ -906,10 +1013,11 @@ class JemModelImport extends BaseDatabaseModel
                 }
 
                 // Ensure category has a valid view access level
-                if (isset($row->access) && $j15) {
+                if (isset($row->access) && $this->usesLegacyEventlistAccess()) {
                     // move from old (0, 1, 2) to (1, 2, 3)
                     ++$row->access;
                 }
+                $this->assertEventlistAccess($row->access ?? null, $valid_view_levels);
                 if (empty($row->access) || !in_array($row->access, $valid_view_levels)) {
                     $row->access = $default_view_level;
                 }
@@ -989,10 +1097,11 @@ class JemModelImport extends BaseDatabaseModel
                 }
 
                 // Set view access level to category's view level or default view level
-                if (isset($row->access) && $j15) {
+                if (isset($row->access) && $this->usesLegacyEventlistAccess()) {
                     // move from old (0, 1, 2) to (1, 2, 3)
                     ++$row->access;
                 }
+                $this->assertEventlistAccess($row->access ?? null, $valid_view_levels);
                 if (empty($row->access) || !in_array($row->access, $valid_view_levels)) {
                     if (isset($row->catsid)) {
                         $row->access = (empty($row->catsid) || !array_key_exists($row->catsid, $cat_levels))
@@ -1045,6 +1154,7 @@ class JemModelImport extends BaseDatabaseModel
                     unset($data[$k]);
                     continue;
                 }
+
             }
         }
         // venues
@@ -1077,12 +1187,34 @@ class JemModelImport extends BaseDatabaseModel
     }
 
     /**
+     * EventList 1.0.x stores category IDs directly on events and uses the
+     * Joomla 1.5 access values 0/1/2. EventList 1.1 uses a relation table.
+     */
+    private function usesLegacyEventlistAccess(): bool
+    {
+        if ($this->legacyEventlistAccess === null) {
+            $columns = $this->_db->getTableColumns($this->elprefix . 'eventlist_events');
+            $this->legacyEventlistAccess = array_key_exists('catsid', $columns);
+        }
+
+        return $this->legacyEventlistAccess;
+    }
+
+    private function assertEventlistAccess($access, array $validLevels): void
+    {
+        if ($access !== null && $access !== '' && !in_array((int) $access, array_map('intval', $validLevels), true)) {
+            throw new RuntimeException('EventList access level has no matching Joomla view level.');
+        }
+    }
+
+    /**
      * Saves the data to the database
      * @param  string $tablename The name of the table
      * @param  array  $data      The data to save
      */
     public function storeJemData($tablename, &$data)
     {
+        $db = Factory::getContainer()->get('DatabaseDriver');
         $replace = true;
         if ((strcasecmp($tablename, 'jem_groupmembers') === 0) ||
             (strcasecmp($tablename, 'jem_cats_event_relations') === 0) ||
@@ -1107,34 +1239,20 @@ class JemModelImport extends BaseDatabaseModel
             if (!$object->check()) {
                 $this->setError($object->getError());
                 echo Text::_('COM_JEM_IMPORT_ERROR_CHECK').$object->getError()."\n";
+                $rec['error']++;
                 continue ;
             }
 
-            // Store it in the db
-            if ($replace) {
-                // We want to keep id from database so first we try to insert into database. if it fails,
-                // it means the record already exists, we can use store().
-                if (!$object->insertIgnore()) {
-                    if (!$object->store()) {
-                        echo Text::_('COM_JEM_IMPORT_ERROR_STORE').$object->getError()."\n";
-                        $rec['error']++;
-                        continue ;
-                    } else {
-                        $rec['updated']++;
-                    }
-                } else {
-                    $rec['added']++;
-                }
-            } else {
-                if (!$object->store()) {
-                    echo Text::_('COM_JEM_IMPORT_ERROR_STORE').$object->getError()."\n";
-                    $rec['error']++;
-                    continue ;
-                } else {
-                    $rec['added']++;
-                }
+            try {
+                $rec[JemImportPersistenceHelper::store($object, $db, $replace)]++;
+            } catch (\RuntimeException $e) {
+                $this->setError($e->getMessage());
+                echo Text::_('COM_JEM_IMPORT_ERROR_STORE') . $e->getMessage() . "\n";
+                $rec['error']++;
             }
         }
+
+        return $rec;
     }
 
     /**

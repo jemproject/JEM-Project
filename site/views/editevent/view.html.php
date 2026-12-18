@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
@@ -92,7 +94,9 @@ class JemViewEditevent extends JemView
         }
 
         $access = isset($item->access) ? $item->access : 0;
-        $authorised = $authorised && in_array($access, $user->getAuthorisedViewLevels());
+        if (!empty($item->id)) {
+            $authorised = $authorised && JemFrontendAccess::canAssignViewLevel($user, $access);
+        }
 
         if ($authorised !== true) {
             throw new Exception(Text::_('JERROR_ALERTNOAUTHOR'), 403);
@@ -178,7 +182,24 @@ class JemViewEditevent extends JemView
             return false;
         }
 
-        $access2      = JemHelper::getAccesslevelOptions(true, $access);
+        if (empty($item->id)) {
+            $access = $this->form->getValue('access');
+
+            if (!JemFrontendAccess::canAssignViewLevel($user, $access)) {
+                $access = 0;
+                $app->enqueueMessage(Text::_('COM_JEM_FRONTEND_ACCESS_DEFAULT_UNAVAILABLE'), 'warning');
+            }
+
+            $item->access = $access;
+        }
+
+        $access2 = JemHelper::getAccesslevelOptions(true, $access);
+        if (empty($item->id) && !$access) {
+            array_unshift($access2, (object) array(
+                'value' => '0',
+                'text' => Text::_('COM_JEM_FRONTEND_ACCESS_CHOOSE'),
+            ));
+        }
         $this->access = $access2;
 
         // Load css
@@ -190,9 +211,30 @@ class JemViewEditevent extends JemView
         // Load scripts
         $wa->registerScript('jem.attachments', 'com_jem/attachments.js')->useScript('jem.attachments');
         $wa->registerScript('jem.recurrence', 'com_jem/recurrence.js')->useScript('jem.recurrence');
+        $wa->usePreset('choicesjs')->useScript('webcomponent.field-fancy-select');
+        $wa->registerAndUseStyle('jem.recurrence', 'com_jem/recurrence.css');
+        Text::script('COM_JEM_RECURRENCE_WEEKLY_DAYS');
+        Text::script('COM_JEM_RECURRENCE_WEEKLY_HELP');
+        Text::script('JGLOBAL_SELECT_NO_RESULTS_MATCH');
+        Text::script('JGLOBAL_SELECT_PRESS_TO_SELECT');
         $wa->registerScript('jem.seo', 'com_jem/seo.js')->useScript('jem.seo');
         $wa->registerScript('jem.unlimited', 'com_jem/unlimited.js')->useScript('jem.unlimited');
         $wa->registerScript('jem.other', 'com_jem/other.js')->useScript('jem.other');
+
+        if (empty($item->id)) {
+            $publishableCategories = array();
+
+            foreach ($user->getJemCategories('add', 'event', array('use_disable' => true)) as $category) {
+                if (empty($category->disable)
+                    && $user->can('publish', 'event', 0, (int) $user->id, array((int) $category->id))) {
+                    $publishableCategories[] = (int) $category->id;
+                }
+            }
+
+            $document->addScriptOptions('jem.eventPublishState', $publishableCategories);
+            $wa->registerScript('jem.event-publish-state', 'com_jem/event-publish-state.js')
+                ->useScript('jem.event-publish-state');
+        }
 
         // Escape strings for HTML output
         $pageclass_sfx          = $item->params->get('pageclass_sfx');
@@ -213,10 +255,21 @@ class JemViewEditevent extends JemView
             $this->form->setFieldAttribute('catid', 'readonly', 'true');
         }
 
-        // disable for non-publishers
+        // A new event has no fixed category yet. Keep the field disabled until
+        // the selected categories all grant publish permission.
+        if (empty($item->id)) {
+            $this->form->setFieldAttribute('published', 'disabled', 'true');
+            $this->form->setFieldAttribute('featured', 'disabled', 'true');
+        }
+
+        // Preserve the existing-event permission check and safe default.
         if (empty($item->params) || !$item->params->get('access-change', false)) {
             $this->form->setFieldAttribute('published', 'default', 0);
-            $this->form->setFieldAttribute('published', 'readonly', 'true');
+            $this->form->setFieldAttribute('featured', 'disabled', 'true');
+
+            if (!empty($item->id)) {
+                $this->form->setFieldAttribute('published', 'readonly', 'true');
+            }
         }
 
         // configure image field: show max. file size, and possibly mark field as required
@@ -300,13 +353,9 @@ class JemViewEditevent extends JemView
         //    $db          = Factory::getContainer()->get('DatabaseDriver');
         $document    = $app->getDocument();
 
-        $filter_order     = $app->getUserStateFromRequest('com_jem.selectvenue.filter_order', 'filter_order', 'l.venue', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.selectvenue.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
-        $filter_type      = $app->getUserStateFromRequest('com_jem.selectvenue.filter_type', 'filter_type', 0, 'int');
-        $filter_state     = $app->getUserStateFromRequest('com_jem.selectvenue.filter_state', 'filter_state', '*', 'word');
-        $search           = $app->getUserStateFromRequest('com_jem.selectvenue.filter_search', 'filter_search', '', 'string');
-        $limitstart       = $jinput->get('limitstart', '0', 'int');
-        $limit            = $app->getUserStateFromRequest('com_jem.selectvenue.limit', 'limit', $jemsettings->display_num, 'int');
+        $filter_type      = JemFilterInput::state($app, 'com_jem.selectvenue.filter_type', 'filter_type', 0, 'int');
+        $filter_state     = JemFilterInput::state($app, 'com_jem.selectvenue.filter_state', 'filter_state', '*', 'word');
+        $search           = JemFilterInput::state($app, 'com_jem.selectvenue.filter_search', 'filter_search', '', 'string');
 
         // Get/Create the model
         $rows       = $this->get('Venues');
@@ -316,8 +365,8 @@ class JemViewEditevent extends JemView
         $lists['state'] = HTMLHelper::_('grid.state', $filter_state);
 
         // table ordering
-        $lists['order_Dir'] = $filter_order_Dir;
-        $lists['order']     = $filter_order;
+        $lists['order_Dir'] = $this->getModel()->getState('list.direction', 'ASC');
+        $lists['order'] = $this->getModel()->getState('list.ordering');
 
         $document->setTitle(Text::_('COM_JEM_SELECT_VENUE'));
         JemHelper::loadCss('jem');
@@ -351,12 +400,8 @@ class JemViewEditevent extends JemView
         //    $db          = Factory::getContainer()->get('DatabaseDriver');
         $document    = $app->getDocument();
 
-        $filter_order     = $app->getUserStateFromRequest('com_jem.selectcontact.filter_order', 'filter_order', 'con.name', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.selectcontact.filter_order_Dir', 'filter_order_Dir', '', 'word');
-        $filter_type      = $app->getUserStateFromRequest('com_jem.selectcontact.filter_type', 'filter_type', 0, 'int');
-        $search           = $app->getUserStateFromRequest('com_jem.selectcontact.filter_search', 'filter_search', '', 'string');
-        $limitstart       = $jinput->get('limitstart', '0', 'int');
-        $limit            = $app->getUserStateFromRequest('com_jem.selectcontact.limit', 'limit', $jemsettings->display_num, 'int');
+        $filter_type      = JemFilterInput::state($app, 'com_jem.selectcontact.filter_type', 'filter_type', 0, 'int');
+        $search           = JemFilterInput::state($app, 'com_jem.selectcontact.filter_search', 'filter_search', '', 'string');
 
         // Load css
         JemHelper::loadCss('jem');
@@ -369,8 +414,8 @@ class JemViewEditevent extends JemView
         $pagination = $this->get('ContactsPagination');
 
         // table ordering
-        $lists['order_Dir'] = $filter_order_Dir;
-        $lists['order']     = $filter_order;
+        $lists['order_Dir'] = $this->getModel()->getState('list.direction', 'ASC');
+        $lists['order'] = $this->getModel()->getState('list.ordering');
 
         //Build search filter
         $filters = array();
@@ -405,12 +450,10 @@ class JemViewEditevent extends JemView
         $jemsettings = JemHelper::config();
         $document    = $app->getDocument();
 
-        $filter_order     = $app->getUserStateFromRequest('com_jem.selectarticle.filter_order', 'filter_order', 'a.title', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.selectarticle.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
-        $filter_type      = $app->getUserStateFromRequest('com_jem.selectarticle.filter_type', 'filter_type', 0, 'int');
-        $search           = $app->getUserStateFromRequest('com_jem.selectarticle.filter_search', 'filter_search', '', 'string');
-        $limitstart       = $jinput->get('limitstart', '0', 'int');
-        $limit            = $app->getUserStateFromRequest('com_jem.selectarticle.limit', 'limit', $jemsettings->display_num, 'int');
+        $filter_order     = JemFilterInput::state($app, 'com_jem.selectarticle.filter_order', 'filter_order', 'a.title', 'cmd');
+        $filter_order_Dir = JemFilterInput::state($app, 'com_jem.selectarticle.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
+        $filter_type      = JemFilterInput::state($app, 'com_jem.selectarticle.filter_type', 'filter_type', 0, 'int');
+        $search           = JemFilterInput::state($app, 'com_jem.selectarticle.filter_search', 'filter_search', '', 'string');
 
         JemHelper::loadCss('jem');
         JemHelper::loadCustomCss();

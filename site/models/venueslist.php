@@ -8,6 +8,10 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -48,23 +52,15 @@ class JemModelVenueslist extends ListModel
         $task        = $jinput->getCmd('task');
         $itemid      = $jinput->getInt('id', 0) . ':' . $jinput->getInt('Itemid', 0);
 
-        /* Preserve limitstart when it is missing from the request. */
-        if ($app->input->getInt('limitstart', null) === null) {
-            $app->setUserState('com_jem.venueslist.limitstart', 0);
-        }
-
-        $limit       = $app->getUserStateFromRequest('com_jem.venueslist.'.$itemid.'.limit', 'limit', $jemsettings->display_num, 'int');
+        [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.venueslist.' . $itemid, $jemsettings->display_num);
         $this->setState('list.limit', $limit);
-        $limitstart  = $app->getUserStateFromRequest('com_jem.venueslist.'.$itemid.'.limitstart', 'limitstart', 0, 'int');
-        // correct start value if required
-        $limitstart  = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
         $this->setState('list.start', $limitstart);
 
         # Search - variables
-        $search      = $app->getUserStateFromRequest('com_jem.venueslist.'.$itemid.'.filter_search', 'filter_search', '', 'string');
+        $search      = JemFilterInput::state($app, 'com_jem.venueslist.'.$itemid.'.filter_search', 'filter_search', '', 'string');
         $this->setState('filter.filter_search', $search); // must be escaped later
 
-        $filtertype  = $app->getUserStateFromRequest('com_jem.venueslist.'.$itemid.'.filter_type', 'filter_type', '', 'int');
+        $filtertype  = JemFilterInput::state($app, 'com_jem.venueslist.'.$itemid.'.filter_type', 'filter_type', '', 'int');
         $this->setState('filter.filter_type', $filtertype);
 
         $filterCountries = $app->getUserStateFromRequest('com_jem.venueslist.'.$itemid.'.filter_country', 'filter_country', array(), 'array');
@@ -83,8 +79,8 @@ class JemModelVenueslist extends ListModel
         ## ORDER ##
         ###########
 
-        $filter_order        = $app->getUserStateFromRequest('com_jem.venueslist.'.$itemid.'.filter_order', 'filter_order', 'a.city', 'cmd');
-        $filter_order_Dir    = $app->getUserStateFromRequest('com_jem.venueslist.'.$itemid.'.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
+        $filter_order        = JemFilterInput::state($app, 'com_jem.venueslist.'.$itemid.'.filter_order', 'filter_order', 'a.city', 'cmd');
+        $filter_order_Dir    = JemFilterInput::state($app, 'com_jem.venueslist.'.$itemid.'.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
         $filter_order        = InputFilter::getInstance()->clean($filter_order, 'cmd');
         $filter_order_Dir    = InputFilter::getInstance()->clean($filter_order_Dir, 'word');
         $allowedOrder = array('a.city', 'a.venue', 'a.state', 'a.country', 'a.ordering', 'a.id');
@@ -95,9 +91,12 @@ class JemModelVenueslist extends ListModel
 
         $orderby = $filter_order . ' ' . $filter_order_Dir;
 
-        $this->setState('filter.orderby',$orderby);
+        \JemListLimit::populate($this, $app, $this->context, [$limit, $limitstart], function (): void {
+            parent::populateState('a.venue', 'ASC');
+        });
 
-         parent::populateState('a.venue', 'ASC');
+        // Keep the validated JEM ordering authoritative after framework state loading.
+        $this->setState('filter.orderby', $orderby);
     }
 
 
@@ -168,8 +167,6 @@ class JemModelVenueslist extends ListModel
 
         # Type
         $levelsList = implode(',', array_map('intval', $levels));
-        $typeLanguage = Factory::getApplication()->getLanguage()->getTag();
-        $typeLanguageCondition = '(jt.language IN (' . $db->quote('*') . ', ' . $db->quote($typeLanguage) . ') OR jt.base_language <> ' . $db->quote('') . ' OR jt.translation_languages IS NOT NULL)';
         $query->select(array(
             'jt.name AS type_name',
             'jt.icon AS type_icon',
@@ -180,7 +177,7 @@ class JemModelVenueslist extends ListModel
             'jt.translation_languages AS type_translation_languages',
             'jt.translations AS type_translations',
         ));
-        $query->join('LEFT', '#__jem_types AS jt ON jt.id = a.type_id AND jt.entity = 3 AND jt.published = 1 AND jt.access IN (' . $levelsList . ') AND ' . $typeLanguageCondition);
+        $query->join('LEFT', '#__jem_types AS jt ON jt.id = a.type_id AND jt.entity = 3 AND jt.published = 1 AND jt.access IN (' . $levelsList . ')');
 
         ###################
         ## FILTER-SEARCH ##

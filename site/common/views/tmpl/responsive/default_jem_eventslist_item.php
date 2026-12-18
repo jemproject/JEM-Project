@@ -21,11 +21,12 @@ $showIconsInEventData = (bool) $displayData['showIconsInEventData'];
 $showAvailabilityText = (bool) $displayData['showAvailabilityText'];
 $structuredData = !empty($displayData['structuredData']);
 $imagePathAware = !empty($displayData['imagePathAware']);
+$calendarFilter = !empty($displayData['calendarFilter']);
 $escape = static function ($value): string {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 };
 
-$eventRoute = Route::_(JemHelperRoute::getEventRoute($row->slug));
+$eventRoute = Route::_(JemHelperRoute::getEventRoute($row->slug), false);
 $eventAccess = empty($row->user_has_access_event)
     ? '<span class="icon-lock jem-lockicon" aria-hidden="true"></span>'
     : '';
@@ -40,6 +41,10 @@ if ($pageClass !== '') {
 
 $classes .= ' event_id' . (int) $row->id;
 
+if ($calendarFilter) {
+    $classes .= ' event-filter';
+}
+
 if (!empty($row->locid)) {
     $classes .= ' venue_id' . (int) $row->locid;
 }
@@ -52,7 +57,7 @@ $detailsClickable = (int) $jemsettings->showdetails === 1
     && !$listClickable
     && (int) $jemsettings->gddisabled === 1;
 ?>
-<li class="<?php echo $escape($classes); ?>"<?php echo $structuredData ? ' itemscope="itemscope" itemtype="https://schema.org/Event"' : ''; ?><?php if ($listClickable) : ?> data-jem-event-url="<?php echo $escape($eventRoute); ?>"<?php endif; ?>>
+<li class="<?php echo $escape($classes); ?>"<?php echo $calendarFilter ? JemCalendarFilterHelper::dataAttributes($row) : ''; ?><?php echo $structuredData ? ' itemscope="itemscope" itemtype="https://schema.org/Event"' : ''; ?><?php if ($listClickable) : ?> data-jem-event-url="<?php echo $escape($eventRoute); ?>"<?php endif; ?>>
     <?php if ((int) $jemsettings->showeventimage === 1) : ?>
         <div class="jem-list-img">
             <?php if (!empty($row->datimage)) : ?>
@@ -147,7 +152,7 @@ $detailsClickable = (int) $jemsettings->showdetails === 1
                     <div class="jem-event-info" title="<?php echo $escape(Text::_('COM_JEM_TABLE_LOCATION') . ': ' . $row->venue); ?>"<?php echo $structuredData ? ' itemprop="location" itemscope itemtype="https://schema.org/Place"' : ''; ?>>
                         <?php echo $showIconsInEventData ? '<i class="fa fa-map-marker" aria-hidden="true"></i>' : ''; ?>
                         <?php if ((int) $jemsettings->showlinkvenue === 1) : ?>
-                            <a href="<?php echo $escape(Route::_(JemHelperRoute::getVenueRoute($row->venueslug))); ?>"><span<?php echo $structuredData ? ' itemprop="name"' : ''; ?>><?php echo $escape($row->venue); ?></span></a>
+                            <a href="<?php echo $escape(Route::_(JemHelperRoute::getVenueRoute($row->venueslug), false)); ?>"><span<?php echo $structuredData ? ' itemprop="name"' : ''; ?>><?php echo $escape($row->venue); ?></span></a>
                         <?php else : ?>
                             <span<?php echo $structuredData ? ' itemprop="name"' : ''; ?>><?php echo $escape($row->venue); ?></span>
                         <?php endif; ?>

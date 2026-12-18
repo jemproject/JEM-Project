@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
@@ -48,7 +50,7 @@ class JemViewEventslist extends JemView
         $user        = JemFactory::getUser();
         $itemid      = $jinput->getInt('id', 0) . ':' . $jinput->getInt('Itemid', 0);
         $model = $this->getModel();
-        $model->setState('Itemid', $menuactive->id);
+        $model->setState('Itemid', (int) ($menuactive->id ?? 0));
 
         if (method_exists($document, 'getWebAssetManager')) {
             $wa = $document->getWebAssetManager();
@@ -91,19 +93,19 @@ class JemViewEventslist extends JemView
         }
 
         //Text filter
-        $filter_type = $app->getUserStateFromRequest(
+        $filter_type = JemFilterInput::state($app,
             'com_jem.eventslist.' . $itemid . '.filter_type',
             'filter_type',
             0,
             'int',
         );
-        $search = $app->getUserStateFromRequest(
+        $search = JemFilterInput::state($app,
             'com_jem.eventslist.' . $itemid . '.filter_search',
             'filter_search',
             '',
             'string',
         );
-        $search_month = $app->getUserStateFromRequest(
+        $search_month = JemFilterInput::state($app,
             'com_jem.eventslist.' . $itemid . '.filter_month',
             'filter_month',
             '',
@@ -148,7 +150,7 @@ class JemViewEventslist extends JemView
                     'index.php?option=com_jem&view=eventslist&task=archive',
                 ),
             );
-            $print_link = $uri->toString() . '?task=archive&print=1';
+            $print_link = JemOutput::buildPrintLink(JemOutput::prepareExportLink($uri->toString(), true), true);
             $pagetitle .= ' - ' . Text::_('COM_JEM_ARCHIVE');
             $pageheading .= ' - ' . Text::_('COM_JEM_ARCHIVE');
             $archive_link = Route::_(
@@ -156,7 +158,7 @@ class JemViewEventslist extends JemView
             );
             $params->set('page_heading', $pageheading);
         } else {
-            $print_link = $uri->toString() . '?tmpl=component&print=1';
+            $print_link = JemOutput::buildPrintLink(JemOutput::prepareExportLink($uri->toString(), true));
             $archive_link = $uri->toString();
         }
 

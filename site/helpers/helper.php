@@ -32,7 +32,10 @@ require_once(JPATH_SITE.'/components/com_jem/factory.php');
 require_once(JPATH_SITE.'/components/com_jem/classes/log.class.php');
 require_once(JPATH_SITE.'/components/com_jem/classes/menuviewscope.class.php');
 require_once(JPATH_SITE.'/components/com_jem/classes/cssfilepolicy.class.php');
-require_once(JPATH_SITE.'/components/com_jem/classes/recurrencevalidator.class.php');
+require_once __DIR__ . '/../classes/recurrencevalidator.class.php';
+require_once __DIR__ . '/../classes/automaticcleanup.class.php';
+require_once __DIR__ . '/../classes/registrationaccesspolicy.class.php';
+require_once(JPATH_SITE.'/components/com_jem/classes/modulecssoverride.class.php');
 
 /**
  * Holds some usefull functions to keep the code a bit cleaner
@@ -387,6 +390,127 @@ class JemHelper
     }
 
     /**
+     * Convert a configured hour offset to signed, rounded whole minutes.
+     *
+     * Accept decimal points or commas, not numeric prefixes or exponent strings.
+     * Invalid input uses zero. Reserve timestamp headroom when converting minutes
+     * to seconds so malformed extreme values cannot overflow date arithmetic.
+     *
+     * @param mixed $hours Configured signed decimal hours.
+     * @return int Safe offset in whole minutes.
+     */
+    public static function normaliseHourOffsetMinutes($hours): int
+    {
+        if (is_string($hours)) {
+            $hours = str_replace(',', '.', trim($hours));
+
+            if (!preg_match('/^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)$/D', $hours)) {
+                return 0;
+            }
+        } elseif (!is_int($hours) && !is_float($hours)) {
+            return 0;
+        }
+
+        $minutes = round((float) $hours * 60);
+
+        if (!is_finite($minutes) || abs($minutes) >= intdiv(PHP_INT_MAX, 120)) {
+            return 0;
+        }
+
+        return (int) $minutes;
+    }
+
+    /**
+     * Return the Joomla-local date reached after an offset in elapsed hours.
+     *
+     * UTC arithmetic preserves the offset across daylight-saving transitions.
+     * This selects a whole calendar day, not events running at the target instant.
+     *
+     * @param mixed                   $offsetHours Signed decimal hours, rounded to minutes; invalid uses zero.
+     * @param \DateTimeInterface|null $now         Reference instant; null uses the current time.
+     * @return string Local calendar date in YYYY-MM-DD format.
+     */
+    public static function getJoomlaDateWithHourOffset($offsetHours = 0, ?\DateTimeInterface $now = null): string
+    {
+        $utc = new \DateTimeZone('UTC');
+        $instant = $now === null
+            ? new \DateTimeImmutable('now', $utc)
+            : \DateTimeImmutable::createFromInterface($now)->setTimezone($utc);
+
+        $offsetMinutes = self::normaliseHourOffsetMinutes($offsetHours);
+
+        if ($offsetMinutes !== 0) {
+            $instant = $instant->modify(sprintf('%+d minutes', $offsetMinutes));
+        }
+
+        return $instant->setTimezone(new \DateTimeZone(self::getJoomlaTimeZoneName()))->format('Y-m-d');
+    }
+
+    /**
+     * Test navigation against the range prepared by the current calendar model.
+     *
+     * @param string|\DateTimeInterface $start Destination period start.
+     * @param string|\DateTimeInterface|null $end Destination period end.
+     * @return bool Whether the destination intersects the visible event months.
+     */
+    public static function isCalendarPeriodNavigable($start, $end = null): bool
+    {
+        require_once __DIR__ . '/calendarnavigation.php';
+
+        return JemCalendarNavigation::allows($start, $end);
+    }
+
+    /**
+     * Build enabled or disabled attributes for a calendar navigation link.
+     *
+     * @param string $href HTML-escaped URL.
+     * @param string|\DateTimeInterface $start Destination period start.
+     * @param string|\DateTimeInterface|null $end Destination period end.
+     * @param string $rel Optional previous/next relationship.
+     * @return string Link attributes with an explanation at the boundary.
+     */
+    public static function calendarNavigationAttributes($href, $start, $end = null, $rel = ''): string
+    {
+        require_once __DIR__ . '/calendarnavigation.php';
+
+        return JemCalendarNavigation::attributes($href, $start, $end, $rel);
+    }
+
+    /**
+     * Validate a requested calendar month and fall back to the current Joomla month.
+     *
+     * @param   mixed  $year   Requested calendar year.
+     * @param   mixed  $month  Requested calendar month.
+     *
+     * @return  array{0: int, 1: int, 2: bool}  Year, month, and whether the request was valid.
+     */
+    public static function normaliseCalendarMonth($year, $month)
+    {
+        $year = (int) $year;
+        $month = (int) $month;
+
+        if ($year >= 1 && $year <= 2100 && $month >= 1 && $month <= 12) {
+            return array($year, $month, true);
+        }
+
+        $currentDate = explode('-', self::getJoomlaDate());
+        $currentYear = (int) $currentDate[0];
+        $currentMonth = (int) $currentDate[1];
+
+        JemLog::warning(
+            'JEM-W-0101',
+            'Invalid calendar month request; using the current Joomla month.',
+            array(
+                'year_id' => $year,
+                'month_id' => $month,
+                'fallback_month' => sprintf('%04d-%02d', $currentYear, $currentMonth),
+            )
+        );
+
+        return array($currentYear, $currentMonth, false);
+    }
+
+    /**
      * Check whether a timezone can be used for event date calculations.
      *
      * @param   string  $timeZone  Timezone identifier.
@@ -580,11 +704,8 @@ class JemHelper
         $eventLevels = self::mergeLockedViewLevels($levels, $settings->access_level_locked_events ?? '["1"]');
         $catLevels   = self::mergeLockedViewLevels($levels, $settings->access_level_locked_categories ?? '["1"]');
         $typeLevels  = implode(',', array_unique($levels));
-        $language    = $app->getLanguage()->getTag();
 
         $effectiveType = 'COALESCE(NULLIF(ve.type_id, 0), vp.type_id)';
-        $typeLanguage = '(vet.language IN (' . $db->quote('*') . ', ' . $db->quote($language) . ')'
-            . ' OR vet.base_language <> ' . $db->quote('') . ' OR vet.translation_languages IS NOT NULL)';
 
         $conditions = array(
             've.locid = ' . $venueAlias . '.id',
@@ -605,7 +726,7 @@ class JemHelper
             . ' INNER JOIN #__jem_cats_event_relations AS vrel ON vrel.itemid = ve.id'
             . ' INNER JOIN #__jem_categories AS vc ON vc.id = vrel.catid'
             . ' LEFT JOIN #__jem_types AS vet ON vet.id = ' . $effectiveType
-            . ' AND vet.entity = 1 AND vet.published = 1 AND ' . $typeLanguage
+            . ' AND vet.entity = 1 AND vet.published = 1'
             . ' WHERE ' . implode(' AND ', $conditions);
 
         return ($hasEvents ? 'EXISTS' : 'NOT EXISTS') . ' (' . $subquery . ')';
@@ -702,6 +823,11 @@ class JemHelper
         }
 
         $mode = (int) ($event->registra ?? 0);
+
+        if (in_array($mode, array(1, 2), true)
+            && JemRegistrationAccessPolicy::eventStatusMessage($event) !== '') {
+            return 'closed';
+        }
 
         if (empty($event->dates)) {
             return in_array($mode, array(1, 2), true) ? 'open' : 'disabled';
@@ -1549,22 +1675,43 @@ class JemHelper
     }
 
     /**
+     * Resolve a calendar's first weekday, preserving explicit menu choices.
+     *
+     * Missing, inherited or invalid menu values use JEM's global setting.
+     * An absent or invalid global value falls back to the installation default.
+     *
+     * @param object|null $params Menu/view parameters, or null for global settings.
+     * @return int 0 for Sunday, 1 for Monday.
+     */
+    public static function firstWeekDay($params = null): int
+    {
+        $value = is_object($params) && method_exists($params, 'get') ? $params->get('firstweekday') : null;
+
+        if (!in_array($value, array(0, 1, '0', '1'), true)) {
+            $value = self::config()->weekdaystart ?? 1;
+        }
+
+        return in_array($value, array(0, '0'), true) ? 0 : 1;
+    }
+
+    /**
      * Returns the configured calendar special day types.
      *
      * @return  array
      */
     static public function calendarSpecialDayTypes()
     {
-        static $types;
+        static $cache = array();
+        $language = Factory::getApplication()->getLanguage()->getTag();
 
-        if (is_array($types)) {
-            return $types;
+        if (isset($cache[$language])) {
+            return $cache[$language];
         }
 
         $types = self::loadCalendarSpecialDayTypesFromTable();
 
         if ($types) {
-            return $types;
+            return $cache[$language] = $types;
         }
 
         $default = "Weekend | #d1d5db | 0\nPublic holiday | #e5e7eb | 0";
@@ -1606,7 +1753,7 @@ class JemHelper
             $types['Weekend'] = array('id' => 0, 'name' => 'Weekend', 'icon' => '', 'color' => '#d1d5db', 'block_events' => false, 'priority' => 0);
         }
 
-        return $types;
+        return $cache[$language] = $types;
     }
 
     /**
@@ -1677,6 +1824,8 @@ class JemHelper
             ->select(array(
                 $db->quoteName('id'),
                 $db->quoteName('name'),
+                $db->quoteName('base_language'),
+                $db->quoteName('translations'),
                 $db->quoteName('icon'),
                 $db->quoteName('color'),
                 $db->quoteName('ordering'),
@@ -1687,6 +1836,8 @@ class JemHelper
             ->where($db->quoteName('published') . ' = 1')
             ->where($db->quoteName('access') . ' IN (' . implode(',', array_map('intval', Factory::getApplication()->getIdentity()->getAuthorisedViewLevels())) . ')')
             ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('name') . ' ASC');
+
+        require_once JPATH_SITE . '/components/com_jem/classes/output.class.php';
 
         try {
             $db->setQuery($query);
@@ -1713,6 +1864,8 @@ class JemHelper
             $types[$name] = array(
                 'id' => (int) $row->id,
                 'name' => $name,
+                // Keep legacy keys and stored names stable; only the label is translated.
+                'label' => JemOutput::getTypeTranslationValue($row, '', 'name'),
                 'icon' => trim((string) ($row->icon ?? '')),
                 'color' => $color,
                 'block_events' => (int) $attribs->get('block_events', 0) === 1,
@@ -1805,6 +1958,7 @@ class JemHelper
                 'date' => $dateKey,
                 'title' => (string) $row->title,
                 'type' => $type['name'],
+                'type_label' => $type['label'] ?? $type['name'],
                 'icon' => (string) ($type['icon'] ?? ''),
                 'color' => $type['color'],
                 'block_events' => (bool) $type['block_events'],
@@ -1995,7 +2149,7 @@ class JemHelper
             $color = !empty($specialDay['color']) && preg_match('/^#[0-9a-fA-F]{6}$/', (string) $specialDay['color'])
                 ? strtolower((string) $specialDay['color'])
                 : '';
-            $title = trim((string) ($specialDay['title'] ?: $type));
+            $title = trim((string) ($specialDay['title'] ?: ($specialDay['type_label'] ?? $type)));
 
             if ($title !== '' && !in_array($title, $labels, true)) {
                 $labels[] = $title;
@@ -2053,7 +2207,7 @@ class JemHelper
         $badges = array();
 
         foreach ($specialDays as $specialDay) {
-            $title = trim((string) ($specialDay['title'] ?: ($specialDay['type'] ?? '')));
+            $title = trim((string) ($specialDay['title'] ?: ($specialDay['type_label'] ?? $specialDay['type'] ?? '')));
 
             if ($title === '') {
                 continue;
@@ -2132,7 +2286,8 @@ class JemHelper
                 if (!isset($legend[$legendKey])) {
                     $legend[$legendKey] = array(
                         'color' => $color,
-                        'type' => $type,
+                        'type' => $specialDay['type_label'] ?? $type,
+                        'type_name' => $type,
                         'filter_class' => self::calendarSpecialDayTypeClass($type),
                         'first_id' => (int) ($specialDay['id'] ?? 0),
                         'first_order' => (int) ($specialDay['rule_order'] ?? 0),
@@ -2425,20 +2580,130 @@ class JemHelper
     }
 
     /**
+     * Copy the complete link set to a newly created event occurrence.
+     *
+     * Link ids are deliberately excluded so each occurrence owns independent
+     * rows while retaining the source ordering, presentation and audit data.
+     *
+     * @param   int  $sourceEventId  Source event id.
+     * @param   int  $targetEventId  Newly created target event id.
+     *
+     * @return  bool
+     */
+    static public function copyEventLinks($sourceEventId, $targetEventId)
+    {
+        $sourceEventId = (int) $sourceEventId;
+        $targetEventId = (int) $targetEventId;
+
+        if ($sourceEventId <= 0 || $targetEventId <= 0 || $sourceEventId === $targetEventId) {
+            return false;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $columns = array(
+            'event_id', 'type', 'title', 'description', 'url', 'params', 'ordering',
+            'state', 'created', 'created_by', 'modified', 'modified_by'
+        );
+        $sourceColumns = array_slice($columns, 1);
+        $query = 'INSERT INTO ' . $db->quoteName('#__jem_links')
+            . ' (' . implode(', ', $db->quoteName($columns)) . ')'
+            . ' SELECT ' . $targetEventId . ', ' . implode(', ', $db->quoteName($sourceColumns))
+            . ' FROM ' . $db->quoteName('#__jem_links')
+            . ' WHERE ' . $db->quoteName('event_id') . ' = ' . $sourceEventId;
+
+        $db->setQuery($query);
+
+        return $db->execute();
+    }
+
+    /**
+     * Copy pending invitations to an occurrence without changing existing responses.
+     * Only eligible recipients of the same series are copied; no mail is dispatched.
+     * The batch uses a savepoint to preserve the caller's occurrence transaction.
+     *
+     * @param int $sourceEventId Source occurrence holding pending invitations.
+     * @param int $targetEventId Target occurrence in the same series.
+     * @return bool True on success (including no eligible invitations), false on failure.
+     */
+    public static function copyEventInvitations($sourceEventId, $targetEventId)
+    {
+        $sourceEventId = (int) $sourceEventId;
+        $targetEventId = (int) $targetEventId;
+        if ($sourceEventId <= 0 || $targetEventId <= 0 || $sourceEventId === $targetEventId) {
+            return false;
+        }
+
+        try {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            $events = $db->setQuery('SELECT * FROM #__jem_events WHERE id IN ('
+                . $sourceEventId . ',' . $targetEventId . ')')->loadObjectList('id');
+            if (!isset($events[$sourceEventId], $events[$targetEventId])) {
+                return false;
+            }
+            $source = $events[$sourceEventId];
+            $target = $events[$targetEventId];
+            $sameSeries = !empty($source->series_id)
+                ? (int) $source->series_id === (int) $target->series_id
+                : empty($target->series_id)
+                    && (int) ($source->recurrence_first_id ?: $source->id)
+                        === (int) ($target->recurrence_first_id ?: $target->id);
+            if (!$sameSeries) {
+                return false;
+            }
+            if (JemRegistrationAccessPolicy::invitationEventMessage($target) !== '') {
+                return true;
+            }
+
+            $invited = $db->setQuery('SELECT r.uid,r.places FROM #__jem_register r'
+                . ' LEFT JOIN #__jem_register existing ON existing.uid=r.uid AND existing.event=' . $targetEventId
+                . ' WHERE r.event=' . $sourceEventId . ' AND r.status=0 AND existing.id IS NULL ORDER BY r.uid')->loadObjectList();
+            $access = new JemInvitationAccess($db);
+            $pending = array();
+            foreach ($invited as $invitation) {
+                if ($access->message($targetEventId, (int) $invitation->uid) !== '') {
+                    continue;
+                }
+                $pending[] = (object) array(
+                    'event' => $targetEventId,
+                    'uid' => (int) $invitation->uid,
+                    'status' => 0,
+                    'waiting' => 0,
+                    'places' => (int) $invitation->places,
+                );
+            }
+            if ($pending) {
+                (new JemRegistrationService($db))->saveMany($pending, array(
+                    'requireNew' => true,
+                    'useSavepoint' => true,
+                ));
+            }
+            return true;
+        } catch (Throwable $error) {
+            self::addLogEntry('Invitation propagation failed: ' . $error->getMessage(), __METHOD__, Log::ERROR);
+            return false;
+        }
+    }
+
+    /**
      * Performs daily scheduled cleanups
      *
      * Currently it archives and removes outdated events
-     * and takes care of the recurrence of events
+     * and takes care of the recurrence of events. A scoped recurrence save
+     * generates only that series and propagates failures to the caller.
+     *
+     * @param int $forced Force cleanup (2 when saving an event).
+     * @param int $recurrenceRoot Regenerate only this root; skip global housekeeping.
+     * @return void
      */
-    static public function cleanup($forced = 0)
+    static public function cleanup($forced = 0, $recurrenceRoot = 0)
     {
         $jemsettings  = JemHelper::config();
         $weekstart    = $jemsettings->weekdaystart;
 
         $now = time(); // UTC timestamp
         $cleanupTimeZone = new \DateTimeZone(self::getJoomlaTimeZoneName());
-        $lastupdate = (int)$jemsettings->lastupdate;
-        $runningupdate = isset($jemsettings->runningupdate) ? $jemsettings->runningupdate : 0;
+        $lastupdate = JemAutomaticCleanup::timestamp($jemsettings->lastupdate ?? null);
+        $runningupdate = JemAutomaticCleanup::timestamp($jemsettings->runningupdate ?? null);
         $maxexectime = get_cfg_var('max_execution_time');
         $delay = min(86400, max(300, $maxexectime * 2));
 
@@ -2455,184 +2720,186 @@ class JemHelper
                                    ', running update: ' . $runningupdate . ', delay: ' . $delay .
                                    ', timezone: ' . $cleanupTimeZone->getName(), __METHOD__);
 
-            if (($runningupdate + $delay) < $now) {
-                // Set timestamp of running cleanup
-                JemConfig::getInstance()->set('runningupdate', $now);
+            if ($recurrenceRoot > 0 && ($runningupdate + $delay) >= $now) {
+                throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_BUSY'));
+            }
 
-                JemHelper::addLogEntry('  do cleanup...', __METHOD__);
-
-                // trigger an event to let plugins handle whatever cleanup they want to do.
-                if (PluginHelper::importPlugin('jem')) {
-                    $dispatcher = JemFactory::getDispatcher();
-                    $dispatcher->triggerEvent('onJemBeforeCleanup', array($jemsettings, $forced));
-                }
-
+            if ($recurrenceRoot > 0 || ($runningupdate + $delay) < $now) {
                 $db = Factory::getContainer()->get('DatabaseDriver');
+                try {
+                    if (!$recurrenceRoot && !JemAutomaticCleanup::claim($db, $jemsettings, $now, $delay)) {
+                        return;
+                    }
+                    JemHelper::addLogEntry('  do cleanup...', __METHOD__);
 
-                // Get the last event occurrence of each recurring published events, with unlimited repeat, or last date not passed.
-                // Ignore published field to prevent duplicate events.
-                // All column names are hardcoded constants — no user input reaches this query.
-                // quoteName() is omitted on internal column names for readability; the real guard is
-                // that $minusDays (below) is cast to int before any interpolation.
-                $query = $db->getQuery(true)
-                    ->select(array(
-                        'id',
-                        'CASE recurrence_first_id WHEN 0 THEN id ELSE recurrence_first_id END AS first_id',
-                        'recurrence_number', 'recurrence_type', 'recurrence_limit_date',
-                        'recurrence_limit', 'recurrence_byday', 'recurrence_bylastday',
-                        'MAX(dates) AS dates', 'MAX(enddates) AS enddates',
-                        'MAX(recurrence_counter) AS counter',
-                    ))
-                    ->from('#__jem_events')
-                    ->where('recurrence_type <> ' . $db->quote('0'))
-                    ->where('CASE WHEN recurrence_limit_date IS NULL THEN 1 ELSE ' . $db->quote(self::getJoomlaDate()) . ' < recurrence_limit_date END')
-                    ->where('recurrence_number <> ' . $db->quote('0'))
-                    ->group('first_id')
-                    ->order('dates DESC');
-
-                $db->setQuery($query);
-                $recurrence_array = $db->loadAssocList();
-
-                // If there are results we will be doing something with it
-                foreach ($recurrence_array as $recurrence_row)
-                {
-                    // get the info of reference event for the duplicates
-                    $ref_event = Table::getInstance('Event', 'JemTable');
-                    $ref_event->load($recurrence_row['id']);
+                    // trigger an event to let plugins handle whatever cleanup they want to do.
+                    if (!$recurrenceRoot && PluginHelper::importPlugin('jem')) {
+                        $dispatcher = JemFactory::getDispatcher();
+                        $dispatcher->triggerEvent('onJemBeforeCleanup', array($jemsettings, $forced));
+                    }
 
                     $db = Factory::getContainer()->get('DatabaseDriver');
-                    $query = $db->getQuery(true);
-                    $query->select('*');
-                    $query->from($db->quoteName('#__jem_events').' AS a');
-                    $query->where('id = '.(int)$recurrence_row['id']);
+
+                    // Get the last event occurrence of each recurring published events, with unlimited repeat, or last date not passed.
+                    // Ignore published field to prevent duplicate events.
+                    // All column names are hardcoded constants — no user input reaches this query.
+                    // quoteName() is omitted on internal column names for readability; the real guard is
+                    // that $minusDays (below) is cast to int before any interpolation.
+                    $query = $db->getQuery(true)
+                        ->select(array(
+                            'id',
+                            'CASE recurrence_first_id WHEN 0 THEN id ELSE recurrence_first_id END AS first_id',
+                            'recurrence_number', 'recurrence_type', 'recurrence_limit_date',
+                            'recurrence_limit', 'recurrence_byday', 'recurrence_bylastday',
+                            'MAX(dates) AS dates', 'MAX(enddates) AS enddates',
+                            'MAX(recurrence_counter) AS counter',
+                        ))
+                        ->from('#__jem_events')
+                        ->where('recurrence_type <> ' . $db->quote('0'))
+                        ->where('CASE WHEN recurrence_limit_date IS NULL THEN 1 ELSE ' . $db->quote(self::getJoomlaDate()) . ' < recurrence_limit_date END')
+                        ->where('recurrence_number <> ' . $db->quote('0'))
+                        ->group('first_id')
+                        ->order('dates DESC');
+
+                    if ($recurrenceRoot > 0) {
+                        $query->where('(id = ' . (int) $recurrenceRoot . ' OR recurrence_first_id = ' . (int) $recurrenceRoot . ')');
+                    }
                     $db->setQuery($query);
-                    $reference = $db->loadAssoc();
+                    $recurrence_array = $db->loadAssocList();
 
-                    // if reference event is "unpublished"(0) new event is "unpublished" too
-                    // but on "archived"(2) and "trashed"(-2) reference events create "published"(1) event
-                    if ($reference['published'] != 0) {
-                        $reference['published'] = 1;
-                    }
-
-                    // the first day of the week is used for certain rules
-                    $recurrence_row['weekstart'] = $weekstart;
-
-                    // calculate next occurrence date
-                    $nextRecurrence = JemHelper::calculate_recurrence($recurrence_row);
-                    if ($nextRecurrence === false) {
-                        continue;
-                    }
-                    $recurrence_row = $nextRecurrence;
-
-                    switch ($recurrence_row["recurrence_type"]) {
-                        case 1:
-                            $anticipation    = $jemsettings->recurrence_anticipation_day;
-                            break;
-                        case 2:
-                            $anticipation    = $jemsettings->recurrence_anticipation_week;
-                            break;
-                        case 3:
-                            $anticipation    = $jemsettings->recurrence_anticipation_month;
-                            break;
-                        case 4:
-                            $anticipation    = $jemsettings->recurrence_anticipation_week;
-                            break;
-                        case 5:
-                            $anticipation    = $jemsettings->recurrence_anticipation_year;
-                            break;
-                        case 6:
-                            $anticipation    = $jemsettings->recurrence_anticipation_lastday;
-                            break;
-                        default:
-                            $anticipation    = $jemsettings->recurrence_anticipation_day;
-                            break;
-                    }
-
-                    // add events as long as we are under the interval and under the limit, if specified.
-                    $shieldDate = new Date('now + ' . $anticipation . ' month');
-                    while (($recurrence_row['recurrence_limit_date'] == null
-                            || strtotime($recurrence_row['dates']) <= strtotime($recurrence_row['recurrence_limit_date']))
-                            && strtotime($recurrence_row['dates']) <= strtotime($shieldDate))
+                    // If there are results we will be doing something with it
+                    foreach ($recurrence_array as $recurrence_row)
                     {
-                        $new_event = Table::getInstance('Event', 'JemTable');
-                        $new_event->bind($reference, array('id', 'hits', 'dates', 'enddates','checked_out_time','checked_out'));
-                        $new_event->recurrence_first_id = $recurrence_row['first_id'];
-                        $new_event->recurrence_counter = $recurrence_row['counter'] + 1;
-                        $new_event->dates = $recurrence_row['dates'];
-                        $new_event->enddates = $recurrence_row['enddates'];
-                        $new_event->_autocreate = true; // to tell table class this has to be stored AS IS (the underscore is important!)
+                        // get the info of reference event for the duplicates
+                        $ref_event = Table::getInstance('Event', 'JemTable');
+                        $ref_event->load($recurrence_row['id']);
 
-                        if ($new_event->store())
-                        {
-                            $recurrence_row['counter']++;
-                            // Duplicate categories event relationships via INSERT INTO ... SELECT.
-                            // Both ids are cast to int — no user input is interpolated.
-                            $insertQuery = 'INSERT INTO #__jem_cats_event_relations (itemid, catid)'
-                                . ' SELECT ' . (int) $new_event->id . ', catid'
-                                . ' FROM #__jem_cats_event_relations'
-                                . ' WHERE itemid = ' . (int) $ref_event->id;
+                        $db = Factory::getContainer()->get('DatabaseDriver');
+                        $query = $db->getQuery(true);
+                        $query->select('*');
+                        $query->from($db->quoteName('#__jem_events').' AS a');
+                        $query->where('id = '.(int)$recurrence_row['id']);
+                        $db->setQuery($query);
+                        $reference = $db->loadAssoc();
 
-                            $db->setQuery($insertQuery);
-
-                            if ($db->execute() === false) {
-                                // run query always but don't show error message to "normal" users
-                                $user = JemFactory::getUser();
-                                if ($user->authorise('core.manage')) {
-                                    // Escape title to prevent XSS in admin error output.
-                                    $safeTitle = htmlspecialchars($ref_event->title, ENT_QUOTES, 'UTF-8');
-                                    echo 'Error saving categories for event "' . $safeTitle . '" new recurrences' . "\n";
-                                }
-                            }
+                        // if reference event is "unpublished"(0) new event is "unpublished" too
+                        // but on "archived"(2) and "trashed"(-2) reference events create "published"(1) event
+                        if ($reference['published'] != 0) {
+                            $reference['published'] = 1;
                         }
 
+                        // the first day of the week is used for certain rules
+                        $recurrence_row['weekstart'] = $weekstart;
+
+                        // calculate next occurrence date
                         $nextRecurrence = JemHelper::calculate_recurrence($recurrence_row);
                         if ($nextRecurrence === false) {
-                            break;
+                            continue;
                         }
                         $recurrence_row = $nextRecurrence;
+
+                        switch ($recurrence_row["recurrence_type"]) {
+                            case 1:
+                                $anticipation    = $jemsettings->recurrence_anticipation_day;
+                                break;
+                            case 2:
+                                $anticipation    = $jemsettings->recurrence_anticipation_week;
+                                break;
+                            case 3:
+                                $anticipation    = $jemsettings->recurrence_anticipation_month;
+                                break;
+                            case 4:
+                                $anticipation    = $jemsettings->recurrence_anticipation_week;
+                                break;
+                            case 5:
+                                $anticipation    = $jemsettings->recurrence_anticipation_year;
+                                break;
+                            case 6:
+                                $anticipation    = $jemsettings->recurrence_anticipation_lastday;
+                                break;
+                            default:
+                                $anticipation    = $jemsettings->recurrence_anticipation_day;
+                                break;
+                        }
+
+                        // add events as long as we are under the interval and under the limit, if specified.
+                        $shieldDate = new Date('now + ' . $anticipation . ' month');
+                        while (($recurrence_row['recurrence_limit_date'] == null
+                                || strtotime($recurrence_row['dates']) <= strtotime($recurrence_row['recurrence_limit_date']))
+                                && strtotime($recurrence_row['dates']) <= strtotime($shieldDate))
+                        {
+                            $new_event = Table::getInstance('Event', 'JemTable');
+                            $new_event->bind($reference, array('id', 'hits', 'dates', 'enddates','checked_out_time','checked_out'));
+                            $new_event->recurrence_first_id = $recurrence_row['first_id'];
+                            $new_event->recurrence_counter = $recurrence_row['counter'] + 1;
+                            $new_event->dates = $recurrence_row['dates'];
+                            $new_event->enddates = $recurrence_row['enddates'];
+                            $new_event->_autocreate = true; // to tell table class this has to be stored AS IS (the underscore is important!)
+
+                            // Keep the complete occurrence atomic, also during daily generation.
+                            $db->transactionStart(true);
+                            try {
+                                if (!$new_event->store()) {
+                                    throw new RuntimeException($new_event->getError() ?: Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
+                                }
+                                $insertQuery = 'INSERT INTO #__jem_cats_event_relations (itemid, catid)'
+                                    . ' SELECT ' . (int) $new_event->id . ', catid'
+                                    . ' FROM #__jem_cats_event_relations'
+                                    . ' WHERE itemid = ' . (int) $ref_event->id;
+                                if (!$db->setQuery($insertQuery)->execute()) {
+                                    throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
+                                }
+                                if (!self::copyEventLinks((int) $ref_event->id, (int) $new_event->id)) {
+                                    throw new RuntimeException('Error saving links for new recurrence');
+                                }
+                                if (!self::copyEventInvitations((int) $ref_event->id, (int) $new_event->id)) {
+                                    throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_STORE_INVITED_USERS'));
+                                }
+                                $db->transactionCommit(true);
+                                $recurrence_row['counter']++;
+                            } catch (Throwable $error) {
+                                $db->transactionRollback(true);
+                                throw $error;
+                            }
+
+                            $nextRecurrence = JemHelper::calculate_recurrence($recurrence_row);
+                            if ($nextRecurrence === false) {
+                                break;
+                            }
+                            $recurrence_row = $nextRecurrence;
+                        }
                     }
-                }
 
-                // The only dynamic value is $minusDays — cast to int to eliminate any injection risk
-                // even if the stored setting were somehow corrupted. Column names are hardcoded constants.
-                $minusDays    = (int) $jemsettings->minus;
-                // Keep the legacy day-count contract: 1 archives an event on the
-                // calendar day after its end date. The comparison is date-only,
-                // so equality is required to avoid adding an unintended extra day.
-                $outdatedWhere = 'dates > 0 AND ' . $db->quote(self::getJoomlaDate(-$minusDays)) . ' >= (IF (enddates IS NOT NULL, enddates, dates))';
+                    // The only dynamic value is $minusDays — cast to int to eliminate any injection risk
+                    // even if the stored setting were somehow corrupted. Column names are hardcoded constants.
+                    if ($recurrenceRoot > 0) {
+                        return;
+                    }
+                    $minusDays    = (int) $jemsettings->minus;
+                    // Keep the legacy day-count contract: 1 archives an event on the
+                    // calendar day after its end date. The comparison is date-only,
+                    // so equality is required to avoid adding an unintended extra day.
 
-                //delete outdated events
-                if ($jemsettings->oldevent == 1) {
-                    $db->setQuery('DELETE FROM #__jem_events WHERE ' . $outdatedWhere);
+                    $cleanupSucceeded = JemAutomaticCleanup::run(
+                        $db, (int) $jemsettings->oldevent, self::getJoomlaDate(-$minusDays), false
+                    );
+
+                    // Cleanup orphaned registrations (events that no longer exist).
+                    $db->setQuery('DELETE FROM #__jem_register WHERE event NOT IN (SELECT id FROM #__jem_events)');
                     $db->execute();
+
+                    if ($cleanupSucceeded) {
+                        JemAutomaticCleanup::complete($db, $jemsettings, $now);
+                    } else {
+                        JemAutomaticCleanup::warning('Daily event cleanup incomplete; retry after the cleanup delay.');
+                    }
+                } catch (Throwable $error) {
+                    if ($forced || $recurrenceRoot > 0) {
+                        throw $error;
+                    }
+                    JemAutomaticCleanup::warning('Daily event cleanup failed; retry after the cleanup delay; '
+                        . get_class($error));
                 }
-
-                //Set state archived of outdated events
-                if ($jemsettings->oldevent == 2) {
-                    $db->setQuery('UPDATE #__jem_events SET published = 2 WHERE ' . $outdatedWhere . ' AND published = 1');
-                    $db->execute();
-                }
-
-                //Set state trashed of outdated events
-                if ($jemsettings->oldevent == 3) {
-                    $db->setQuery('UPDATE #__jem_events SET published = -2 WHERE ' . $outdatedWhere . ' AND published = 1');
-                    $db->execute();
-                }
-
-                //Set state unpublished of outdated events
-                if ($jemsettings->oldevent == 4) {
-                    $db->setQuery('UPDATE #__jem_events SET published = 0 WHERE ' . $outdatedWhere . ' AND published = 1');
-                    $db->execute();
-                }
-
-                // Cleanup orphaned registrations (events that no longer exist).
-                $db->setQuery('DELETE FROM #__jem_register WHERE event NOT IN (SELECT id FROM #__jem_events)');
-                $db->execute();
-
-                // Set timestamp of last cleanup
-                JemConfig::getInstance()->set('lastupdate', $now);
-                // Clear timestamp of running cleanup
-                JemConfig::getInstance()->set('runningupdate', 0);
             }
 
             JemHelper::addLogEntry('finished.', __METHOD__);
@@ -2640,8 +2907,20 @@ class JemHelper
     }
 
     /**
-     * this methode calculate the next date
+     * Format explicitly selected weekly days for the recurrence summary.
      */
+    public static function weeklyRecurrenceDayNames(?string $rule): string
+    {
+        $names = array(
+            'MO' => 'MONDAY', 'TU' => 'TUESDAY', 'WE' => 'WEDNESDAY',
+            'TH' => 'THURSDAY', 'FR' => 'FRIDAY', 'SA' => 'SATURDAY', 'SU' => 'SUNDAY',
+        );
+        $days = JemRecurrenceValidator::weeklyDays($rule);
+
+        return $days ? implode(', ', array_map(static fn ($day) => Text::_('COM_JEM_' . $names[$day]), $days)) : '';
+    }
+
+    /** Calculate the next occurrence, preserving unmarked legacy recurrence rules. */
     static public function calculate_recurrence($recurrence_row)
     {
         // get the recurrence information
@@ -2659,6 +2938,18 @@ class JemHelper
                 $start_day = $start_day + ($recurrence_number * $day_time);
                 break;
             case "2":
+                if (JemRecurrenceValidator::weeklyDays($recurrence_row['recurrence_byday'] ?? null) !== null) {
+                    $next = JemRecurrenceValidator::nextWeeklyOccurrence($recurrence_row);
+                    if ($next === false) {
+                        JemHelper::addLogEntry(
+                            'Skipping invalid weekly recurrence for event ID ' . (int) ($recurrence_row['id'] ?? 0),
+                            __METHOD__,
+                            Log::WARNING
+                        );
+                    }
+
+                    return $next;
+                }
                 // +1 hour for the Summer to Winter clock change
                 $start_day = mktime(1, 0, 0, $date_array["month"], $date_array["day"], $date_array["year"]);
                 $start_day = $start_day + ($recurrence_number * $week_time);
@@ -2746,7 +3037,19 @@ class JemHelper
                 }
                 break;
             case "5": // year recurrence
-                $start_day = mktime(1,0,0,($date_array["month"]),$date_array["day"],$date_array["year"]+ $recurrence_number);
+                // Keep the original interval and skip nonexistent dates (29 February).
+                $interval = (int) $recurrence_number;
+                if ($interval < 1) {
+                    return false;
+                }
+                $year = (int) $date_array["year"] + $interval;
+                while ($year <= 9999 && !checkdate((int) $date_array["month"], (int) $date_array["day"], $year)) {
+                    $year += $interval;
+                }
+                if ($year > 9999) {
+                    return false;
+                }
+                $start_day = mktime(1, 0, 0, $date_array["month"], $date_array["day"], $year);
                 break;
             case "6": // last day recurrence
                 $selected = $recurrence_row['recurrence_bylastday'];
@@ -3149,7 +3452,12 @@ class JemHelper
                 $timelist[] = HTMLHelper::_('select.option', $value, ($format ? date($format, strtotime("$value:00:00")) : $value));
             }
         } else if ($name=='startminutes' || $name=='endminutes'){
-            $block = $settings->get('global_editevent_minutes_block');
+            $block = $settings->get('global_editevent_minutes_block', 5);
+            $block = is_int($block) || is_string($block) ? filter_var($block, FILTER_VALIDATE_INT) : false;
+            // Match the settings choices and always advance the minute loop.
+            if (!in_array($block, [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60], true)) {
+                $block = 5;
+            }
             for ($value = 0; $value <=59; $value += $block) {
                 if ($value < 10) {
                     $value = '0'.$value;
@@ -3399,16 +3707,14 @@ class JemHelper
     static public function getCalendarTool()
     {
         require_once JPATH_SITE.'/components/com_jem/classes/icalcreator/autoload.php';
-        $timezone_name = JemHelper::getTimeZoneName();
 
         $vcal = \Kigkonsult\Icalcreator\Vcalendar::factory([
             \Kigkonsult\Icalcreator\IcalInterface::UNIQUE_ID => 'com_jem',
         ]);
         $vcal->setCalscale('GREGORIAN');
         $vcal->setMethod('PUBLISH');
-        if ($timezone_name) {
-            $vcal->setXprop('X-WR-TIMEZONE', $timezone_name);
-        }
+        // Timed values are UTC or explicitly floating. A calendar-wide timezone
+        // would misrepresent floating values and exports containing several zones.
         return $vcal;
     }
 
@@ -3451,8 +3757,23 @@ class JemHelper
         Factory::getApplication()->close();
     }
 
+    /**
+     * Export a concrete event using RFC 5545 VEVENT date/time semantics.
+     *
+     * Recurrence dates (including imported ICS occurrences) are separate VEVENTs.
+     * Do not reconstruct RRULE/RDATE/EXDATE from JEM rows: exceptions have already
+     * been applied. Round-trip equivalence concerns selected occurrence dates and
+     * durations, not original UIDs, file bytes or a recurring calendar subscription.
+     *
+     * @param \Kigkonsult\Icalcreator\Vcalendar &$calendartool Destination calendar.
+     * @param object $event Concrete JEM event with export data.
+     * @return bool Whether a valid dated event was added.
+     * @see https://www.rfc-editor.org/rfc/rfc5545.html#section-3.6.1
+     */
     static public function icalAddEvent(&$calendartool, $event)
     {
+        // Export must not mutate the source record's dates or end time.
+        $event = clone $event;
         $language = Factory::getApplication()->getLanguage();
         self::loadComponentLanguage($language);
 
@@ -3460,7 +3781,6 @@ class JemHelper
         $timezone_name = JemHelper::getEventTimeZoneName($event);
         $config        = Factory::getConfig();
         $sitename      = $config->get('sitename');
-        $uri           = Uri::getInstance();
 
         // get categories names
         $categories = array();
@@ -3508,14 +3828,23 @@ class JemHelper
                 throw new Exception(Text::_('COM_JEM_ICAL_EXPORT_WRONG_STARTTIME_FORMAT'), 0);
             }
 
-            $tz           = $timezone_name ? new \DateTimeZone($timezone_name) : null;
-            $dtStart      = new \DateTime($event->dates . ' ' . $event->times, $tz);
-            $dtStartParams = ['VALUE' => 'DATE-TIME'];
-            if ($jemsettings->ical_tz == 1 && $timezone_name) {
-                $dtStartParams['TZID'] = $timezone_name;
+            require_once JPATH_SITE . '/components/com_jem/classes/icalendar/datetime.php';
+            $tz = new \DateTimeZone($timezone_name ?: date_default_timezone_get());
+            $metadata = new Registry($event->metadata ?? '{}');
+            $imported = (array) $metadata->get('jem_ics_time', array());
+            if (($imported['zone'] ?? '') !== $tz->getName()) {
+                $imported = array();
             }
+            $stamp = str_replace(array('-', ':', ' '), array('', '', 'T'), $event->dates . ' ' . $event->times);
+            $instant = \Jem\Calendar\DateTimeValue::local($stamp, $tz, is_string($imported['start'] ?? null) ? $imported['start'] : null);
+            if ($instant === null) {
+                return false;
+            }
+            $dtStart = \DateTime::createFromImmutable($instant);
+            $dtStartParams = ['VALUE' => 'DATE-TIME'];
 
-            if (!$event->endtimes || $event->endtimes == '00:00:00') {
+            // Midnight is an explicit end time, not an absent value.
+            if (!$event->endtimes) {
                 $event->endtimes = $event->times;
             }
 
@@ -3534,15 +3863,37 @@ class JemHelper
                 throw new Exception(Text::_('COM_JEM_ICAL_EXPORT_WRONG_STARTTIME_FORMAT'), 0);
             }
 
-            $dtEnd       = new \DateTime($event->enddates . ' ' . $event->endtimes, $tz);
+            $stamp = str_replace(array('-', ':', ' '), array('', '', 'T'), $event->enddates . ' ' . $event->endtimes);
+            $instant = \Jem\Calendar\DateTimeValue::local($stamp, $tz, is_string($imported['end'] ?? null) ? $imported['end'] : null);
+            if ($instant === null) {
+                return false;
+            }
+            $dtEnd = \DateTime::createFromImmutable($instant);
             $dtEndParams = ['VALUE' => 'DATE-TIME'];
-            if ($jemsettings->ical_tz == 1 && $timezone_name) {
-                $dtEndParams['TZID'] = $timezone_name;
+            // Floating times are only meaningful in the site's timezone.
+            // Preserve the instant of events in another timezone using UTC.
+            $isForeignZone = $timezone_name !== self::getJoomlaTimeZoneName();
+            if ((int) $jemsettings->ical_tz === 1 || $isForeignZone) {
+                // Each concrete occurrence uses its own offset at each boundary.
+                // UTC needs no VTIMEZONE and avoids client-specific TZID guessing.
+                $utc = new \DateTimeZone('UTC');
+                $dtStart->setTimezone($utc);
+                $dtEnd->setTimezone($utc);
+            } else {
+                // Without this flag iCalcreator infers TZID from the DateTime.
+                $dtStartParams[\Kigkonsult\Icalcreator\IcalInterface::ISLOCALTIME] = true;
+                $dtEndParams[\Kigkonsult\Icalcreator\IcalInterface::ISLOCALTIME] = true;
             }
         }
 
-        $link = $uri->root() . JemHelperRoute::getEventRoute($event->slug);
-        $link = Route::_($link);
+        // Route the internal link before making it absolute; ICS is not HTML.
+        $link = Route::link(
+            'site',
+            JemHelperRoute::getEventRoute($event->slug),
+            false,
+            Route::TLS_IGNORE,
+            true
+        );
 
         $onlineMeetingUrl = self::getOnlineMeetingUrl($event);
         $onlineMeetingLabel = self::getOnlineMeetingLabel($event);
@@ -3571,21 +3922,6 @@ class JemHelper
 
         $description .= Text::_('COM_JEM_CATEGORY') . ': ' . implode(', ', $categories) . "\n";
         $description .= Text::_('COM_JEM_ICS_EVENT_LINK') . ': ' . $link . "\n";
-
-        $htmlDescription = '<html><body>';
-        $htmlDescription .= '<p>' . htmlspecialchars($event->title, ENT_QUOTES, 'UTF-8') . '</p>';
-
-        if ($onlineMeetingUrl !== '' && $includeOnlineMeetingInIcs && $includeOnlineMeetingInDescription) {
-            $htmlDescription .= '<p><strong>' . htmlspecialchars(Text::_('COM_JEM_ONLINE_MEETING'), ENT_QUOTES, 'UTF-8') . ':</strong> '
-                . '<a href="' . htmlspecialchars($onlineMeetingUrl, ENT_QUOTES, 'UTF-8') . '">'
-                . htmlspecialchars($onlineMeetingLabel, ENT_QUOTES, 'UTF-8') . '</a></p>';
-        }
-
-        $htmlDescription .= '<p><strong>' . htmlspecialchars(Text::_('COM_JEM_CATEGORY'), ENT_QUOTES, 'UTF-8') . ':</strong> '
-            . htmlspecialchars(implode(', ', $categories), ENT_QUOTES, 'UTF-8') . '</p>';
-        $htmlDescription .= '<p><strong>' . htmlspecialchars(Text::_('COM_JEM_ICS_EVENT_LINK'), ENT_QUOTES, 'UTF-8') . ':</strong> '
-            . '<a href="' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '</a></p>';
-        $htmlDescription .= '</body></html>';
 
         // location
         $hasAddressLocation = (isset($event->street) && trim((string) $event->street) !== '')
@@ -3631,20 +3967,34 @@ class JemHelper
         $e->setSummary($event->title);
         $e->setCategories(implode(', ', $categories));
         $e->setDtstart($dtStart, $dtStartParams);
-        $e->setDtend($dtEnd, $dtEndParams);
+        // RFC 5545 requires DTEND to be later than DTSTART.
+        if ($dtEnd > $dtStart) {
+            $e->setDtend($dtEnd, $dtEndParams);
+        }
+        // Plain text retains the event and meeting links for importers that
+        // do not accept optional conference or HTML-description properties.
         $e->setDescription($description);
-        $e->setXprop('X-ALT-DESC', $htmlDescription, array('FMTTYPE' => 'text/html'));
         if ($location !== '') {
             $e->setLocation($location);
         }
         if ($onlineMeetingUrl !== '' && $includeOnlineMeetingInIcs) {
-            $e->setConference($onlineMeetingUrl, array('FEATURE' => 'AUDIO,VIDEO', 'LABEL' => $onlineMeetingLabel));
+            // Preserve the structured-link option when the administrator
+            // intentionally disables the interoperable text fallback.
+            if (!$includeOnlineMeetingInDescription) {
+                $e->setConference($onlineMeetingUrl, array('FEATURE' => 'AUDIO,VIDEO', 'LABEL' => $onlineMeetingLabel));
+            }
 
             if ($onlineMeetingPlatform['key'] === 'teams') {
                 $e->setXprop('X-MICROSOFT-SKYPETEAMSMEETINGURL', $onlineMeetingUrl);
                 $e->setXprop('X-MICROSOFT-LOCATIONDISPLAYNAME', $onlineMeetingLabel);
                 $e->setXprop('X-MICROSOFT-CDO-ONLINEMEETINGINFORMATION', $onlineMeetingUrl);
             }
+        }
+        $eventStatus = strtolower(trim((string) ($event->event_status ?? '')));
+        if ($eventStatus === 'cancelled') {
+            $e->setStatus(\Kigkonsult\Icalcreator\IcalInterface::CANCELLED);
+        } elseif ($eventStatus === 'postponed') {
+            $e->setStatus(\Kigkonsult\Icalcreator\IcalInterface::TENTATIVE);
         }
         $e->setUrl($link);
         $e->setUid('event' . $event->id . '@' . $sitename);
@@ -4206,6 +4556,7 @@ class JemHelper
         $templateName = $app->getTemplate();
         $css = self::getModuleLayoutName($css);
         $filestyle = $css . '.css';
+        $legacyFilestyle = JemModuleCssOverride::getLegacyFileName($module, $css);
         $asset = $module . ($css ? '.' . $css : '');
         $styleUri = '';
 
@@ -4217,9 +4568,21 @@ class JemHelper
         else if (file_exists(JPATH_SITE . '/templates/' . $templateName . '/html/' . $module . '/' . $filestyle)) {
             $styleUri = 'templates/' . $templateName . '/html/'. $module . '/' . $filestyle;
         }
+        //Temporarily support template overrides that still use pre-JEM 5 filenames.
+        else if ($legacyFilestyle !== '' && file_exists(JPATH_SITE . '/templates/' . $templateName . '/css/' . $module . '/' . $legacyFilestyle)) {
+            $styleUri = 'templates/' . $templateName . '/css/'. $module . '/' . $legacyFilestyle;
+        }
+        //Temporarily support the legacy template HTML override location and filename.
+        else if ($legacyFilestyle !== '' && file_exists(JPATH_SITE . '/templates/' . $templateName . '/html/' . $module . '/' . $legacyFilestyle)) {
+            $styleUri = 'templates/' . $templateName . '/html/'. $module . '/' . $legacyFilestyle;
+        }
         //Search in media folder
         else if (file_exists(JPATH_SITE . '/media/' . $module . '/css/' . $filestyle)) {
             $styleUri = 'media/' . $module . '/css/' . $filestyle;
+        }
+        //Temporarily support custom module media overrides with pre-JEM 5 filenames.
+        else if ($legacyFilestyle !== '' && file_exists(JPATH_SITE . '/media/' . $module . '/css/' . $legacyFilestyle)) {
+            $styleUri = 'media/' . $module . '/css/' . $legacyFilestyle;
         }
         //Search in the module
         else if (file_exists(JPATH_SITE . '/modules/' . $module . '/tmpl/' . $filestyle)) {

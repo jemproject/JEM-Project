@@ -11,10 +11,8 @@ defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Router\Route;
 use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\HTML\HTMLHelper;
 
@@ -22,6 +20,7 @@ require_once(JPATH_SITE.'/components/com_jem/helpers/route.php');
 require_once(JPATH_SITE.'/components/com_jem/helpers/helper.php');
 require_once(JPATH_SITE.'/components/com_jem/factory.php');
 require_once(JPATH_SITE.'/components/com_jem/classes/output.class.php');
+require_once(JPATH_SITE.'/components/com_jem/classes/maillocation.class.php');
 
 
 class plgJemMailer extends CMSPlugin
@@ -89,7 +88,6 @@ class plgJemMailer extends CMSPlugin
             return true;
         }
 
-        $uri      = Uri::getInstance();
         $user     = JemFactory::getUser();
         $userid   = $user->get('id');
         $username = empty($this->_UseLoginName) ? $user->name : $user->username;
@@ -106,7 +104,7 @@ class plgJemMailer extends CMSPlugin
         $case_when .= ' ELSE ';
         $case_when .= $id.' END as slug';
 
-        $query->select(array('a.id', 'a.title', 'a.alias', 'a.article_id', 'a.attribs', 'a.introtext', 'a.fulltext', 'a.dates', 'a.times', 'a.locid', 'a.published', 'a.created', 'a.modified', 'a.created_by',
+        $query->select(array('a.id', 'a.title', 'a.alias', 'a.article_id', 'a.attribs', 'a.introtext', 'a.fulltext', 'a.dates', 'a.times', 'a.locid', 'a.published', 'a.publish_up', 'a.publish_down', 'a.event_status', 'a.created', 'a.modified', 'a.created_by',
             'a.online_meeting_url', 'a.online_meeting_label',
             'r.waiting', $case_when, 'r.uid', 'r.status', 'r.comment', 'r.places'));
         $query->select($query->concatenate(array('a.introtext', 'a.fulltext')).' AS text');
@@ -119,6 +117,17 @@ class plgJemMailer extends CMSPlugin
         $db->setQuery($query);
         if (is_null($event = $db->loadObject())) {
             return false;
+        }
+        if ((int) $event->status === 0) {
+            require_once JPATH_SITE . '/components/com_jem/classes/registrationaccesspolicy.class.php';
+            if (JemRegistrationAccessPolicy::invitationEventMessage($event) !== '') {
+                return false;
+            }
+            require_once JPATH_SITE . '/components/com_jem/classes/invitationaccess.class.php';
+            if ((int) $event->uid > 0
+                && (new JemInvitationAccess($db))->message((int) $event->id, (int) $event->uid) !== '') {
+                return false;
+            }
         }
         $this->_applyAssociatedArticleContent($event);
         $this->_formatEventMailDateTime($event);
@@ -134,15 +143,23 @@ class plgJemMailer extends CMSPlugin
         }
 
         //create link to event
-        $link = $this->_appendOnlineMeetingInfo(Route::_($uri->root() . JEMHelperRoute::getEventRoute($event->slug), false), $event);
+        $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
 
-        // Strip tags/scripts, etc. from description and comment
+        // Strip tags/scripts, etc. from description
         $text_description = OutputFilter::cleanText($event->text);
-        $comment = empty($event->comment) ? false : OutputFilter::cleanText($event->comment);
+        $comment = (string) ($event->comment ?? '');
+        $hasComment = $comment !== '';
 
         $recipients = $this->_getRecipients($send_to, array('user'), $event->id, $event->created_by, $attendeeid);
 
         $waiting = $event->waiting ? '_WAITING' : '';
+
+        // A selected-user resend cannot succeed without a valid recipient.
+        if ($userOnly && !$this->_normaliseEmailList((array) ($recipients['user'] ?? array()))) {
+            return false;
+        }
+
+        $deliveryResult = true;
 
         #####################
         ## SENDMAIL - USER ##
@@ -155,50 +172,50 @@ class plgJemMailer extends CMSPlugin
                 case -1: // not attanding
                     $txt_subject = 'PLG_JEM_MAILER_USER_REG_NOT_ATTEND_SUBJECT';
                     if ($attendeeid != $userid) {
-                        $txt_body = 'PLG_JEM_MAILER_USER_REG_ONBEHALF_NOT_ATTEND_BODY_' . ($comment ? 'B' : 'A');
+                        $txt_body = 'PLG_JEM_MAILER_USER_REG_ONBEHALF_NOT_ATTEND_BODY_' . ($hasComment ? 'B' : 'A');
                     } else {
-                        $txt_body = 'PLG_JEM_MAILER_USER_REG_NOT_ATTEND_BODY_' . ($comment ? 'A' : '9');
+                        $txt_body = 'PLG_JEM_MAILER_USER_REG_NOT_ATTEND_BODY_' . ($hasComment ? 'A' : '9');
                     }
                     break;
                 case  1: // attending
                     $txt_subject = 'PLG_JEM_MAILER_USER_REG'.$waiting.'_SUBJECT';
                     if ($attendeeid != $userid) {
-                        $txt_body = 'PLG_JEM_MAILER_USER_REG_ONBEHALF'.$waiting.'_BODY_' . ($comment ? 'B' : 'A');
+                        $txt_body = 'PLG_JEM_MAILER_USER_REG_ONBEHALF'.$waiting.'_BODY_' . ($hasComment ? 'B' : 'A');
                     } else {
-                        $txt_body = 'PLG_JEM_MAILER_USER_REG'.$waiting.'_BODY_' . ($comment ? 'A' : '9');
+                        $txt_body = 'PLG_JEM_MAILER_USER_REG'.$waiting.'_BODY_' . ($hasComment ? 'A' : '9');
                     }
                     break;
                 case  0: // invited, not answered yet
                     if ($attendeeid != $userid) {
                         $txt_subject = 'PLG_JEM_MAILER_USER_REG_INVITATION_SUBJECT';
-                        $txt_body = 'PLG_JEM_MAILER_USER_REG_INVITATION_BODY_' . ($comment ? 'B' : 'A');
+                        $txt_body = 'PLG_JEM_MAILER_USER_REG_INVITATION_BODY_' . ($hasComment ? 'B' : 'A');
                     } else {
                         $txt_subject = 'PLG_JEM_MAILER_USER_REG_INVITATION_SUBJECT';
-                        $txt_body = 'PLG_JEM_MAILER_USER_REG_SELF_INVITATION_BODY_' . ($comment ? 'A' : '9');
+                        $txt_body = 'PLG_JEM_MAILER_USER_REG_SELF_INVITATION_BODY_' . ($hasComment ? 'A' : '9');
                     }
                     break;
                 default: // defensive fallback for an unexpected stored status
                     $txt_subject = 'PLG_JEM_MAILER_USER_REG_UNKNOWN_SUBJECT';
-                    $txt_body = 'PLG_JEM_MAILER_USER_REG_UNKNOWN_BODY_' . ($comment ? 'A' : '9');
+                    $txt_body = 'PLG_JEM_MAILER_USER_REG_UNKNOWN_BODY_' . ($hasComment ? 'A' : '9');
                     $bodyUsesActor = false;
                     break;
             }
             $data->subject = Text::sprintf($txt_subject, $this->_SiteName);
             if ($bodyUsesActor) {
-                if ($comment) {
-                    $data->body = Text::sprintf($txt_body, $attendeename, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $text_description, $link, $this->_SiteName);
+                if ($hasComment) {
+                    $data->body = $this->_formatEventMailBody($txt_body, 6, $attendeename, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $text_description, $link, $this->_SiteName);
                 } else {
-                    $data->body = Text::sprintf($txt_body, $attendeename, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $text_description, $link, $this->_SiteName);
+                    $data->body = $this->_formatEventMailBody($txt_body, 5, $attendeename, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $text_description, $link, $this->_SiteName);
                 }
             } else {
-                if ($comment) {
-                    $data->body = Text::sprintf($txt_body, $attendeename, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $text_description, $link, $this->_SiteName);
+                if ($hasComment) {
+                    $data->body = $this->_formatEventMailBody($txt_body, 5, $attendeename, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $text_description, $link, $this->_SiteName);
                 } else {
-                    $data->body = Text::sprintf($txt_body, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $text_description, $link, $this->_SiteName);
+                    $data->body = $this->_formatEventMailBody($txt_body, 4, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $text_description, $link, $this->_SiteName);
                 }
             }
             $data->receivers = $recipients['user'];
-            $this->_mailer($data);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
         #############################
@@ -212,53 +229,53 @@ class plgJemMailer extends CMSPlugin
                 case -1: // not attanding
                     $txt_subject = 'PLG_JEM_MAILER_ADMIN_REG_NOT_ATTEND_SUBJECT';
                     if ($attendeeid != $userid) {
-                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_ONBEHALF_NOT_ATTEND_BODY_' . ($comment ? 'A' : '9');
+                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_ONBEHALF_NOT_ATTEND_BODY_' . ($hasComment ? 'A' : '9');
                     } else {
-                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_NOT_ATTEND_BODY_' . ($comment ? '9' : '8');
+                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_NOT_ATTEND_BODY_' . ($hasComment ? '9' : '8');
                     }
                     break;
                 case  1: // attending
                     $txt_subject = 'PLG_JEM_MAILER_ADMIN_REG'.$waiting.'_SUBJECT';
                     if ($attendeeid != $userid) {
-                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_ONBEHALF'.$waiting.'_BODY_' . ($comment ? 'A' : '9');
+                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_ONBEHALF'.$waiting.'_BODY_' . ($hasComment ? 'A' : '9');
                     } else {
-                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG'.$waiting.'_BODY_' . ($comment ? '9' : '8');
+                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG'.$waiting.'_BODY_' . ($hasComment ? '9' : '8');
                     }
                     break;
                 case  0: // invited, not answered yet
                     if ($attendeeid != $userid) {
                         $txt_subject = 'PLG_JEM_MAILER_ADMIN_REG_INVITATION_SUBJECT';
-                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_INVITATION_BODY_' . ($comment ? 'A' : '9');
+                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_INVITATION_BODY_' . ($hasComment ? 'A' : '9');
                     } else {
                         $txt_subject = 'PLG_JEM_MAILER_ADMIN_REG_INVITATION_SUBJECT';
-                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_SELF_INVITATION_BODY_' . ($comment ? '9' : '8');
+                        $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_SELF_INVITATION_BODY_' . ($hasComment ? '9' : '8');
                     }
                     break;
                 default: // defensive fallback for an unexpected stored status
                     $txt_subject = 'PLG_JEM_MAILER_ADMIN_REG_UNKNOWN_SUBJECT';
-                    $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_UNKNOWN_BODY_' . ($comment ? '9' : '8');
+                    $txt_body = 'PLG_JEM_MAILER_ADMIN_REG_UNKNOWN_BODY_' . ($hasComment ? '9' : '8');
                     $bodyUsesActor = false;
                     break;
             }
             $data->subject = Text::sprintf($txt_subject, $this->_SiteName);
             if ($bodyUsesActor) {
-                if ($comment) {
-                    $data->body = Text::sprintf($txt_body, $attendeename, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $link, $this->_SiteName);
+                if ($hasComment) {
+                    $data->body = $this->_formatEventMailBody($txt_body, 6, $attendeename, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $link, $this->_SiteName);
                 } else {
-                    $data->body = Text::sprintf($txt_body, $attendeename, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $link, $this->_SiteName);
+                    $data->body = $this->_formatEventMailBody($txt_body, 5, $attendeename, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $link, $this->_SiteName);
                 }
             } else {
-                if ($comment) {
-                    $data->body = Text::sprintf($txt_body, $attendeename, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $link, $this->_SiteName);
+                if ($hasComment) {
+                    $data->body = $this->_formatEventMailBody($txt_body, 5, $attendeename, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $link, $this->_SiteName);
                 } else {
-                    $data->body = Text::sprintf($txt_body, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $link, $this->_SiteName);
+                    $data->body = $this->_formatEventMailBody($txt_body, 4, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, ($event->status<0?$registration:$event->places), $link, $this->_SiteName);
                 }
             }
             $data->recipients = $recipients['all'];
-            $this->_mailer($data);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
-        return true;
+        return $deliveryResult;
     }
 
     /**
@@ -266,29 +283,31 @@ class plgJemMailer extends CMSPlugin
      *
      * @access public
      * @param  int  $register_id  Integer Registration record identifier
+     * @param  bool $userOnly Notify only the selected reservation owner.
      * @return boolean
      *
      */
-    public function onUserOnOffWaitinglist($register_id)
+    public function onUserOnOffWaitinglist($register_id, $userOnly = false)
     {
         ####################
         ## DEFINING ARRAY ##
         ####################
 
-        $send_to = array(
-            'user'     => $this->params->get('reg_mail_user_onoff', '1'),
-            'admin'    => $this->params->get('reg_mail_admin_onoff', '1'),
-            'creator'  => $this->params->get('reg_mail_creator_onoff', '0'),
-            'category' => $this->params->get('reg_mail_category_onoff', '0'),
-            'group'    => $this->params->get('reg_mail_group_onoff', '0'),
-        );
+        $send_to = $userOnly
+            ? array('user' => 1, 'admin' => 0, 'creator' => 0, 'category' => 0, 'group' => 0)
+            : array(
+                'user'     => $this->params->get('reg_mail_user_onoff', '1'),
+                'admin'    => $this->params->get('reg_mail_admin_onoff', '1'),
+                'creator'  => $this->params->get('reg_mail_creator_onoff', '0'),
+                'category' => $this->params->get('reg_mail_category_onoff', '0'),
+                'group'    => $this->params->get('reg_mail_group_onoff', '0'),
+            );
 
         // skip if processing not needed
         if (!array_filter($send_to)) {
             return true;
         }
 
-        $uri = Uri::getInstance();
 
         // get data
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -323,12 +342,19 @@ class plgJemMailer extends CMSPlugin
         $attendeename = empty($this->_UseLoginName) ? $attendee->name : $attendee->username;
 
         // create link to event
-        $link = $this->_appendOnlineMeetingInfo(Route::_($uri->root() . JEMHelperRoute::getEventRoute($event->slug), false), $event);
+        $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
 
         // Strip tags/scripts, etc. from description
         $text_description = OutputFilter::cleanText($event->text);
 
         $recipients = $this->_getRecipients($send_to, array('user'), $event->id, $event->created_by, $attendee->get('id'));
+
+        // A selected-user resend cannot succeed without a valid recipient.
+        if ($userOnly && !$this->_normaliseEmailList((array) ($recipients['user'] ?? array()))) {
+            return false;
+        }
+
+        $deliveryResult = true;
 
         #####################
         ## SENDMAIL - USER ##
@@ -339,9 +365,9 @@ class plgJemMailer extends CMSPlugin
             $txt_subject     = $event->waiting ? 'PLG_JEM_MAILER_USER_REG_ON_WAITING_SUBJECT' : 'PLG_JEM_MAILER_USER_REG_ON_ATTENDING_SUBJECT';
             $data->subject   = Text::sprintf($txt_subject, $this->_SiteName);
             $txt_body        = $event->waiting ? 'PLG_JEM_MAILER_USER_REG_ON_WAITING_BODY_9' : 'PLG_JEM_MAILER_USER_REG_ON_ATTENDING_BODY_9';
-            $data->body      = Text::sprintf($txt_body, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, $event->places, $text_description, $link, $this->_SiteName);
+            $data->body      = $this->_formatEventMailBody($txt_body, 4, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, $event->places, $text_description, $link, $this->_SiteName);
             $data->receivers = $recipients['user'];
-            $this->_mailer($data);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
         #############################
@@ -353,12 +379,12 @@ class plgJemMailer extends CMSPlugin
             $txt_subject      = $event->waiting ? 'PLG_JEM_MAILER_ADMIN_REG_ON_WAITING_SUBJECT' : 'PLG_JEM_MAILER_ADMIN_REG_ON_ATTENDING_SUBJECT';
             $data->subject    = Text::sprintf($txt_subject, $this->_SiteName);
             $txt_body         = $event->waiting ? 'PLG_JEM_MAILER_ADMIN_REG_ON_WAITING_BODY_8' : 'PLG_JEM_MAILER_ADMIN_REG_ON_ATTENDING_BODY_8';
-            $data->body       = Text::sprintf($txt_body, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, $event->places, $link, $this->_SiteName);
+            $data->body       = $this->_formatEventMailBody($txt_body, 4, $attendeename, $event->title, $event->dates, $event->times, $event->venue, $event->city, $event->places, $link, $this->_SiteName);
             $data->recipients = $recipients['all'];
-            $this->_mailer($data);
+            $deliveryResult = $this->_mailer($data) && $deliveryResult;
         }
 
-        return true;
+        return $deliveryResult;
     }
 
     /**
@@ -390,7 +416,6 @@ class plgJemMailer extends CMSPlugin
             return true;
         }
 
-        $uri = Uri::getInstance();
 
         $user     = JemFactory::getUser();
         $userid   = $user->get('id');
@@ -449,11 +474,12 @@ class plgJemMailer extends CMSPlugin
         }
 
         // create link to event
-        $link = $this->_appendOnlineMeetingInfo(Route::_($uri->root() . JEMHelperRoute::getEventRoute($event->slug), false), $event);
+        $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
 
         // Strip tags/scripts, etc. from description
         $text_description = OutputFilter::cleanText($event->text);
-        $comment = empty($event->comment) ? false : OutputFilter::cleanText($event->comment);
+        $comment = (string) ($event->comment ?? '');
+        $hasComment = $comment !== '';
 
         $recipients = $this->_getRecipients($send_to, array('user'), $event->id, $event->created_by, $attendeeid);
 
@@ -465,16 +491,16 @@ class plgJemMailer extends CMSPlugin
             $data            = new stdClass();
             $data->subject   = Text::sprintf('PLG_JEM_MAILER_USER_UNREG_SUBJECT', $this->_SiteName);
             if ($attendeeid != $userid) {
-                if ($comment) {
-                    $data->body  = Text::sprintf('PLG_JEM_MAILER_USER_UNREG_ONBEHALF_BODY_B', $attendeename, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $text_description, $link, $this->_SiteName);
+                if ($hasComment) {
+                    $data->body  = $this->_formatEventMailBody('PLG_JEM_MAILER_USER_UNREG_ONBEHALF_BODY_B', 6, $attendeename, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $text_description, $link, $this->_SiteName);
                 } else {
-                    $data->body  = Text::sprintf('PLG_JEM_MAILER_USER_UNREG_ONBEHALF_BODY_A', $attendeename, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $text_description, $link, $this->_SiteName);
+                    $data->body  = $this->_formatEventMailBody('PLG_JEM_MAILER_USER_UNREG_ONBEHALF_BODY_A', 5, $attendeename, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $text_description, $link, $this->_SiteName);
                 }
             } else {
-                if ($comment) {
-                    $data->body  = Text::sprintf('PLG_JEM_MAILER_USER_UNREG_BODY_A', $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $text_description, $link, $this->_SiteName);
+                if ($hasComment) {
+                    $data->body  = $this->_formatEventMailBody('PLG_JEM_MAILER_USER_UNREG_BODY_A', 5, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $text_description, $link, $this->_SiteName);
                 } else {
-                    $data->body  = Text::sprintf('PLG_JEM_MAILER_USER_UNREG_BODY_9', $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $text_description, $link, $this->_SiteName);
+                    $data->body  = $this->_formatEventMailBody('PLG_JEM_MAILER_USER_UNREG_BODY_9', 4, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $text_description, $link, $this->_SiteName);
                 }
             }
             $data->receivers = $recipients['user'];
@@ -489,16 +515,16 @@ class plgJemMailer extends CMSPlugin
             $data             = new stdClass();
             $data->subject    = Text::sprintf('PLG_JEM_MAILER_ADMIN_UNREG_SUBJECT', $this->_SiteName);
             if ($attendeeid != $userid) {
-                if ($comment) {
-                    $data->body   = Text::sprintf('PLG_JEM_MAILER_ADMIN_UNREG_ONBEHALF_BODY_A', $attendeename, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $link, $this->_SiteName);
+                if ($hasComment) {
+                    $data->body   = $this->_formatEventMailBody('PLG_JEM_MAILER_ADMIN_UNREG_ONBEHALF_BODY_A', 6, $attendeename, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $link, $this->_SiteName);
                 } else {
-                    $data->body   = Text::sprintf('PLG_JEM_MAILER_ADMIN_UNREG_ONBEHALF_BODY_9', $attendeename, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $link, $this->_SiteName);
+                    $data->body   = $this->_formatEventMailBody('PLG_JEM_MAILER_ADMIN_UNREG_ONBEHALF_BODY_9', 5, $attendeename, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $link, $this->_SiteName);
                 }
             } else {
-                if ($comment) {
-                    $data->body   = Text::sprintf('PLG_JEM_MAILER_ADMIN_UNREG_BODY_9', $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $link, $this->_SiteName);
+                if ($hasComment) {
+                    $data->body   = $this->_formatEventMailBody('PLG_JEM_MAILER_ADMIN_UNREG_BODY_9', 5, $username, $comment, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $link, $this->_SiteName);
                 } else {
-                    $data->body   = Text::sprintf('PLG_JEM_MAILER_ADMIN_UNREG_BODY_8', $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $link, $this->_SiteName);
+                    $data->body   = $this->_formatEventMailBody('PLG_JEM_MAILER_ADMIN_UNREG_BODY_8', 4, $username, $event->title, $event->dates, $event->times, $event->venue, $event->city, $registration->places, $link, $this->_SiteName);
                 }
             }
             $data->recipients = $recipients['all'];
@@ -566,7 +592,6 @@ class plgJemMailer extends CMSPlugin
             return true;
         }
 
-        $uri = Uri::getInstance();
 
         $user     = JemFactory::getUser();
         $userid   = $user->get('id');
@@ -584,7 +609,7 @@ class plgJemMailer extends CMSPlugin
         $case_when .= ' ELSE ';
         $case_when .= $id.' END as slug';
 
-        $query->select(array('a.id', 'a.title', 'a.alias', 'a.article_id', 'a.attribs', 'a.introtext', 'a.fulltext', 'a.dates', 'a.times', 'a.locid', 'a.published', 'a.created', 'a.modified', 'a.created_by', 'a.online_meeting_url', 'a.online_meeting_label'));
+        $query->select(array('a.id', 'a.event_status', 'a.title', 'a.alias', 'a.article_id', 'a.attribs', 'a.introtext', 'a.fulltext', 'a.dates', 'a.times', 'a.locid', 'a.published', 'a.created', 'a.modified', 'a.created_by', 'a.online_meeting_url', 'a.online_meeting_label'));
         $query->select($query->concatenate(array('a.introtext', 'a.fulltext')).' AS text');
         $query->select(array('v.venue', 'v.city'));
         $query->select($case_when);
@@ -600,7 +625,7 @@ class plgJemMailer extends CMSPlugin
         $this->_formatEventMailDateTime($event);
 
         // Link for event
-        $link = Route::_($uri->root() . JEMHelperRoute::getEventRoute($event->slug), false);
+        $link = JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug));
 
         // Strip tags/scripts, etc. from description
         $text_description = OutputFilter::cleanText($event->text);
@@ -629,6 +654,8 @@ class plgJemMailer extends CMSPlugin
                 break;
         }
 
+        $adminstate = $this->_appendEventStatusInfo($adminstate, $event);
+        $userstate  = $this->_appendEventStatusInfo($userstate, $event);
         $adminstate = $this->_appendOnlineMeetingInfo($adminstate, $event);
         $userstate  = $this->_appendOnlineMeetingInfo($userstate, $event);
 
@@ -647,11 +674,11 @@ class plgJemMailer extends CMSPlugin
             if ($is_new) {
                 $created = HTMLHelper::_('date', $event->created, Text::_('DATE_FORMAT_LC2'));
                 $data->subject = Text::sprintf('PLG_JEM_MAILER_NEW_USER_EVENT_MAIL', $this->_SiteName, $event->title);
-                $data->body = Text::sprintf('PLG_JEM_MAILER_USER_MAIL_NEW_EVENT_9', $username, $created, $event->title, $event->dates, $event->times, $event->venue, $event->city, $text_description, $userstate);
+                $data->body = $this->_formatEventMailBody('PLG_JEM_MAILER_USER_MAIL_NEW_EVENT_9', 5, $username, $created, $event->title, $event->dates, $event->times, $event->venue, $event->city, $text_description, $userstate);
             } else {
                 $modified = HTMLHelper::_('date', $event->modified, Text::_('DATE_FORMAT_LC2'));
                 $data->subject = Text::sprintf('PLG_JEM_MAILER_EDIT_USER_EVENT_MAIL', $this->_SiteName, $event->title);
-                $data->body = Text::sprintf('PLG_JEM_MAILER_USER_MAIL_EDIT_EVENT_9', $username, $modified, $event->title, $event->dates, $event->times, $event->venue, $event->city, $text_description, $userstate);
+                $data->body = $this->_formatEventMailBody('PLG_JEM_MAILER_USER_MAIL_EDIT_EVENT_9', 5, $username, $modified, $event->title, $event->dates, $event->times, $event->venue, $event->city, $text_description, $userstate);
             }
 
             $data->receivers = $recipients['user'];
@@ -668,11 +695,11 @@ class plgJemMailer extends CMSPlugin
             if ($is_new) {
                 $created = HTMLHelper::_('date', $event->created, Text::_('DATE_FORMAT_LC2'));
                 $data->subject = Text::sprintf('PLG_JEM_MAILER_NEW_EVENT_MAIL', $this->_SiteName, $event->title);
-                $data->body = Text::sprintf('PLG_JEM_MAILER_NEW_EVENT_9', $username, $created, $event->title, $event->dates, $event->times, $event->venue, $event->city, $text_description, $adminstate);
+                $data->body = $this->_formatEventMailBody('PLG_JEM_MAILER_NEW_EVENT_9', 5, $username, $created, $event->title, $event->dates, $event->times, $event->venue, $event->city, $text_description, $adminstate);
             } else {
                 $modified = HTMLHelper::_('date', $event->modified, Text::_('DATE_FORMAT_LC2'));
                 $data->subject = Text::sprintf('PLG_JEM_MAILER_EDIT_EVENT_MAIL', $this->_SiteName, $event->title);
-                $data->body = Text::sprintf('PLG_JEM_MAILER_EDIT_EVENT_9', $username, $modified, $event->title, $event->dates, $event->times, $event->venue, $event->city, $text_description, $adminstate);
+                $data->body = $this->_formatEventMailBody('PLG_JEM_MAILER_EDIT_EVENT_9', 5, $username, $modified, $event->title, $event->dates, $event->times, $event->venue, $event->city, $text_description, $adminstate);
             }
 
             $data->recipients = $recipients['all'];
@@ -709,7 +736,6 @@ class plgJemMailer extends CMSPlugin
             return true;
         }
 
-        $uri = Uri::getInstance();
 
         $user     = JemFactory::getUser();
         $userid   = $user->get('id');
@@ -739,7 +765,7 @@ class plgJemMailer extends CMSPlugin
         # at this point we do have a result
 
         // Define link for venue
-        $link = Route::_($uri->root().JEMHelperRoute::getVenueRoute($venue->slug), false);
+        $link = JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getVenueRoute($venue->slug));
 
         // Define published-state message
         $adminstate = $venue->published ? Text::sprintf('PLG_JEM_MAILER_VENUE_PUBLISHED', $link) : Text::_('PLG_JEM_MAILER_VENUE_UNPUBLISHED');
@@ -801,6 +827,26 @@ class plgJemMailer extends CMSPlugin
         }
 
         return true;
+    }
+
+    /**
+     * Include the current lifecycle status in configured event edit notifications.
+     *
+     * @param string $text Existing publication message.
+     * @param object $event Saved event data.
+     * @return string Plain notification text with a translated event status.
+     */
+    private function _appendEventStatusInfo($text, $event)
+    {
+        $status = strtolower(trim((string) ($event->event_status ?? 'scheduled')));
+        if (!in_array($status, array('scheduled', 'cancelled', 'postponed', 'rescheduled', 'moved_online'), true)) {
+            $status = 'scheduled';
+        }
+
+        return $text . "\n" . Text::sprintf(
+            'PLG_JEM_MAILER_EVENT_STATUS_LINE',
+            Text::_('PLG_JEM_MAILER_EVENT_STATUS_' . strtoupper($status))
+        );
     }
 
     /**
@@ -907,6 +953,19 @@ class plgJemMailer extends CMSPlugin
         }
 
         return $label;
+    }
+
+    /**
+     * Format an event notification while omitting absent physical-location details.
+     *
+     * @param string $key Translated notification body key.
+     * @param int $venueIndex Zero-based venue argument index; city follows it.
+     * @param mixed ...$arguments Existing positional notification values.
+     * @return string Body with other translation arguments preserved.
+     */
+    private function _formatEventMailBody(string $key, int $venueIndex, ...$arguments): string
+    {
+        return JemMailLocation::renderLegacy(Text::_($key), $arguments, $venueIndex);
     }
 
     /**
@@ -1206,7 +1265,7 @@ class plgJemMailer extends CMSPlugin
                 }
             }
 
-            return true;
+            return empty($sent['failed']);
         }
         # $data->recipients contains email addresses as array keys with cause(s) as value
         elseif (isset($data->recipients) && is_array($data->recipients)) {
@@ -1252,7 +1311,7 @@ class plgJemMailer extends CMSPlugin
                 $app->enqueueMessage(Text::sprintf('PLG_JEM_MAILER_MAILS_NOT_SENT_1', $sent['failed']), 'notice');
             }
 
-            return true;
+            return empty($sent['failed']);
         }
         else {
             return false;
@@ -1266,7 +1325,7 @@ class plgJemMailer extends CMSPlugin
      * @access  private
      * @param   string  $recipient  mail recipient
      * @param   string  $subject    mail subject
-     * @param   string  $body       mail body
+     * @param   string  $body       plain-text mail body
      * @return  boolean true on success, false on error
      */
     private function _send($recipient, $subject, $body)
@@ -1288,7 +1347,7 @@ class plgJemMailer extends CMSPlugin
             if ($this->params->get('send_html','0')== 1) {
                 $mail->isHTML(true);
                 $mail->Encoding = 'base64';
-                $body_html = nl2br ($body);
+                $body_html = nl2br(htmlspecialchars($body, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
                 $mail->setBody($body_html);
             } else {
                 $mail->setBody($body);

@@ -101,7 +101,7 @@ class JemViewAttendees extends JemAdminView
      */
     protected function _displayprint($tpl = null)
     {
-        $rows = $this->get('Items');
+        $rows = $this->get('AllItems');
         $event = $this->get('Event');
 
         if (JemHelper::isValidDate($event->dates)) {
@@ -131,6 +131,9 @@ class JemViewAttendees extends JemAdminView
         ToolbarHelper::custom('attendees.setAttending', 'loop', 'loop', Text::_('COM_JEM_ATTENDEES_SETATTENDING'), true);
         if ($this->event->waitinglist) {
             ToolbarHelper::custom('attendees.setWaitinglist', 'loop', 'loop', Text::_('COM_JEM_ATTENDEES_SETWAITINGLIST'), true);
+        }
+        if ($this->event->waitinglist
+            || ((int) $this->waitingListStatus->waitingBefore > 0 && (int) $this->event->maxplaces > 0)) {
             ToolbarHelper::custom('attendees.promoteWaitingList', 'arrow-up', 'arrow-up', Text::_('COM_JEM_WAITINGLIST_PROMOTE_SELECTED'), true);
         }
         ToolbarHelper::custom('attendees.renotify', 'envelope', 'envelope', Text::_('COM_JEM_ATTENDEE_REGISTRATION_RENOTIFY_SELECTED'), true);

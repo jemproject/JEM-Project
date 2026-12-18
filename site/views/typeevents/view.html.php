@@ -7,6 +7,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -72,8 +74,8 @@ class JemViewTypeevents extends JemView
             $this->pagetitle     = $pagetitle;
             $this->pageclass_sfx = '';
             $this->print         = $print;
-            $this->print_link    = $uri->toString() . '?print=1&tmpl=component';
-            $this->pdf_link      = Route::_('index.php?option=com_jem&view=typeevents&id=' . (int) $requestedTypeId . '&format=raw&layout=pdf');
+            $this->print_link    = JemOutput::buildPrintLink(JemOutput::prepareExportLink($uri->toString(), true));
+            $this->pdf_link      = Route::_(JemOutput::prepareExportLink('index.php?option=com_jem&view=typeevents&id=' . (int) $requestedTypeId . '&format=raw&layout=pdf'));
             $this->archive_link  = $uri->toString();
             $this->task          = '';
 
@@ -96,8 +98,8 @@ class JemViewTypeevents extends JemView
         $noevents   = !$rows ? 1 : 0;
         $pagination = $this->get('Pagination');
 
-        $filter_order     = $app->getUserStateFromRequest('com_jem.typeevents.filter_order',     'filter_order',     'a.dates', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.typeevents.filter_order_Dir', 'filter_order_Dir', 'ASC',     'word');
+        $filter_order     = JemFilterInput::state($app, 'com_jem.typeevents.filter_order',     'filter_order',     'a.dates', 'cmd');
+        $filter_order_Dir = JemFilterInput::state($app, 'com_jem.typeevents.filter_order_Dir', 'filter_order_Dir', 'ASC',     'word');
 
         $lists                = array();
         $lists['order_Dir']   = $filter_order_Dir;
@@ -117,17 +119,19 @@ class JemViewTypeevents extends JemView
             $filters[] = HTMLHelper::_('select.option', '4', Text::_('COM_JEM_CATEGORY'));
         }
 
-        $filter_type = $app->getUserStateFromRequest('com_jem.typeevents.filter_type', 'filter_type', 0, 'int');
-        $search      = $app->getUserStateFromRequest('com_jem.typeevents.filter_search', 'filter_search', '', 'string');
+        $filter_type = JemFilterInput::state($app, 'com_jem.typeevents.filter_type', 'filter_type', 0, 'int');
+        $search      = JemFilterInput::state($app, 'com_jem.typeevents.filter_search', 'filter_search', '', 'string');
 
         $lists['filter'] = HTMLHelper::_('select.genericlist', $filters, 'filter_type',
             array('size' => '1', 'class' => 'form-select'), 'value', 'text', $filter_type);
         $lists['search'] = $search;
 
-        $typeName  = htmlspecialchars($typeObj->name, ENT_QUOTES, 'UTF-8');
+        // Keep plain text here; the heading template and document renderer escape their output.
+        $typeName  = (string) $typeObj->name;
         $pagetitle = Text::sprintf('COM_JEM_TYPEEVENTS_TITLE', $typeName);
 
-        $pathway->addItem($pagetitle);
+        // Match Pathway's ENT_COMPAT decoding; the breadcrumb module escapes the resulting text.
+        $pathway->addItem(htmlspecialchars($pagetitle, ENT_COMPAT, 'UTF-8'));
         $params->set('page_heading', $pagetitle);
 
         if ($app->get('sitename_pagetitles', 0) == 1) {
@@ -156,8 +160,8 @@ class JemViewTypeevents extends JemView
         $this->pagetitle     = $pagetitle;
         $this->pageclass_sfx = '';
         $this->print         = $print;
-        $this->print_link    = $uri->toString() . '?print=1&tmpl=component';
-        $this->pdf_link      = Route::_('index.php?option=com_jem&view=typeevents&id=' . (int) $typeObj->id . '&format=raw&layout=pdf');
+        $this->print_link    = JemOutput::buildPrintLink(JemOutput::prepareExportLink($uri->toString(), true));
+        $this->pdf_link      = Route::_(JemOutput::prepareExportLink('index.php?option=com_jem&view=typeevents&id=' . (int) $typeObj->id . '&format=raw&layout=pdf'));
         $this->archive_link  = $uri->toString();
         $this->task          = '';
 

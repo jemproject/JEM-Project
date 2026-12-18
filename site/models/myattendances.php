@@ -8,6 +8,11 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+require_once __DIR__ . '/../classes/listorder.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Pagination\Pagination;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
@@ -39,15 +44,7 @@ class JemModelMyattendances extends BaseDatabaseModel
 
         //get the number of events
 
-        /* Preserve limitstart when it is missing from the request. */
-        if ($app->input->getInt('limitstart', null) === null) {
-            $app->setUserState('com_jem.myattendances.limitstart', 0);
-        }
-
-        $limit      = $app->getUserStateFromRequest('com_jem.myattendances.limit', 'limit', $jemsettings->display_num, 'int');
-        $limitstart = $app->getUserStateFromRequest('com_jem.myattendances.limitstart', 'limitstart', 0, 'int');
-        // correct start value if required
-        $limitstart = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
+        [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.myattendances', $jemsettings->display_num);
 
         $this->setState('limit', $limit);
         $this->setState('limitstart', $limitstart);
@@ -140,13 +137,13 @@ class JemModelMyattendances extends BaseDatabaseModel
         $groupby = ' GROUP BY a.id';
 
         # Get Events from Database
-        $query = 'SELECT DISTINCT a.id AS eventid, a.id, a.dates, a.enddates, a.times, a.endtimes, a.title, a.alias, a.created, a.locid, a.published, '
+        $query = 'SELECT DISTINCT a.id AS eventid, a.id, a.dates, a.enddates, a.times, a.endtimes, a.title, a.alias, a.event_status, a.ticket_availability, a.timezone_mode, a.timezone, a.start_utc, a.end_utc, a.registra_from, a.registra_until, a.created, a.locid, a.published, '
                . ' a.recurrence_type, a.recurrence_first_id, a.series_id, a.series_order,'
                . ' a.access, a.attribs, a.article_id, a.checked_out, a.checked_out_time, a.contactid, a.created, a.created_by, a.created_by_alias, a.custom1, a.custom2, a.custom3, a.custom4, a.custom5, a.custom6, a.custom7, a.custom8, a.custom9, a.custom10, a.datimage, a.featured,'
                . ' a.fulltext, a.hits, a.introtext, a.language, a.maxplaces, a.maxbookeduser, a.minbookeduser, a.reservedplaces, r.places, a.metadata, a.meta_keywords, a.meta_description, a.modified, a.modified_by, a.registra, a.unregistra,'
                . ' a.recurrence_byday, a.recurrence_counter, a.recurrence_limit, a.recurrence_limit_date, a.recurrence_number, a.version,'
                . ' a.waitinglist, a.requestanswer, a.seriesbooking, a.singlebooking, r.status, r.waiting, r.comment,'
-               . ' l.id, l.venue, l.postalCode, l.city, l.state, l.country, l.url, l.published AS l_published,'
+               . ' l.venue, l.postalCode, l.city, l.state, l.country, l.url, l.published AS l_published,'
                . ' l.alias AS l_alias, l.checked_out AS l_checked_out, l.checked_out_time AS l_checked_out_time, l.created AS l_created, l.created_by AS l_createdby,'
                . ' l.custom1 AS l_custom1, l.custom2 AS l_custom2, l.custom3 AS l_custom3, l.custom4 AS l_custom4, l.custom5 AS l_custom5, l.custom6 AS l_custom6, l.custom7 AS l_custom7, l.custom8 AS l_custom8, l.custom9 AS l_custom9, l.custom10 AS l_custom10,'
                . ' l.id AS l_id, l.latitude, l.locdescription, l.locimage, l.longitude, l.map, l.meta_description AS l_meta_description, l.meta_keywords AS l_meta_keywords, l.modified AS l_modified, l.modified_by AS l_modified_by,'
@@ -177,17 +174,13 @@ class JemModelMyattendances extends BaseDatabaseModel
         $app  = Factory::getApplication();
         $task = $app->input->getCmd('task', '');
 
-        $filter_order = $app->getUserStateFromRequest('com_jem.myattendances.filter_order', 'filter_order', 'a.dates', 'cmd');
-        $filter_order = InputFilter::getInstance()->clean($filter_order, 'cmd');
-
-        // Reverse default order for dates in archive mode
-        $filter_order_DirDefault = 'ASC';
-        if (($task == 'archive') && ($filter_order == 'a.dates')) {
-            $filter_order_DirDefault = 'DESC';
-        }
-
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.myattendances.filter_order_Dir', 'filter_order_Dir', $filter_order_DirDefault, 'word');
-        $filter_order_Dir = InputFilter::getInstance()->clean($filter_order_Dir, 'word');
+        [$filter_order, $filter_order_Dir] = JemListOrder::resolve(
+            $app, 'com_jem.myattendances',
+            JemListOrder::eventFields() + ['r.status' => 'r.status', 'r.waiting' => 'r.waiting', 'r.places' => 'r.places'],
+            'a.dates', 'ASC', $task === 'archive'
+        );
+        $this->setState('list.ordering', $filter_order);
+        $this->setState('list.direction', $filter_order_Dir);
 
         $default_order_Dir    = ($task == 'archive') ? 'DESC' : 'ASC';
 
@@ -224,8 +217,8 @@ class JemModelMyattendances extends BaseDatabaseModel
         // Support Joomla access levels instead of single group id
         $levels   = $user->getAuthorisedViewLevels();
 
-        $filter   = $app->getUserStateFromRequest('com_jem.myattendances.filter', 'filter', 0, 'int');
-        $search   = $app->getUserStateFromRequest('com_jem.myattendances.filter_search', 'filter_search', '', 'string');
+        $filter   = JemFilterInput::state($app, 'com_jem.myattendances.filter', 'filter', 0, 'int');
+        $search   = JemFilterInput::state($app, 'com_jem.myattendances.filter_search', 'filter_search', '', 'string');
         $search   = $this->_db->escape(trim(StringHelper::strtolower($search)));
 
         $where = array();

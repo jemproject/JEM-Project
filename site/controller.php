@@ -116,6 +116,7 @@ class JemController extends BaseController
         if ($view) {
             // Do any specific processing by view.
             switch ($viewName) {
+                case 'annualcalendar':
                 case 'attendees':
                 case 'attendeeregistrations':
                 case 'calendar':
@@ -131,6 +132,7 @@ class JemController extends BaseController
                 case 'myattendances':
                 case 'myevents':
                 case 'myvenues':
+                case 'mytimeline':
                 case 'search':
                 case 'specialday':
                 case 'specialdays':

@@ -167,7 +167,8 @@ class JemModelSettings extends AdminModel
         $jinput = Factory::getApplication()->input;
         $varmetakey = $jinput->get('meta_keywords','','');
         $data['meta_keywords'] = implode(', ', array_filter($varmetakey));
-        $data['lastupdate'] = $jinput->get('lastupdate','',''); // 'lastupdate' indicates last cleanup etc., not when config as stored.
+        // Runtime bookkeeping is not administrator form input.
+        unset($data['lastupdate'], $data['runningupdate']);
         if ($jinput->exists('jem_custom_fields')) {
             $data['custom_fields_config'] = json_encode(JemCustomFields::normaliseConfig($jinput->get('jem_custom_fields', array(), 'array')));
         }
@@ -273,12 +274,16 @@ class JemModelSettings extends AdminModel
         if (empty($data['pdf_imageheight'])) {
             $data['pdf_imageheight'] = 40;
         }
-        if (!empty($data['pdf_enabled_views']) && is_array($data['pdf_enabled_views'])) {
-            $data['pdf_enabled_views'] = implode(',', array_unique(array_filter(array_map('trim', $data['pdf_enabled_views']))));
+        $pdfEnabledViews = $data['pdf_enabled_views'] ?? array();
+
+        if (!is_array($pdfEnabledViews)) {
+            $pdfEnabledViews = explode(',', (string) $pdfEnabledViews);
         }
-        if (empty($data['pdf_enabled_views'])) {
-            $data['pdf_enabled_views'] = 'annualcalendar,attendeeregistrations,calendar,categories,category,day,event,eventslist,eventsmap,myattendances,myevents,mytimeline,myvenues,specialdays,typeevents,typevenues,venue,venues,venueslist,venuesmap,weekcal';
-        }
+
+        $data['pdf_enabled_views'] = implode(
+            ',',
+            array_unique(array_filter(array_map('trim', $pdfEnabledViews)))
+        );
         $pdfDefaults = array(
             'pdf_paper_size' => 'A4',
             'pdf_orientation' => 'L',
@@ -298,6 +303,7 @@ class JemModelSettings extends AdminModel
             'pdf_base_font_size' => 8,
             'pdf_heading_font_size' => 12,
             'pdf_event_layout' => 'details',
+            'pdf_events_warning_threshold' => 100,
             'pdf_list_paper_size' => 'A4',
             'pdf_list_orientation' => 'P',
             'pdf_map_paper_size' => 'A4',
@@ -362,7 +368,7 @@ class JemModelSettings extends AdminModel
             $settings = Table::getInstance('Settings', 'JemTable');
 
             $fields = $settings->getFields();
-            if (!empty($fields)) {
+            if (!empty($fields) && $settings->load(1)) {
                 // Bind the form fields to the table
                 if (!$settings->bind($data,'')) {
                     $this->setError($settings->getError());
@@ -379,10 +385,6 @@ class JemModelSettings extends AdminModel
                     }
                     $meta_key .= $meta_keyword;
                 }
-
-                // binding the input fields (outside the jform)
-                $varlastupdate = $jinput->get('lastupdate','','');
-                $settings->lastupdate = $varlastupdate;
 
                 $settings->meta_keywords = $meta_key;
                 $settings->id = 1;

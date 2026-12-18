@@ -48,6 +48,20 @@ $renderMigrationCsvBlock = function ($id, $title, $description, $showColumnsText
             <div class="jem-import-columns-list"><?php echo implode(', ', $fields); ?></div>
         </details>
         <div class="jem-import-row jem-import-row-compact">
+            <?php if ($id !== 'catevents') : ?>
+                <div class="jem-import-field">
+                    <label for="import_author_<?php echo $id; ?>">
+                        <?php echo Text::_('COM_JEM_IMPORT_AUTHOR_LABEL'); ?>
+                        <span><?php echo Text::_('COM_JEM_IMPORT_AUTHOR_HELP'); ?></span>
+                    </label>
+                    <select name="import_author_<?php echo $id; ?>" id="import_author_<?php echo $id; ?>" class="form-select">
+                        <option value="0"><?php echo Text::_('COM_JEM_IMPORT_AUTHOR_SELECT'); ?></option>
+                        <?php foreach ($this->importAuthorOptions[$id] ?? array() as $author) : ?>
+                            <option value="<?php echo (int) $author->value; ?>"><?php echo htmlspecialchars($author->text, ENT_QUOTES, 'UTF-8'); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            <?php endif; ?>
             <div class="jem-import-field jem-import-field-replace">
                 <label for="<?php echo $id; ?>-replace">
                     <?php echo Text::_('COM_JEM_IMPORT_REPLACEIFEXISTS_LABEL'); ?>
@@ -141,7 +155,7 @@ $renderImportMappingBlock = function (array $preview, $inputName, array $jemFiel
     $profileTitle = (string) ($preview['profile_title'] ?? '');
     $staticName = preg_replace('/_mapping$/', '_static_values', $inputName);
 
-    if (!$sourceFields) {
+    if (!$sourceFields || !empty($preview['ics_review'])) {
         return;
     }
     ?>
@@ -598,7 +612,7 @@ if (!$venueCatalogEntry || JemImportCatalogHelper::getContext($venueCatalogEntry
 <?php if($this->progress->step > 1) : ?>
     <meta http-equiv="refresh" content="1; url=index.php?option=com_jem&amp;view=import&amp;task=import.eventlistimport&amp;step=<?php
     echo $this->progress->step; ?>&amp;table=<?php echo $this->progress->table; ?>&amp;current=<?php
-    echo $this->progress->current; ?>&amp;total=<?php echo $this->progress->total; ?>" />
+    echo $this->progress->current; ?>&amp;total=<?php echo $this->progress->total; ?>&amp;<?php echo Session::getFormToken(); ?>=1" />
 <?php endif; ?>
 
 <?php if (isset($this->sidebar)) : ?>
@@ -727,6 +741,22 @@ if (!$venueCatalogEntry || JemImportCatalogHelper::getContext($venueCatalogEntry
                                 <?php echo empty($this->externalImportPreview) ? Text::_('COM_JEM_IMPORT_EXTERNAL_PREVIEW') : Text::_('COM_JEM_IMPORT_EXTERNAL_REFRESH_PREVIEW'); ?>
                             </button>
                         </div>
+                        <p class="small"><?php echo Text::_('COM_JEM_IMPORT_EXTERNAL_DATE_TIME_HELP'); ?></p>
+                        <fieldset class="mb-3">
+                            <legend class="h6"><?php echo Text::_('COM_JEM_IMPORT_ICS_WINDOW'); ?></legend>
+                            <p><?php echo Text::_('COM_JEM_IMPORT_ICS_REVIEW_POLICY'); ?></p>
+                            <p class="small"><?php echo Text::_('COM_JEM_IMPORT_ICS_WINDOW_DESC'); ?></p>
+                            <div class="jem-import-fields">
+                                <div class="jem-import-field">
+                                    <label for="external_import_ics_from"><?php echo Text::_('COM_JEM_IMPORT_ICS_FROM'); ?></label>
+                                    <input type="date" id="external_import_ics_from" name="external_import_ics_from" class="form-control" value="<?php echo $this->escape($this->externalImportPreview['ics_from'] ?? ''); ?>" />
+                                </div>
+                                <div class="jem-import-field">
+                                    <label for="external_import_ics_to"><?php echo Text::_('COM_JEM_IMPORT_ICS_TO'); ?></label>
+                                    <input type="date" id="external_import_ics_to" name="external_import_ics_to" class="form-control" value="<?php echo $this->escape($this->externalImportPreview['ics_to'] ?? ''); ?>" />
+                                </div>
+                            </div>
+                        </fieldset>
                         <details class="jem-import-columns">
                             <summary><?php echo Text::_('COM_JEM_IMPORT_EXTERNAL_EVENTS_CSV_HELP_TITLE'); ?></summary>
                             <div class="mt-2">

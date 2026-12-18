@@ -22,10 +22,67 @@ use Joomla\String\StringHelper;
 class JemPdfView
 {
     /**
+     * Offer confirmation before loading/rendering a large Events List PDF.
+     *
+     * @param object $model Current filtered and access-controlled list model.
+     * @param string $title Resolved PDF title.
+     * @return bool True when the confirmation page replaced the PDF response.
+     */
+    public static function confirmEventsListExport($model, string $title): bool
+    {
+        require_once __DIR__ . '/pdfexportnotice.class.php';
+        if (JemPdfExportNotice::isConfirmed()) {
+            return false;
+        }
+
+        $settings = JemHelper::config();
+        $preview = JemPdfExportNotice::inspect($model, (int) ($settings->pdf_events_warning_threshold ?? JemPdfExportNotice::DEFAULT_THRESHOLD));
+        if ($preview === null) {
+            return false;
+        }
+
+        $pages = null;
+        // Leave room for Joomla and the preview renderer. This is only a preview
+        // safeguard, not an estimate of the memory required by the full document.
+        $limit = trim((string) ini_get('memory_limit'));
+        $bytes = (int) $limit;
+        $suffix = strtolower(substr($limit, -1));
+        if (in_array($suffix, ['g', 'm', 'k'], true)) {
+            $bytes *= 1024 ** (array_search($suffix, ['k', 'm', 'g'], true) + 1);
+        }
+        if (($bytes <= 0 || $bytes - memory_get_usage(true) >= 32 * 1024 * 1024) && JemPdf::isAvailable()) {
+            $paper = self::getProfilePaperSettings($settings, 'list');
+            $margins = JemPdf::fitSinglePageMargins(self::getMargins($settings), $paper['size']);
+            $pdf = JemPdf::createDocument($title, $paper['orientation'], $paper['size']);
+            $singlePage = JemPdf::prefersSinglePage($paper['size']);
+            $pdf->SetMargins($margins['left'], $margins['top'], $margins['right']);
+            $pdf->SetAutoPageBreak(!$singlePage, $singlePage ? 0 : $margins['bottom']);
+            $pdf->setPrintHeader(false);
+            $pdf->setPrintFooter(true);
+            $pdf->AddPage();
+            $sample = $preview['sample'];
+            $app = Factory::getApplication();
+            JemOutput::prepareViewEventStatuses($sample, $app->getParams(), 'eventslist', 'pdf');
+            $pdf->writeHTML(self::buildLinkedEventListHtml($title, $sample, $paper['size']), true, false, true, false, '');
+            $height = max(1, $pdf->getPageHeight() - $margins['top'] - $margins['bottom']);
+            $usedPages = $pdf->getNumPages() - 1 + max(0, $pdf->GetY() - $margins['top']) / $height;
+            $pages = $singlePage ? 1 : JemPdfExportNotice::estimatePages($preview['count'], count($sample), $usedPages);
+            unset($pdf);
+        }
+
+        JemPdfExportNotice::display($preview['count'], $pages);
+
+        return true;
+    }
+
+    /**
      * Renders a simple event list PDF.
      */
     public static function renderEventList(string $title, array $rows, string $filename, string $profile = 'list', string $day = ''): void
     {
+        $app = Factory::getApplication();
+        JemOutput::prepareViewEventStatuses($rows, $app->getParams(), $app->input->getCmd('view', ''), $app->input->getCmd('layout', 'default'));
+
         $specialDaysHtml = '';
         if (JemHelper::isValidDate($day)) {
             $days = JemHelper::calendarSpecialDays($day, $day);
@@ -55,6 +112,9 @@ class JemPdfView
      */
     public static function renderLinkedEventList(string $title, array $rows, string $filename, string $profile = 'list', string $preListHtml = ''): void
     {
+        $app = Factory::getApplication();
+        JemOutput::prepareViewEventStatuses($rows, $app->getParams(), $app->input->getCmd('view', ''), $app->input->getCmd('layout', 'default'));
+
         if (!class_exists('JemPdf', false) || !JemPdf::isAvailable()) {
             Factory::getApplication()->close();
 
@@ -104,6 +164,9 @@ class JemPdfView
      */
     public static function renderDayTimeline(string $title, array $rows, string $filename, string $day = '', $params = null): void
     {
+        $app = Factory::getApplication();
+        JemOutput::prepareViewEventStatuses($rows, $app->getParams(), $app->input->getCmd('view', ''), $app->input->getCmd('layout', 'default'));
+
         if (!class_exists('JemPdf', false) || !JemPdf::isAvailable()) {
             Factory::getApplication()->close();
 
@@ -163,7 +226,10 @@ class JemPdfView
             ),
             self::buildVenueListRows($rows, false, $mapProvider),
             $filename,
-            $profile
+            $profile,
+            '',
+            '',
+            'COM_JEM_NO_VENUES'
         );
     }
 
@@ -227,7 +293,8 @@ class JemPdfView
             $filename,
             $profile,
             '',
-            self::buildTypeHeaderHtml($type)
+            self::buildTypeHeaderHtml($type),
+            'COM_JEM_NO_VENUES'
         );
     }
 
@@ -246,6 +313,9 @@ class JemPdfView
      */
     public static function renderCategoryList(string $title, array $rows, array $typeItems, string $filename, string $profile = 'list'): void
     {
+        $app = Factory::getApplication();
+        JemOutput::prepareViewEventStatuses($rows, $app->getParams(), $app->input->getCmd('view', ''), $app->input->getCmd('layout', 'default'));
+
         if (!class_exists('JemPdf', false) || !JemPdf::isAvailable()) {
             Factory::getApplication()->close();
 
@@ -286,6 +356,9 @@ class JemPdfView
      */
     public static function renderVenueDetail(string $title, $venue, array $rows, $params, string $filename): void
     {
+        $app = Factory::getApplication();
+        JemOutput::prepareViewEventStatuses($rows, $app->getParams(), $app->input->getCmd('view', ''), $app->input->getCmd('layout', 'default'));
+
         if (!class_exists('JemPdf', false) || !JemPdf::isAvailable()) {
             Factory::getApplication()->close();
 
@@ -324,8 +397,11 @@ class JemPdfView
     /**
      * Renders an event-first Events Map PDF.
      */
-    public static function renderEventsMapList(string $title, array $rows, string $filename, string $mapProvider = 'osm', ?int $mapZoom = null): void
+    public static function renderEventsMapList(string $title, array $rows, string $filename, string $mapProvider = 'osm', ?int $mapZoom = null, array $locationColumns = []): void
     {
+        $app = Factory::getApplication();
+        JemOutput::prepareViewEventStatuses($rows, $app->getParams(), $app->input->getCmd('view', ''), $app->input->getCmd('layout', 'default'));
+
         $mapWidth = 260.0;
 
         if (class_exists('JemPdf', false)) {
@@ -339,23 +415,23 @@ class JemPdfView
 
         $mapPreviewHtml = self::buildVenueMapPreviewHtml(self::buildEventsMapPreviewRows($rows), $mapProvider, $mapWidth, $mapZoom);
 
-        self::renderTable(
-            $title,
-            array(
-                Text::_('COM_JEM_DATE'),
-                Text::_('COM_JEM_EVENT'),
-                Text::_('COM_JEM_VENUE'),
-                Text::_('COM_JEM_CITY'),
-                Text::_('COM_JEM_STATE'),
-                Text::_('COM_JEM_COUNTRY'),
-                Text::_('COM_JEM_MAP'),
-            ),
-            self::buildEventsMapRows($rows, $mapProvider),
-            $filename,
-            'map',
-            '',
-            $mapPreviewHtml
-        );
+        $headers = [
+            Text::_('COM_JEM_DATE'), Text::_('COM_JEM_EVENT'), Text::_('COM_JEM_VENUE'),
+            Text::_('COM_JEM_CITY'), Text::_('COM_JEM_STATE'), Text::_('COM_JEM_COUNTRY'), Text::_('COM_JEM_MAP'),
+        ];
+        $tableRows = self::buildEventsMapRows($rows, $mapProvider);
+        foreach ([3 => 'city', 4 => 'county', 5 => 'country'] as $index => $column) {
+            if (isset($locationColumns[$column]) && !$locationColumns[$column]) {
+                unset($headers[$index]);
+                foreach ($tableRows as &$row) {
+                    unset($row[$index]);
+                }
+                unset($row);
+            }
+        }
+        $tableRows = array_map('array_values', $tableRows);
+
+        self::renderTable($title, array_values($headers), $tableRows, $filename, 'map', '', $mapPreviewHtml);
     }
 
     /**
@@ -363,6 +439,9 @@ class JemPdfView
      */
     public static function renderMonthlyCalendar(string $title, array $rows, string $filename, int $year, int $month, $params = null): void
     {
+        $app = Factory::getApplication();
+        JemOutput::prepareViewEventStatuses($rows, $app->getParams(), $app->input->getCmd('view', ''), $app->input->getCmd('layout', 'default'));
+
         if (!class_exists('JemPdf', false) || !JemPdf::isAvailable()) {
             Factory::getApplication()->close();
 
@@ -400,9 +479,21 @@ class JemPdfView
 
     /**
      * Renders a weekly calendar PDF using a calendar grid.
+     *
+     * @param string $title Document title.
+     * @param array $rows Filtered events.
+     * @param string $filename Download filename.
+     * @param int $year ISO week-numbering year.
+     * @param int $week ISO week number.
+     * @param mixed $params Menu settings.
+     * @param array|null $period Normalized model period; omitted by legacy callers.
+     * @return void
      */
-    public static function renderWeeklyCalendar(string $title, array $rows, string $filename, int $year, int $week, $params = null): void
+    public static function renderWeeklyCalendar(string $title, array $rows, string $filename, int $year, int $week, $params = null, ?array $period = null): void
     {
+        $app = Factory::getApplication();
+        JemOutput::prepareViewEventStatuses($rows, $app->getParams(), $app->input->getCmd('view', ''), $app->input->getCmd('layout', 'default'));
+
         if (!class_exists('JemPdf', false) || !JemPdf::isAvailable()) {
             Factory::getApplication()->close();
 
@@ -427,8 +518,21 @@ class JemPdfView
         $pdf->SetAutoPageBreak(!$singlePageTarget, $singlePageTarget ? 0 : $margins['bottom']);
         $pdf->setPrintHeader(false);
         $pdf->setPrintFooter(true);
-        $pdf->AddPage();
-        $pdf->writeHTML(self::buildWeeklyCalendarHtml($title, $rows, $year, $week, $params, $paperSize), true, false, true, false, '');
+        require_once __DIR__ . '/../helpers/calendaragenda.php';
+        if (JemCalendarAgendaHelper::getWeekMode($params) === 'timetable') {
+            require_once __DIR__ . '/pdfweektimetable.class.php';
+            if ($period === null) {
+                $firstWeekDay = self::getCalendarFirstWeekday($params);
+                $isoStart = (new DateTimeImmutable('today', new DateTimeZone(JemHelper::getJoomlaTimeZoneName())))->setISODate($year, $week, 1);
+                $start = $firstWeekDay === 0 ? $isoStart->modify('-1 day') : $isoStart;
+                $weeks = max(1, (int) ($params ? $params->get('nrweeks', 1) : 1));
+                $period = array('start' => $start, 'end' => $start->modify('+' . ($weeks * 7 - 1) . ' days'));
+            }
+            JemPdfWeekTimetable::render($pdf, $title, $rows, $period, self::getPdfFontFamily($settings, 'pdf_body_font_family'));
+        } else {
+            $pdf->AddPage();
+            $pdf->writeHTML(self::buildWeeklyCalendarHtml($title, $rows, $year, $week, $params, $paperSize, $period), true, false, true, false, '');
+        }
 
         while (ob_get_level() > 0) {
             ob_end_clean();
@@ -454,15 +558,36 @@ class JemPdfView
             ),
             self::buildSpecialDayRows($rows),
             $filename,
-            $profile
+            $profile,
+            '',
+            '',
+            'JGLOBAL_NO_MATCHING_RESULTS'
         );
     }
 
     /**
      * Renders a simple table PDF using the global PDF settings.
+     *
+     * @param string $title Document title.
+     * @param array $headers Column headings.
+     * @param array $rows Prepared table rows.
+     * @param string $filename Download filename.
+     * @param string $profile Paper settings profile.
+     * @param string $filterSummary Plain-text filter summary.
+     * @param string $preTableHtml Prepared HTML before the table.
+     * @param string $emptyMessageKey Translation key for an empty table; defaults to events for existing callers.
+     * @return void
      */
-    public static function renderTable(string $title, array $headers, array $rows, string $filename, string $profile = 'list', string $filterSummary = '', string $preTableHtml = ''): void
-    {
+    public static function renderTable(
+        string $title,
+        array $headers,
+        array $rows,
+        string $filename,
+        string $profile = 'list',
+        string $filterSummary = '',
+        string $preTableHtml = '',
+        string $emptyMessageKey = 'COM_JEM_NO_EVENTS'
+    ): void {
         if (!class_exists('JemPdf', false) || !JemPdf::isAvailable()) {
             Factory::getApplication()->close();
 
@@ -488,7 +613,7 @@ class JemPdfView
         $pdf->setPrintHeader(false);
         $pdf->setPrintFooter(true);
         $pdf->AddPage();
-        $pdf->writeHTML(self::buildTableHtml($title, $headers, $rows, $paperSize, $filterSummary, $preTableHtml), true, false, true, false, '');
+        $pdf->writeHTML(self::buildTableHtml($title, $headers, $rows, $paperSize, $filterSummary, $preTableHtml, $emptyMessageKey), true, false, true, false, '');
 
         while (ob_get_level() > 0) {
             ob_end_clean();
@@ -859,8 +984,8 @@ class JemPdfView
 
     private static function buildDayTimelineRow($row, bool $showEventImage, string $eventImagePosition, bool $showVenueImage, string $venueImagePosition, int $eventImageWidth, int $eventImageHeight, int $venueImageWidth, int $venueImageHeight, bool $showCategory, string $categoryDisplay, bool $showVenue, bool $showType, bool $showIntro, int $introLimit, bool $showReadmore, string $readmoreStyle, string $eventBackgroundMode, string $customEventBackground, string $cardLayout, bool $isAlternateDay): string
     {
-        $start = JemOutput::formattime($row->times ?? '', '', false);
-        $end = JemOutput::formattime($row->endtimes ?? '', '', false);
+        $start = (string) JemOutput::formattime($row->times ?? '', '', false);
+        $end = (string) JemOutput::formattime($row->endtimes ?? '', '', false);
         $categories = (array) ($row->categories ?? array());
         $accent = self::getTimelinePdfAccentColor($row, $eventBackgroundMode, $customEventBackground);
 
@@ -899,7 +1024,7 @@ class JemPdfView
                 $typeColor = $accent;
             }
             $badge = '<span class="jem-pdf-badge" style="background-color:' . htmlspecialchars($typeColor, ENT_COMPAT, 'UTF-8') . '; color:' . self::getContrastingTextColor($typeColor) . ';">'
-                . htmlspecialchars((string) $row->type_name, ENT_COMPAT, 'UTF-8') . '</span>';
+                . htmlspecialchars(JemOutput::getTypeTranslationValue($row, 'type_', 'name'), ENT_COMPAT, 'UTF-8') . '</span>';
             $typeDetail = $badge;
         }
 
@@ -2262,8 +2387,27 @@ class JemPdfView
         return '<nobr>' . htmlspecialchars((string) $text, ENT_COMPAT, 'UTF-8') . '</nobr>';
     }
 
-    private static function buildTableHtml(string $title, array $headers, array $rows, string $paperSize, string $filterSummary = '', string $preTableHtml = ''): string
-    {
+    /**
+     * Builds table HTML with an entity-specific, escaped empty-result message.
+     *
+     * @param string $title Document title.
+     * @param array $headers Column headings.
+     * @param array $rows Prepared table rows.
+     * @param string $paperSize Paper size for font scaling.
+     * @param string $filterSummary Plain-text filter summary.
+     * @param string $preTableHtml Prepared HTML before the table.
+     * @param string $emptyMessageKey Translation key for an empty table.
+     * @return string HTML for the PDF renderer.
+     */
+    private static function buildTableHtml(
+        string $title,
+        array $headers,
+        array $rows,
+        string $paperSize,
+        string $filterSummary = '',
+        string $preTableHtml = '',
+        string $emptyMessageKey = 'COM_JEM_NO_EVENTS'
+    ): string {
         $scale = JemPdf::getPosterScale($paperSize);
         $settings = JemHelper::config();
         $titleFontFamily = self::getPdfFontFamily($settings, 'pdf_title_font_family');
@@ -2312,7 +2456,8 @@ class JemPdfView
         $html[] = '</tr></thead><tbody>';
 
         if (!$rows) {
-            $html[] = '<tr><td class="jem-pdf-empty" colspan="' . count($headers) . '">' . Text::_('COM_JEM_NO_EVENTS') . '</td></tr>';
+            $html[] = '<tr><td class="jem-pdf-empty" colspan="' . count($headers) . '">'
+                . htmlspecialchars(Text::_($emptyMessageKey), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</td></tr>';
         }
 
         foreach ($rows as $row) {
@@ -2401,6 +2546,7 @@ class JemPdfView
     private static function buildMonthlyCalendarHtml(string $title, array $rows, int $year, int $month, $params, string $paperSize): string
     {
         $monthStart = new DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month));
+        $monthTitle = Text::_(strtoupper($monthStart->format('F'))) . ' ' . $monthStart->format('Y');
         $monthEnd = $monthStart->modify('last day of this month');
         $firstWeekDay = self::getCalendarFirstWeekday($params);
         $weekday = (int) $monthStart->format('w');
@@ -2417,22 +2563,39 @@ class JemPdfView
             : array('MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN');
 
         if (self::getCalendarPdfLayout($params) === 'agenda') {
-            return self::buildCalendarAgendaHtml($title, $monthStart, $monthEnd, $eventsByDate, $specialDaysByDate, $legend, $paperSize, $monthStart->format('F Y'));
+            return self::buildCalendarAgendaHtml($title, $monthStart, $monthEnd, $eventsByDate, $specialDaysByDate, $legend, $paperSize, $monthTitle);
         }
 
-        return self::buildCalendarGridHtml($title, $monthStart, $monthEnd, $gridStart, $cellCount, $weekdays, $eventsByDate, $specialDaysByDate, $legend, $paperSize, true, $monthStart->format('F Y'), $useCategoryBackground);
+        return self::buildCalendarGridHtml($title, $monthStart, $monthEnd, $gridStart, $cellCount, $weekdays, $eventsByDate, $specialDaysByDate, $legend, $paperSize, true, $monthTitle, $useCategoryBackground);
     }
 
-    private static function buildWeeklyCalendarHtml(string $title, array $rows, int $year, int $week, $params, string $paperSize): string
+    /**
+     * Build weekly PDF markup for the same civil dates and ISO label as the view.
+     *
+     * @param string $title Heading.
+     * @param array $rows Events.
+     * @param int $year ISO year for legacy callers.
+     * @param int $week ISO week for legacy callers.
+     * @param mixed $params Menu settings.
+     * @param string $paperSize Paper profile.
+     * @param array|null $period Shared model period.
+     * @return string PDF HTML.
+     */
+    private static function buildWeeklyCalendarHtml(string $title, array $rows, int $year, int $week, $params, string $paperSize, ?array $period = null): string
     {
-        $firstWeekDay = self::getCalendarFirstWeekday($params);
-        $weekStart = (new DateTimeImmutable())->setISODate($year, max(1, $week));
-
-        if ($firstWeekDay === 0) {
-            $weekStart = $weekStart->modify('-1 day');
+        $firstWeekDay = $period['first_weekday'] ?? self::getCalendarFirstWeekday($params);
+        $isoStart = $period['iso_start'] ?? (new DateTimeImmutable('today'))->setISODate($year, $week, 1);
+        $weekStart = $period['start'] ?? ($firstWeekDay === 0 ? $isoStart->modify('-1 day') : $isoStart);
+        $weeks = $period['weeks'] ?? max(1, (int) ($params ? $params->get('nrweeks', 1) : 1));
+        $weekEnd = $period['end'] ?? $weekStart->modify('+' . ($weeks * 7 - 1) . ' days');
+        $lastIsoWeek = $isoStart->modify('+' . ($weeks - 1) . ' weeks');
+        $subtitle = Text::sprintf('COM_JEM_WEEKCAL_WEEK_NUMBER', (int) $isoStart->format('W'), (int) $isoStart->format('o'));
+        if ($weeks > 1) {
+            $subtitle = Text::_('COM_JEM_WKCAL_WEEKS') . ' ' . (int) $isoStart->format('W') . '-' . (int) $lastIsoWeek->format('W') . ', ' . $isoStart->format('o');
+            if ($isoStart->format('o') !== $lastIsoWeek->format('o')) {
+                $subtitle = Text::_('COM_JEM_WKCAL_WEEKS') . ' ' . (int) $isoStart->format('W') . ', ' . $isoStart->format('o') . ' - ' . (int) $lastIsoWeek->format('W') . ', ' . $lastIsoWeek->format('o');
+            }
         }
-
-        $weekEnd = $weekStart->modify('+6 days');
         $eventsByDate = self::buildCalendarEventsByDate($rows, $weekStart, $weekEnd);
         $specialDaysByDate = JemHelper::calendarSpecialDays($weekStart->format('Y-m-d'), $weekEnd->format('Y-m-d'));
         $legend = self::buildCalendarCategoryLegend($rows);
@@ -2442,10 +2605,10 @@ class JemPdfView
             : array('MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN');
 
         if (self::getCalendarPdfLayout($params) === 'agenda') {
-            return self::buildCalendarAgendaHtml($title, $weekStart, $weekEnd, $eventsByDate, $specialDaysByDate, $legend, $paperSize, Text::sprintf('COM_JEM_WEEKCAL_WEEK_NUMBER', (int) $weekStart->format('W'), (int) $weekStart->format('o')));
+            return self::buildCalendarAgendaHtml($title, $weekStart, $weekEnd, $eventsByDate, $specialDaysByDate, $legend, $paperSize, $subtitle);
         }
 
-        return self::buildCalendarGridHtml($title, $weekStart, $weekEnd, $weekStart, 7, $weekdays, $eventsByDate, $specialDaysByDate, $legend, $paperSize, false, Text::sprintf('COM_JEM_WEEKCAL_WEEK_NUMBER', (int) $weekStart->format('W'), (int) $weekStart->format('o')), $useCategoryBackground);
+        return self::buildCalendarGridHtml($title, $weekStart, $weekEnd, $weekStart, $weeks * 7, $weekdays, $eventsByDate, $specialDaysByDate, $legend, $paperSize, false, $subtitle, $useCategoryBackground);
     }
 
     private static function buildCalendarAgendaHtml(
@@ -2522,13 +2685,13 @@ class JemPdfView
                 $html[] = '<tr>';
 
                 if ($index === 0) {
-                    $html[] = '<td width="13%" rowspan="' . count($dayEvents) . '"><span class="jem-pdf-agenda-date">' . (int) $date->format('j') . '</span><br /><span class="jem-pdf-agenda-weekday">' . htmlspecialchars($date->format('D'), ENT_COMPAT, 'UTF-8') . '</span>' . self::buildSpecialDayBadgesHtml($specialDaysByDate[$dateKey] ?? array()) . '</td>';
+                    $html[] = '<td width="13%" rowspan="' . count($dayEvents) . '"><span class="jem-pdf-agenda-date">' . (int) $date->format('j') . '</span><br /><span class="jem-pdf-agenda-weekday">' . htmlspecialchars(Text::_(strtoupper($date->format('D'))), ENT_COMPAT, 'UTF-8') . '</span>' . self::buildSpecialDayBadgesHtml($specialDaysByDate[$dateKey] ?? array()) . '</td>';
                 }
 
                 $html[] = '<td width="11%" class="jem-pdf-agenda-time">' . htmlspecialchars(self::getCalendarEventTime($event), ENT_COMPAT, 'UTF-8') . '</td>';
                 $html[] = '<td width="28%">' . self::buildCalendarAgendaEventTitle($event) . '</td>';
                 $html[] = '<td width="18%">' . self::buildCalendarAgendaVenue($event) . '</td>';
-                $html[] = '<td width="13%">' . htmlspecialchars((string) ($event->type_name ?? ''), ENT_COMPAT, 'UTF-8') . '</td>';
+                $html[] = '<td width="13%">' . htmlspecialchars(JemOutput::getTypeTranslationValue($event, 'type_', 'name'), ENT_COMPAT, 'UTF-8') . '</td>';
                 $html[] = '<td width="17%">' . self::buildPdfCategoryLinks((array) ($event->categories ?? array())) . '</td>';
                 $html[] = '</tr>';
             }
@@ -2721,15 +2884,7 @@ class JemPdfView
 
     private static function getCalendarFirstWeekday($params): int
     {
-        if ($params && method_exists($params, 'get')) {
-            $value = (int) $params->get('firstweekday', $params->get('weekdaystart', 1));
-
-            return $value === 0 ? 0 : 1;
-        }
-
-        $settings = JemHelper::config();
-
-        return (int) ($settings->weekdaystart ?? 1) === 0 ? 0 : 1;
+        return JemHelper::firstWeekDay($params);
     }
 
     private static function getCalendarPdfLayout($params): string
@@ -2897,8 +3052,8 @@ class JemPdfView
 
     private static function getCalendarEventTime($row): string
     {
-        $start = JemOutput::formattime($row->times ?? '', '', false);
-        $end = JemOutput::formattime($row->endtimes ?? '', '', false);
+        $start = (string) JemOutput::formattime($row->times ?? '', '', false);
+        $end = (string) JemOutput::formattime($row->endtimes ?? '', '', false);
 
         return trim($start . ($start !== '' && $end !== '' ? ' - ' : '') . $end);
     }
@@ -3361,7 +3516,7 @@ class JemPdfView
         $title = htmlspecialchars((string) ($row->title ?? ''), ENT_COMPAT, 'UTF-8');
 
         if ($title === '' || empty($row->slug)) {
-            return array('html' => $title);
+            return array('html' => $title . self::buildPdfEventIndicators($row));
         }
 
         return array('html' => '<a href="' . htmlspecialchars(self::absoluteUrl(Route::_(JemHelperRoute::getEventRoute($row->slug), false)), ENT_COMPAT, 'UTF-8') . '">' . $title . '</a>' . self::buildPdfEventIndicators($row));
@@ -3496,7 +3651,7 @@ class JemPdfView
         $badges = array();
 
         foreach ($specialDays as $specialDay) {
-            $title = trim((string) (($specialDay['title'] ?? '') ?: ($specialDay['type'] ?? '')));
+            $title = trim((string) (($specialDay['title'] ?? '') ?: ($specialDay['type_label'] ?? $specialDay['type'] ?? '')));
 
             if ($title === '') {
                 continue;
@@ -3518,6 +3673,10 @@ class JemPdfView
     private static function buildPdfEventIndicators($row, bool $includeType = true): string
     {
         $html = '';
+        $status = JemOutput::eventStatusLabel($row);
+        if ($status !== '') {
+            $html .= ' <strong>' . htmlspecialchars($status, ENT_QUOTES, 'UTF-8') . '</strong>';
+        }
 
         if (!empty($row->featured)) {
             $html .= ' <span class="jem-pdf-muted">!</span>';
@@ -3531,7 +3690,7 @@ class JemPdfView
             }
 
             $textColor = self::getContrastingTextColor($color);
-            $badge = '<span class="jem-pdf-badge" style="background-color:' . htmlspecialchars($color, ENT_COMPAT, 'UTF-8') . '; color:' . $textColor . ';">' . htmlspecialchars((string) $row->type_name, ENT_COMPAT, 'UTF-8') . '</span>';
+            $badge = '<span class="jem-pdf-badge" style="background-color:' . htmlspecialchars($color, ENT_COMPAT, 'UTF-8') . '; color:' . $textColor . ';">' . htmlspecialchars(JemOutput::getTypeTranslationValue($row, 'type_', 'name'), ENT_COMPAT, 'UTF-8') . '</span>';
 
             if (!empty($row->type_id)) {
                 $slug = (int) $row->type_id . (!empty($row->type_alias) ? ':' . $row->type_alias : '');

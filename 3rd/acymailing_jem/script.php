@@ -12,6 +12,7 @@ use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Installer\InstallerAdapter;
 use Joomla\CMS\Installer\InstallerScriptInterface;
+use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 
 /**
@@ -29,6 +30,22 @@ final class AcymJemInstallerScript implements InstallerScriptInterface
     {
         $this->app = $app;
         $this->db = $db;
+        $this->loadLanguage();
+    }
+
+    /**
+     * Load bundled installer messages from the package or the installed add-on.
+     *
+     * @return void
+     */
+    private function loadLanguage(): void
+    {
+        $path = is_dir(__DIR__ . '/jem/language')
+            ? __DIR__ . '/jem'
+            : JPATH_ADMINISTRATOR . '/components/com_acym/dynamics/jem';
+        $language = $this->app->getLanguage();
+        $language->load('plg_acym_jem', $path, 'en-GB');
+        $language->load('plg_acym_jem', JPATH_ADMINISTRATOR, null, false, false);
     }
 
     public function install(InstallerAdapter $parent): bool
@@ -58,7 +75,7 @@ final class AcymJemInstallerScript implements InstallerScriptInterface
 
             if (!in_array($table, $db->getTableList(), true)) {
                 $this->app->enqueueMessage(
-                    'JEM Events was installed, but AcyMailing 10 was not found. Install AcyMailing and reinstall this add-on to register it in My add-ons.',
+                    Text::_('PLG_ACYM_JEM_INSTALL_MISSING_ACYM'),
                     'warning'
                 );
 
@@ -73,13 +90,13 @@ final class AcymJemInstallerScript implements InstallerScriptInterface
             $existingId = (int) $db->setQuery($query)->loadResult();
 
             $metadata = [
-                'title' => 'JEM - Events for AcyMailing',
+                'title' => Text::_('PLG_ACYM_JEM_NAME'),
                 'folder_name' => self::FOLDER_NAME,
                 'version' => self::ADDON_VERSION,
                 'category' => 'Events management',
                 'level' => 'starter',
                 'uptodate' => 1,
-                'description' => '- Insert JEM events in emails<br>- Insert upcoming JEM events automatically by category',
+                'description' => Text::_('PLG_ACYM_JEM_DESCRIPTION'),
                 'latest_version' => self::ADDON_VERSION,
                 'type' => 'ADDON',
             ];
@@ -98,12 +115,12 @@ final class AcymJemInstallerScript implements InstallerScriptInterface
             }
 
             $this->app->enqueueMessage(
-                'JEM Events is available in AcyMailing under My add-ons.',
+                Text::_('PLG_ACYM_JEM_INSTALL_SUCCESS'),
                 'message'
             );
         } catch (Throwable $exception) {
             $this->app->enqueueMessage(
-                'JEM Events was installed, but it could not be registered in AcyMailing My add-ons: '.$exception->getMessage(),
+                Text::sprintf('PLG_ACYM_JEM_INSTALL_REGISTER_FAILED', $exception->getMessage()),
                 'warning'
             );
         }
@@ -129,7 +146,7 @@ final class AcymJemInstallerScript implements InstallerScriptInterface
             $db->setQuery($query)->execute();
         } catch (Throwable $exception) {
             $this->app->enqueueMessage(
-                'The JEM Events files were removed, but its AcyMailing registration could not be deleted: '.$exception->getMessage(),
+                Text::sprintf('PLG_ACYM_JEM_UNINSTALL_REGISTER_FAILED', $exception->getMessage()),
                 'warning'
             );
         }

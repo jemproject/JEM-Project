@@ -21,6 +21,7 @@ use Joomla\Component\Jem\Site\Helper\JemMapHelper;
 $app         = Factory::getApplication();
 $document    = $app->getDocument();
 $wa          = $document->getWebAssetManager();
+$wa->registerAndUseScript('jem.eventsmap.filters', 'media/com_jem/js/eventsmap-filters.js', ['version' => 'auto'], ['defer' => true]);
 $jemsettings  = JemHelper::config();
 $map_id        = 'leafletmap-' . uniqid();
 $showDateFilter = (int) $this->showDateFilter;
@@ -30,6 +31,11 @@ $categories    = $this->categories ?? [];
 $countries     = $this->countries ?? [];
 $selectedCategoryId = (int) ($this->selectedCategoryId ?? 0);
 $selectedCountry = (string) ($this->selectedCountry ?? '');
+$locationFilters = $this->locationFilters ?? [];
+$tableColumns = [];
+foreach (['country', 'county', 'city'] as $column) {
+    $tableColumns[$column] = (bool) $this->params->get('show_table_' . $column, 1);
+}
 $filterMode    = $this->filterMode;
 $filterDate    = $this->filterDate;
 $isDateMode    = $filterDate !== null;
@@ -48,6 +54,15 @@ $venueMarker   = $this->venueMarker;
 $mylocMarker   = $this->mylocMarker;
 $jemItemid     = (int) $this->jemItemid;
 $events        = $this->eventslist ?? [];
+$activeMenuItem = $app->getMenu()->getActive();
+$eventsMapMenuItemId = (
+    !empty($activeMenuItem->id)
+    && (($activeMenuItem->query['option'] ?? '') === 'com_jem')
+    && (($activeMenuItem->query['view'] ?? '') === 'eventsmap')
+) ? (int) $activeMenuItem->id : 0;
+$eventsMapFilterAction = $eventsMapMenuItemId > 0
+    ? Route::_('index.php?Itemid=' . $eventsMapMenuItemId)
+    : Route::_('index.php?option=com_jem&view=eventsmap');
 
 if (!function_exists('jem_eventsmap_normalise_icon_class')) {
     function jem_eventsmap_normalise_icon_class($icon)
@@ -78,7 +93,9 @@ $fullScreenMap = (int)  $this->params->get('full_screen_map', '1');
 $showDirectionsLink = (int) $this->params->get('show_directions_link', '1');
 $showFullMapLink = (int) $this->params->get('show_full_map_link', '1');
 $showEventsTable = (int) $this->params->get('show_events_table', '1');
-$showControls  = !empty($showDateFilter) || !empty($showCategoryFilter) || !empty($showCountryFilter) || (int) $this->params->get('show_my_location', '0');
+$showControls  = !empty($showDateFilter) || !empty($showCategoryFilter) || !empty($showCountryFilter)
+    || !empty($locationFilters['show_county']) || !empty($locationFilters['show_city'])
+    || (int) $this->params->get('show_my_location', '0');
 $mapType       = (string) $this->params->get('map_type', 'political');
 $settings      = JemHelper::globalattribs();
 $googleApiKey  = trim((string) $settings->get('global_googleapi', ''));
@@ -254,28 +271,13 @@ foreach ((array) $events as $event) {
 
 
     <?php if ($showControls): ?>
-        <form method="get" class="jem-date-filter d-flex flex-wrap align-items-center gap-2 mb-3">
-            <?php if (!empty($showCountryFilter)): ?>
-                <label for="jem-map-filter-country-<?= $map_id ?>" class="visually-hidden">
-                    <?= Text::_('COM_JEM_EVENTS_MAP_COUNTRY_FILTER') ?>
-                </label>
-                <select name="jem_map_filter_country"
-                        id="jem-map-filter-country-<?= $map_id ?>"
-                        class="form-select form-select-sm auto-submit"
-                        style="width: auto;">
-                    <option value=""><?= Text::_('COM_JEM_EVENTS_MAP_ALL_COUNTRIES') ?></option>
-                    <?php foreach ($countries as $country): ?>
-                        <?php
-                        $countryCode = (string) $country->country;
-                        $countryName = !empty($country->country_name) ? (string) $country->country_name : $countryCode;
-                        ?>
-                        <option value="<?= htmlspecialchars($countryCode, ENT_QUOTES, 'UTF-8') ?>" <?= ($countryCode === (string) $selectedCountry) ? 'selected' : '' ?>>
-                            <?= htmlspecialchars($countryName, ENT_QUOTES, 'UTF-8') ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
+        <form action="<?php echo $eventsMapFilterAction; ?>" method="get" class="jem-date-filter d-flex flex-wrap align-items-center gap-2 mb-3">
+            <input type="hidden" name="option" value="com_jem">
+            <input type="hidden" name="view" value="eventsmap">
+            <?php if ($eventsMapMenuItemId > 0) : ?>
+                <input type="hidden" name="Itemid" value="<?php echo $eventsMapMenuItemId; ?>">
             <?php endif; ?>
-
+            <div class="jem-map-period-filters d-flex flex-wrap align-items-center gap-2">
             <?php if (!empty($showDateFilter)): ?>
             <?php
             $options = [
@@ -299,8 +301,22 @@ foreach ((array) $events as $event) {
                         <label class="btn btn-outline-primary btn-sm" for="filter-<?= $value ?>">
                             <?= Text::_($label) ?>
                         </label>
+                        <?php $periodUnit = in_array($filterMode, ['week', 'month', 'year'], true) ? strtoupper($filterMode) : 'DAY'; ?>
+                        <button type="submit" name="jem_map_filter_step" value="-1"
+                                class="btn btn-outline-primary btn-sm" <?= $filterMode === 'all' ? 'disabled' : '' ?>
+                                title="<?= Text::_('COM_JEM_EVENTS_MAP_PREVIOUS_' . $periodUnit) ?>"
+                                aria-label="<?= Text::_('COM_JEM_EVENTS_MAP_PREVIOUS_' . $periodUnit) ?>">
+                            <span aria-hidden="true">&#8249;</span>
+                        </button>
                         <input type="date" name="jem_map_filter_date" value="<?= htmlspecialchars($currentDate, ENT_QUOTES) ?>"
-                               class="form-control form-control-sm" style="width: auto;">
+                               aria-label="<?= Text::_('COM_JEM_EVENTS_MAP_DATE') ?>"
+                               min="0001-01-01" max="9999-12-31" class="form-control form-control-sm" style="width: auto;">
+                        <button type="submit" name="jem_map_filter_step" value="1"
+                                class="btn btn-outline-primary btn-sm" <?= $filterMode === 'all' ? 'disabled' : '' ?>
+                                title="<?= Text::_('COM_JEM_EVENTS_MAP_NEXT_' . $periodUnit) ?>"
+                                aria-label="<?= Text::_('COM_JEM_EVENTS_MAP_NEXT_' . $periodUnit) ?>">
+                            <span aria-hidden="true">&#8250;</span>
+                        </button>
                     </div>
                 <?php } else { ?>
                     <input type="radio" class="btn-check auto-submit" name="jem_map_filter_mode" value="<?= $value ?>"
@@ -316,6 +332,15 @@ foreach ((array) $events as $event) {
             </button>
             <?php endif; ?>
 
+            <?php if($this->params->get('show_my_location','0')) { ?>
+                <!-- Location button -->
+                <button type="button" class="btn btn-info btn-sm" id="locate-me-btn-<?= $map_id ?>">
+                    <i class="icon-location"></i> <?= Text::_('COM_JEM_EVENTS_MAP_SHOW_MY_LOCATION') ?>
+                </button>
+            <?php } ?>
+            </div>
+            <?php if ($showCategoryFilter || $showCountryFilter || !empty($locationFilters['show_county']) || !empty($locationFilters['show_city'])) : ?>
+            <div class="jem-map-location-filters d-flex flex-wrap align-items-center gap-2 w-100">
             <?php if (!empty($showCategoryFilter)): ?>
                 <label for="jem-map-filter-category-<?= $map_id ?>" class="visually-hidden">
                     <?= Text::_('COM_JEM_EVENTS_MAP_CATEGORY_FILTER') ?>
@@ -333,24 +358,60 @@ foreach ((array) $events as $event) {
                 </select>
             <?php endif; ?>
 
-            <?php if($this->params->get('show_my_location','0')) { ?>
-                <!-- Location button -->
-                <button type="button" class="btn btn-info btn-sm" id="locate-me-btn">
-                    <i class="icon-location"></i> <?= Text::_('COM_JEM_EVENTS_MAP_SHOW_MY_LOCATION') ?>
-                </button>
-            <?php } ?>
+            <?php if (!empty($showCountryFilter)): ?>
+                <label for="jem-map-filter-country-<?= $map_id ?>" class="visually-hidden">
+                    <?= Text::_('COM_JEM_EVENTS_MAP_COUNTRY_FILTER') ?>
+                </label>
+                <select name="jem_map_filter_country"
+                        id="jem-map-filter-country-<?= $map_id ?>"
+                        class="form-select form-select-sm auto-submit"
+                        style="width: auto;">
+                    <option value=""><?= Text::_('COM_JEM_EVENTS_MAP_ALL_COUNTRIES') ?></option>
+                    <?php foreach ($countries as $country): ?>
+                        <?php
+                        $countryCode = (string) $country->country;
+                        $countryName = !empty($country->country_name) ? (string) $country->country_name : $countryCode;
+                        ?>
+                        <option value="<?= htmlspecialchars($countryCode, ENT_QUOTES, 'UTF-8') ?>" <?= ($countryCode === (string) $selectedCountry) ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($countryName, ENT_QUOTES, 'UTF-8') ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            <?php endif; ?>
+
+            <?php foreach (['county', 'city'] as $locationName) : ?>
+                <?php if (!empty($locationFilters['show_' . $locationName])) : ?>
+                    <label for="jem-map-filter-<?= $locationName ?>-<?= $map_id ?>" class="visually-hidden">
+                        <?= Text::_('COM_JEM_EVENTS_MAP_' . strtoupper($locationName) . '_FILTER') ?>
+                    </label>
+                    <select name="jem_map_filter_<?= $locationName ?>"
+                            id="jem-map-filter-<?= $locationName ?>-<?= $map_id ?>"
+                            class="form-select form-select-sm auto-submit" style="width: auto; max-width: 100%;">
+                        <option value=""><?= Text::_('COM_JEM_EVENTS_MAP_ALL_' . ($locationName === 'county' ? 'COUNTIES' : 'CITIES')) ?></option>
+                        <?php foreach ($locationFilters[$locationName . '_options'] as $locationValue) : ?>
+                            <option value="<?= htmlspecialchars($locationValue, ENT_QUOTES, 'UTF-8') ?>"
+                                <?= $locationFilters[$locationName] === $locationValue ? 'selected' : '' ?>>
+                                <?= htmlspecialchars($locationValue, ENT_QUOTES, 'UTF-8') ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                <?php endif; ?>
+            <?php endforeach; ?>
+
+            </div>
+            <?php endif; ?>
             <?php echo HTMLHelper::_('form.token'); ?>
         </form>
 
         <!-- Location help text -->
         <?php if($this->params->get('show_my_location','0')) { ?>
-            <div class="alert alert-info small mt-2" id="location-help">
+            <div class="alert alert-info small mt-2" id="location-help-<?= $map_id ?>">
                 <i class="icon-info"></i>
                 <?= Text::_('COM_JEM_EVENTS_MAP_LOCATION_HELP') ?>
             </div>
 
             <!-- Permission instructions -->
-            <div class="alert alert-warning small mt-1" id="permission-instructions" style="display: none;">
+            <div class="alert alert-warning small mt-1" id="permission-instructions-<?= $map_id ?>" style="display: none;">
                 <i class="icon-warning"></i>
                 <?= Text::_('COM_JEM_EVENTS_MAP_PERMISSION_INSTRUCTIONS') ?>
             </div>
@@ -367,9 +428,15 @@ foreach ((array) $events as $event) {
                         <th><?php echo Text::_('COM_JEM_DATE'); ?></th>
                         <th><?php echo Text::_('COM_JEM_EVENT'); ?></th>
                         <th><?php echo Text::_('COM_JEM_VENUE'); ?></th>
+                        <?php if ($tableColumns['city']) : ?>
                         <th><?php echo Text::_('COM_JEM_CITY'); ?></th>
+                        <?php endif; ?>
+                        <?php if ($tableColumns['county']) : ?>
                         <th><?php echo Text::_('COM_JEM_STATE'); ?></th>
+                        <?php endif; ?>
+                        <?php if ($tableColumns['country']) : ?>
                         <th class="jem-eventsmap-country"><?php echo Text::_('COM_JEM_COUNTRY'); ?></th>
+                        <?php endif; ?>
                         <th><?php echo Text::_('COM_JEM_MAP'); ?></th>
                     </tr>
                 </thead>
@@ -397,9 +464,15 @@ foreach ((array) $events as $event) {
                                     <?php echo htmlspecialchars((string) ($event->venue ?? ''), ENT_QUOTES, 'UTF-8'); ?>
                                 <?php endif; ?>
                             </td>
+                        <?php if ($tableColumns['city']) : ?>
                             <td><?php echo htmlspecialchars((string) ($event->city ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <?php endif; ?>
+                        <?php if ($tableColumns['county']) : ?>
                             <td><?php echo htmlspecialchars((string) ($event->state ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <?php endif; ?>
+                        <?php if ($tableColumns['country']) : ?>
                             <td class="jem-eventsmap-country"><?php echo htmlspecialchars((string) ($event->country ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <?php endif; ?>
                             <td>
                                 <a href="<?php echo htmlspecialchars($mapLink, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">
                                     <?php echo Text::_('COM_JEM_MAP'); ?>
@@ -409,7 +482,7 @@ foreach ((array) $events as $event) {
                     <?php endforeach; ?>
                 <?php else: ?>
                     <tr>
-                        <td colspan="7"><?php echo Text::_('COM_JEM_NO_EVENTS'); ?></td>
+                        <td colspan="<?= 4 + count(array_filter($tableColumns)) ?>"><?php echo Text::_('COM_JEM_NO_EVENTS'); ?></td>
                     </tr>
                 <?php endif; ?>
                 </tbody>
@@ -431,39 +504,7 @@ foreach ((array) $events as $event) {
 </div>
 
 <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        document.querySelectorAll('.auto-submit').forEach(function(radio) {
-            radio.addEventListener('change', function() {
-                if (this.matches('select') || this.checked) {
-                    this.closest('form').submit();
-                }
-            });
-        });
-    });
     document.addEventListener('DOMContentLoaded', function () {
-        <?php if (!empty($showDateFilter)): ?>
-        (function () {
-            var form = document.querySelector('.jem-date-filter');
-            if (!form) return;
-            var rAll = form.querySelector('input[name="jem_map_filter_mode"][value="all"]');
-            var rDate = form.querySelector('input[name="jem_map_filter_mode"][value="date"]');
-            var dateInput = form.querySelector('input[name="jem_map_filter_date"]');
-            function sync() {
-                var useDate = rDate && rDate.checked;
-                if (dateInput) {
-                    dateInput.disabled = !useDate;
-                    dateInput.required = useDate;
-                }
-            }
-            if (rAll) {
-                rAll.addEventListener('change', sync);
-            }
-            if (rDate) {
-                rDate.addEventListener('change', sync);
-            }
-            sync();
-        })();
-        <?php endif; ?>
 
         var mapElement = document.getElementById('<?= $map_id ?>');
         if (!mapElement) {
@@ -553,10 +594,11 @@ foreach ((array) $events as $event) {
         var locationMarker = null;
         var locationCircle = null;
         var locationRequested = false;
+        var permissionTimer = null;
 
         function showError(message) {
             alert(message);
-            var locateBtn = document.getElementById('locate-me-btn');
+            var locateBtn = document.getElementById('locate-me-btn-<?= $map_id ?>');
             if (locateBtn) {
                 locateBtn.innerHTML = '<i class="icon-location"></i> ' + <?= $encodeMapText('COM_JEM_EVENTS_MAP_SHOW_MY_LOCATION') ?>;
                 locateBtn.disabled = false;
@@ -564,8 +606,8 @@ foreach ((array) $events as $event) {
         }
 
         function showPermissionInstructions() {
-            var instructions = document.getElementById('permission-instructions');
-            var help = document.getElementById('location-help');
+            var instructions = document.getElementById('permission-instructions-<?= $map_id ?>');
+            var help = document.getElementById('location-help-<?= $map_id ?>');
             if (instructions && help) {
                 help.style.display = 'none';
                 instructions.style.display = 'block';
@@ -573,8 +615,10 @@ foreach ((array) $events as $event) {
         }
 
         function hidePermissionInstructions() {
-            var instructions = document.getElementById('permission-instructions');
-            var help = document.getElementById('location-help');
+            clearTimeout(permissionTimer);
+            permissionTimer = null;
+            var instructions = document.getElementById('permission-instructions-<?= $map_id ?>');
+            var help = document.getElementById('location-help-<?= $map_id ?>');
             if (instructions && help) {
                 instructions.style.display = 'none';
                 help.style.display = 'block';
@@ -587,7 +631,7 @@ foreach ((array) $events as $event) {
                 return;
             }
 
-            var locateBtn = document.getElementById('locate-me-btn');
+            var locateBtn = document.getElementById('locate-me-btn-<?= $map_id ?>');
             if (!locateBtn) {
                 return;
             }
@@ -595,7 +639,7 @@ foreach ((array) $events as $event) {
             locateBtn.innerHTML = '<i class="icon-spinner icon-spin"></i> ' + <?= $encodeMapText('COM_JEM_EVENTS_MAP_LOCATING') ?>;
             locateBtn.disabled = true;
             locationRequested = true;
-            setTimeout(showPermissionInstructions, 1000);
+            permissionTimer = setTimeout(showPermissionInstructions, 1000);
 
             navigator.geolocation.getCurrentPosition(
                 function(position) {
@@ -660,7 +704,7 @@ foreach ((array) $events as $event) {
             );
         }
 
-        var locateBtn = document.getElementById('locate-me-btn');
+        var locateBtn = document.getElementById('locate-me-btn-<?= $map_id ?>');
         if (locateBtn) {
             locateBtn.addEventListener('click', function() {
                 if (!locationRequested) {
@@ -771,6 +815,7 @@ foreach ((array) $events as $event) {
         var locationMarker = null;
         var locationCircle = null;
         var locationRequested = false;
+        var permissionTimer = null;
 
         // Check geolocation support and permissions
         function checkGeolocationSupport() {
@@ -784,7 +829,7 @@ foreach ((array) $events as $event) {
         // Show error message
         function showError(message) {
             alert(message);
-            var locateBtn = document.getElementById('locate-me-btn');
+            var locateBtn = document.getElementById('locate-me-btn-<?= $map_id ?>');
             if (locateBtn) {
                 locateBtn.innerHTML = '<i class="icon-location"></i> ' + <?= $encodeMapText('COM_JEM_EVENTS_MAP_SHOW_MY_LOCATION') ?>;
                 locateBtn.disabled = false;
@@ -793,8 +838,8 @@ foreach ((array) $events as $event) {
 
         // Show permission instructions
         function showPermissionInstructions() {
-            var instructions = document.getElementById('permission-instructions');
-            var help = document.getElementById('location-help');
+            var instructions = document.getElementById('permission-instructions-<?= $map_id ?>');
+            var help = document.getElementById('location-help-<?= $map_id ?>');
             if (instructions && help) {
                 help.style.display = 'none';
                 instructions.style.display = 'block';
@@ -803,8 +848,10 @@ foreach ((array) $events as $event) {
 
         // Hide permission instructions
         function hidePermissionInstructions() {
-            var instructions = document.getElementById('permission-instructions');
-            var help = document.getElementById('location-help');
+            clearTimeout(permissionTimer);
+            permissionTimer = null;
+            var instructions = document.getElementById('permission-instructions-<?= $map_id ?>');
+            var help = document.getElementById('location-help-<?= $map_id ?>');
             if (instructions && help) {
                 instructions.style.display = 'none';
                 help.style.display = 'block';
@@ -818,7 +865,7 @@ foreach ((array) $events as $event) {
                 }
 
             // Show loading state
-            var locateBtn = document.getElementById('locate-me-btn');
+            var locateBtn = document.getElementById('locate-me-btn-<?= $map_id ?>');
             if (!locateBtn) {
                 return;
             }
@@ -828,7 +875,7 @@ foreach ((array) $events as $event) {
             locationRequested = true;
 
             // Show permission instructions after a short delay
-            setTimeout(showPermissionInstructions, 1000);
+            permissionTimer = setTimeout(showPermissionInstructions, 1000);
 
             // Use browser's native geolocation API
             navigator.geolocation.getCurrentPosition(
@@ -905,7 +952,7 @@ foreach ((array) $events as $event) {
         }
 
         // Location button event - only add if button exists
-        var locateBtn = document.getElementById('locate-me-btn');
+        var locateBtn = document.getElementById('locate-me-btn-<?= $map_id ?>');
         if (locateBtn) {
             locateBtn.addEventListener('click', function() {
                 if (!locationRequested) {

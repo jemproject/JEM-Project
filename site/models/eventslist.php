@@ -8,6 +8,11 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+require_once __DIR__ . '/../classes/listorder.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\Registry\Registry;
 use Joomla\CMS\MVC\Model\ListModel;
@@ -25,6 +30,9 @@ require_once(JPATH_SITE.'/components/com_jem/classes/eventslistmenupolicy.class.
 class JemModelEventslist extends ListModel
 {
     protected $show_archived_events = 0;
+
+    /** Keep AJAX offsets exact while fetching the additional has-more row. */
+    private bool $loadingMore = false;
 
     /**
      * Constructor.
@@ -151,6 +159,52 @@ class JemModelEventslist extends ListModel
     }
 
     /**
+     * Resolve a calendar month in Joomla's timezone.
+     *
+     * @param   mixed  $date  Calendar date or legacy Unix timestamp.
+     *
+     * @return  DateTimeImmutable
+     */
+    protected function getCalendarMonthDate($date): DateTimeImmutable
+    {
+        $timeZone = new DateTimeZone(JemHelper::getJoomlaTimeZoneName());
+        $dateType = gettype($date);
+        $dateValue = is_scalar($date) ? substr((string) $date, 0, 64) : '';
+
+        if (is_numeric($date)) {
+            try {
+                $timestamp = (int) $date;
+                $selectedDate = (new DateTimeImmutable('@' . $timestamp))->setTimezone($timeZone);
+                $year = (int) $selectedDate->format('Y');
+
+                if ($year >= 1 && $year <= 2100) {
+                    return $selectedDate;
+                }
+            } catch (\Throwable $exception) {
+                // Continue with the safe Joomla-date fallback below.
+            }
+        } elseif (is_string($date) && JemHelper::isValidCalendarDate($date)) {
+            $selectedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $date, $timeZone);
+            $year = $selectedDate instanceof DateTimeImmutable ? (int) $selectedDate->format('Y') : 0;
+
+            if ($year >= 1 && $year <= 2100) {
+                return $selectedDate;
+            }
+        }
+
+        JemLog::warning(
+            'JEM-W-0102',
+            'Invalid calendar model date; using the current Joomla date.',
+            array(
+                'date_type' => $dateType,
+                'date_value' => $dateValue,
+            )
+        );
+
+        return new DateTimeImmutable(JemHelper::getJoomlaDate(), $timeZone);
+    }
+
+    /**
      * Preserve the list context while the explicit load-more task is running.
      */
     private function getEffectiveRequestTask(): string
@@ -176,6 +230,8 @@ class JemModelEventslist extends ListModel
         // Keep current filters and sorting.
         $currentStart = $this->getState('list.start', 0);
         $currentLimit = $this->getState('list.limit', 10);
+        $previousLoadingMore = $this->loadingMore;
+        $this->loadingMore = true;
 
         // Fetch one additional row instead of executing a separate COUNT query.
         $this->setState('list.start', $offset);
@@ -184,6 +240,7 @@ class JemModelEventslist extends ListModel
         try {
             $items = (array) $this->getItems();
         } finally {
+            $this->loadingMore = $previousLoadingMore;
             $this->setState('list.start', $currentStart);
             $this->setState('list.limit', $currentLimit);
         }
@@ -208,6 +265,16 @@ class JemModelEventslist extends ListModel
     }
 
     /**
+     * Preserve the exact incremental offset instead of clamping it to a numbered page.
+     *
+     * @return int Row offset; normal page navigation retains Joomla's behaviour.
+     */
+    public function getStart()
+    {
+        return $this->loadingMore ? (int) $this->getState('list.start', 0) : parent::getStart();
+    }
+
+    /**
      * Method to auto-populate the model state.
      */
     protected function populateState($ordering = null, $direction = null)
@@ -228,25 +295,19 @@ class JemModelEventslist extends ListModel
 
         # limit/start
         if (empty($format) || ($format == 'html')) {
-            if ($app->input->get('limitstart', null, 'int') === null) {
-                $app->setUserState('com_jem.eventslist.' . $itemid . '.limitstart', 0);
-            }
-
-            $limit      = $app->getUserStateFromRequest('com_jem.eventslist.' . $itemid . '.limit', 'limit', $jemsettings->display_num, 'int');
+            [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.eventslist.' . $itemid, $jemsettings->display_num);
             $this->setState('list.limit', $limit);
-            $limitstart = $app->getUserStateFromRequest('com_jem.eventslist.' . $itemid . '.limitstart', 'limitstart', 0, 'int');
-            $limitstart = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
             $this->setState('list.start', $limitstart);
         }
 
         # Search - variables
-        $search     = $app->getUserStateFromRequest('com_jem.eventslist.' . $itemid . '.filter_search', 'filter_search', '', 'string');
+        $search     = JemFilterInput::state($app, 'com_jem.eventslist.' . $itemid . '.filter_search', 'filter_search', '', 'string');
         $this->setState('filter.filter_search', $search);
 
-        $filtertype = $app->getUserStateFromRequest('com_jem.eventslist.' . $itemid . '.filter_type', 'filter_type', 0, 'int');
+        $filtertype = JemFilterInput::state($app, 'com_jem.eventslist.' . $itemid . '.filter_type', 'filter_type', 0, 'int');
         $this->setState('filter.filter_type', $filtertype);
 
-        $filtermonth = $app->getUserStateFromRequest('com_jem.eventslist.' . $itemid . '.filter_month', 'filter_month', 0, 'string');
+        $filtermonth = JemFilterInput::state($app, 'com_jem.eventslist.' . $itemid . '.filter_month', 'filter_month', 0, 'string');
         $this->setState('filter.filter_month', $filtermonth);
 
         # Search - Filter by setting menu
@@ -311,7 +372,7 @@ class JemModelEventslist extends ListModel
             $filter_order_DirDefault,
             $isArchive
         );
-        $filter_order = $app->getUserStateFromRequest(
+        $filter_order = JemFilterInput::state($app,
             $orderContext . '.filter_order',
             'filter_order',
             $tableInitialorderby,
@@ -319,16 +380,14 @@ class JemModelEventslist extends ListModel
         );
 
         // Finalize order direction from request/session, falling back to determined default
-        $filter_order_Dir = $app->getUserStateFromRequest(
+        $filter_order_Dir = JemFilterInput::state($app,
             $orderContext . '.filter_order_Dir',
             'filter_order_Dir',
             $filter_order_DirDefault,
             'word'
         );
 
-        if (!in_array($filter_order, $this->filter_fields, true)) {
-            $filter_order = 'a.dates';
-        }
+        $filter_order = JemListOrder::field($filter_order, JemListOrder::eventFields(), 'a.dates');
 
         $filter_order_Dir = JemEventslistMenuPolicy::orderDirection(
             $filter_order_Dir,
@@ -338,6 +397,9 @@ class JemModelEventslist extends ListModel
         if ($isArchive && $filter_order === 'a.dates') {
             $filter_order_Dir = 'DESC';
         }
+
+        $app->setUserState($orderContext . '.filter_order', $filter_order);
+        $app->setUserState($orderContext . '.filter_order_Dir', $filter_order_Dir);
 
         $orderby = JemEventslistMenuPolicy::buildOrderBy(
             $filter_order,
@@ -397,7 +459,11 @@ class JemModelEventslist extends ListModel
      */
     protected function getViewAccessLevels(): array
     {
-        $forcedLevels = $this->getState('filter.access_levels', null);
+        // This helper is also called while populateState() expands menu category filters.
+        // Read only state explicitly set by internal consumers to avoid re-entering populateState().
+        $forcedLevels = $this->state !== null
+            ? $this->state->get('filter.access_levels', null)
+            : null;
 
         if ($forcedLevels !== null) {
             $forcedLevels = is_array($forcedLevels) ? $forcedLevels : array($forcedLevels);
@@ -517,6 +583,7 @@ class JemModelEventslist extends ListModel
         $id .= ':' . serialize($this->getState('filter.unpublished.events.on_groups'));
         $id .= ':' . $this->getState('filter.unpublished.venues');
         $id .= ':' . $this->getState('filter.unpublished.on_user');
+        $id .= ':' . (int) $this->loadingMore;
         $id .= ':' . serialize($this->getState('filter.access_levels'));
         $id .= ':' . (int) $this->getState('filter.strict_access', false);
         $id .= ':' . serialize($this->getState('list.select'));
@@ -528,7 +595,63 @@ class JemModelEventslist extends ListModel
     }
 
     /**
-     * Build the query
+     * Find navigation bounds using this calendar's ACL, publication and menu filters.
+     *
+     * Only the displayed date window and ordering are removed on an isolated model.
+     * The aggregate does not load event descriptions or expand recurring/multi-day items.
+     *
+     * @return array{start: string, end: string} Inclusive first/last navigable months.
+     */
+    public function getCalendarNavigationRange(): array
+    {
+        require_once __DIR__ . '/../helpers/calendarnavigation.php';
+        $this->getState();
+        $scope = clone $this;
+        $scope->state = clone $this->state;
+        $scope->setState('filter.calendar_bounds', true);
+        $scope->setState('filter.calendar_from', '1 = 1');
+        $scope->setState('filter.calendar_to', null);
+        $scope->setState('filter.orderby', null);
+        $scope->setState('list.compact_select', true);
+        $query = $scope->getListQuery();
+        // The annual template omits locked event announcements altogether.
+        if (strtolower($this->getName()) === 'annualcalendar') {
+            $levels = array_map('intval', JemFactory::getUser()->getAuthorisedViewLevels());
+            $query->where($levels ? 'a.access IN (' . implode(',', $levels) . ')' : '1 = 0');
+        }
+        // getItems also removes rows with no visible categories after loading.
+        // Mirror that step even when the category query returns an empty set.
+        $categories = array_map('intval', $scope->getCategories('all'));
+        $query->where($categories ? 'c.id IN (' . implode(',', $categories) . ')' : '1 = 0');
+        $eventEnd = $scope->getState('filter.calendar_startdayonly', false)
+            ? 'a.dates' : 'IF(a.enddates >= a.dates, a.enddates, a.dates)';
+        $query->clear('select')->clear('group')->clear('order')
+            ->select('MIN(a.dates) AS first_date, MAX(' . $eventEnd . ') AS last_date')
+            ->where('a.dates IS NOT NULL AND a.dates > ' . $this->_db->quote('0000-00-00'));
+        $bounds = $this->_db->setQuery($query)->loadObject();
+        return JemCalendarNavigation::bounds(
+            $bounds->first_date ?? null,
+            $bounds->last_date ?? null,
+            JemHelper::getJoomlaDate(),
+            (int) (JemHelper::config()->calendar_empty_months ?? 3)
+        );
+    }
+
+    /**
+     * Prepare bounded navigation and validate the requested period before loading items.
+     *
+     * @param string $start First displayed civil date.
+     * @param string $end Last displayed civil date.
+     * @return void Throws HTTP 404 for an explicit date outside the calendar's interval.
+     */
+    protected function prepareCalendarNavigation(string $start, string $end): void
+    {
+        require_once __DIR__ . '/../helpers/calendarnavigation.php';
+        JemCalendarNavigation::checkRequest($this->getCalendarNavigationRange(), $start, $end, strtolower($this->getName()));
+    }
+
+    /**
+     * @return JDatabaseQuery
      */
     protected function getListQuery()
     {
@@ -548,7 +671,7 @@ class JemModelEventslist extends ListModel
         # Event
         $query->select(
             $this->getState('list.select',
-                'a.access,a.alias,a.attribs,a.checked_out,a.checked_out_time,a.contactid,a.created,a.created_by,a.created_by_alias,a.custom1,a.custom2,a.custom3,a.custom4,a.custom5,a.custom6,a.custom7,a.custom8,a.custom9,a.custom10,a.dates,a.datimage,a.fullimage,a.enddates,a.endtimes,a.featured,' .
+                'a.access,a.alias,a.attribs,a.checked_out,a.checked_out_time,a.contactid,a.created,a.created_by,a.created_by_alias,a.custom1,a.custom2,a.custom3,a.custom4,a.custom5,a.custom6,a.custom7,a.custom8,a.custom9,a.custom10,a.dates,a.datimage,a.fullimage,a.fullimage_layout,a.enddates,a.endtimes,a.featured,' .
                 'a.fulltext,a.hits,a.id,a.introtext,a.article_id,a.online_meeting_url,a.online_meeting_label,a.language,a.locid,a.maxplaces,a.reservedplaces,a.minbookeduser,a.maxbookeduser,a.metadata,a.meta_keywords,a.meta_description,a.modified,a.modified_by,a.published,a.registra,a.registra_from,a.registra_until,a.times,a.title,a.event_status,a.ticket_availability,a.timezone_mode,a.timezone,a.start_utc,a.end_utc,a.unregistra,a.unregistra_until,a.waitinglist,a.requestanswer,a.seriesbooking,a.singlebooking, DAYOFMONTH(a.dates) AS created_day, YEAR(a.dates) AS created_year, MONTH(a.dates) AS created_month,' .
                 'a.recurrence_byday,a.recurrence_counter,a.recurrence_first_id,a.recurrence_limit,a.recurrence_limit_date,a.recurrence_number, a.recurrence_type,a.series_id,a.series_order,a.version,a.type_id'
             )
@@ -580,8 +703,6 @@ class JemModelEventslist extends ListModel
         $query->join('LEFT', '#__jem_countries AS ct ON ct.iso2 = l.country');
 
         # Type
-        $typeLanguage = Factory::getApplication()->getLanguage()->getTag();
-        $typeLanguageCondition = '(jt.language IN (' . $db->quote('*') . ', ' . $db->quote($typeLanguage) . ') OR jt.base_language <> ' . $db->quote('') . ' OR jt.translation_languages IS NOT NULL)';
         if (!$compactSelect) {
             $query->select(array(
                 'jt.name AS type_name',
@@ -594,7 +715,7 @@ class JemModelEventslist extends ListModel
                 'jt.translations AS type_translations',
             ));
         }
-        $query->join('LEFT', '#__jem_types AS jt ON jt.id = ' . $effectiveTypeId . ' AND jt.entity = 1 AND jt.published = 1 AND ' . $typeLanguageCondition);
+        $query->join('LEFT', '#__jem_types AS jt ON jt.id = ' . $effectiveTypeId . ' AND jt.entity = 1 AND jt.published = 1');
 
         # the rest
         $case_when_e = ' CASE WHEN ';
@@ -774,7 +895,11 @@ class JemModelEventslist extends ListModel
         $jubilee_show_past = $this->getState('filter.jubilee_show_past', 0);
         $published = $this->getState('filter.published', 1);
 
-        $applyCalendarDateFilters = !is_numeric($published) || (int) $published < 2 || (bool) $this->getState('filter.show_archived_events', false);
+        // An explicit calendar period also bounds archive queries and raw exports.
+        // Do not enable Events List's relative date filters merely because it is archived.
+        $hasCalendarPeriod = $this->getState('filter.date.from') && $this->getState('filter.date.to');
+        $applyCalendarDateFilters = $hasCalendarPeriod || !is_numeric($published)
+            || (int) $published < 2 || (bool) $this->getState('filter.show_archived_events', false);
 
         if($opendates != 2 && $applyCalendarDateFilters) {
 
@@ -901,6 +1026,21 @@ class JemModelEventslist extends ListModel
             }
         }
 
+        // Exclusion applies to the event, not just one of its category relations.
+        if (!$this->getState('filter.category_id.include', true)) {
+            $excludedCategories = array_unique(array_filter(
+                $this->normaliseParamIds($this->getState('filter.category_id')),
+                static function ($id) {
+                    return $id > 0;
+                }
+            ));
+            if ($excludedCategories) {
+                $query->where('NOT EXISTS (SELECT 1 FROM #__jem_cats_event_relations AS excluded_rel'
+                    . ' WHERE excluded_rel.itemid = a.id AND excluded_rel.catid IN ('
+                    . implode(',', $excludedCategories) . '))');
+            }
+        }
+
         ####################
         ## FILTER - BYLOC ##
         ####################
@@ -1007,10 +1147,51 @@ class JemModelEventslist extends ListModel
         # ordering
         $orderby = $this->getState('filter.orderby');
         if ($orderby) {
-            $query->order($orderby);
+            $query->order($this->getEventOrdering($query, (array) $orderby));
         }
 
         return $query;
+    }
+
+    /**
+     * Order missing UTC values in the event timezone, before applying the limit.
+     *
+     * Only legacy candidates without UTC need conversion. Reuse the complete
+     * filtered query so hidden/unrelated events do not enter the fallback. PHP
+     * supplies historical/future DST rules without MySQL timezone tables. This
+     * is read-only; the installer already rebuilds persisted UTC values.
+     */
+    protected function getEventOrdering($query, array $ordering): array
+    {
+        $utcOrders = array_intersect($ordering, array('a.start_utc ASC', 'a.start_utc DESC'));
+        if (!$utcOrders) {
+            return $ordering;
+        }
+
+        $db = $this->getDatabase();
+        $missing = clone $query;
+        $missing->clear('select')->clear('order')->clear('limit')->clear('offset')
+            ->select(array('a.id', 'a.dates', 'a.times', 'a.timezone_mode', 'a.timezone', 'l.timezone AS venue_timezone'))
+            ->where('a.start_utc IS NULL')
+            ->where('a.dates IS NOT NULL');
+        $db->setQuery($missing);
+        $cases = array();
+
+        foreach ($db->loadObjectList() as $event) {
+            JemHelper::setEventUtcDates($event, $event->venue_timezone);
+            if ($event->start_utc !== null) {
+                $cases[] = 'WHEN ' . (int) $event->id . ' THEN ' . $db->quote($event->start_utc);
+            }
+        }
+
+        if ($cases) {
+            $expression = 'COALESCE(a.start_utc, CASE a.id ' . implode(' ', $cases) . ' END)';
+            foreach ($utcOrders as $key => $order) {
+                $ordering[$key] = $expression . (substr($order, -4) === 'DESC' ? ' DESC' : ' ASC');
+            }
+        }
+
+        return $ordering;
     }
 
     /**
@@ -1248,7 +1429,12 @@ class JemModelEventslist extends ListModel
     }
 
     /**
-     * create multi-day events
+     * Expand additional event days within any supplied calendar bounds.
+     *
+     * Keep the original row, legacy day metadata and ordering; absent bounds remain open.
+     *
+     * @param array $items Selected event rows.
+     * @return array Event rows and their visible additional days.
      */
     protected function calendarMultiday($items)
     {
@@ -1261,6 +1447,9 @@ class JemModelEventslist extends ListModel
         $rangeEnd     = (string) $this->getState('filter.date.to', '');
 
         if (!$startdayonly) {
+            $rangeStartDate = $rangeStart !== '' ? new DateTimeImmutable($rangeStart) : null;
+            $rangeEndDate = $rangeEnd !== '' ? new DateTimeImmutable($rangeEnd) : null;
+
             foreach ($items as $item)
             {
                 if (!is_null($item->enddates) && ($item->enddates != $item->dates)) {
@@ -1286,7 +1475,13 @@ class JemModelEventslist extends ListModel
                     $item->multiname = $item->title;
                     $item->sort = 'zlast';
 
-                    for ($counter = 0; $counter <= $datesdiff - 1; $counter++)
+                    // Skip off-screen offsets before doing date arithmetic or cloning rows.
+                    $firstOffset = $rangeStartDate === null
+                        ? 1 : max(1, (int) $startDate->diff($rangeStartDate)->format('%r%a'));
+                    $lastOffset = $rangeEndDate === null
+                        ? $datesdiff : min($datesdiff, (int) $startDate->diff($rangeEndDate)->format('%r%a'));
+
+                    for ($counter = $firstOffset - 1; $counter < $lastOffset; $counter++)
                     {
                         # next day:
                         $nextday = $startDate->modify('+' . ($counter + 1) . ' days')->format('Y-m-d');

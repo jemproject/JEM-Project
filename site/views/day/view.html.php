@@ -8,11 +8,17 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
+
+require_once __DIR__ . '/../../helpers/calendardaylink.php';
+
+require_once __DIR__ . '/../../helpers/calendaragenda.php';
 
 /**
  * Day-View
@@ -59,22 +65,31 @@ class JemViewDay extends JemView
         }
 
         // Decide which parameters should take priority
-        $useMenuItemParams = ($menuitem && $menuitem->query['option'] == 'com_jem'
-                                        && $menuitem->query['view'] == 'day'
-                                        && !isset($menuitem->query['id']));
+        $useMenuItemParams = ($menuitem && ($menuitem->query['option'] ?? '') === 'com_jem'
+                                        && ($menuitem->query['view'] ?? '') === 'day');
 
         // Retrieving data
         $requestVenueId = $jinput->getInt('locid', 0);
         $requestCategoryId = $jinput->getInt('catid', 0);
         $requestDate = $jinput->getCmd('id', '');
+        $isHourGrid = !in_array($this->getLayout(), array('timetable', 'timeline'), true)
+            && JemCalendarAgendaHelper::getDayMode($params) === 'timetable';
 
         // Load css
         JemHelper::loadCss('jem');
+        JemHelper::loadCss('calendar');
         if (in_array($this->getLayout(), array('timetable', 'timeline'), true)) {
             JemHelper::loadCss('timetable');
         }
+        if ($isHourGrid) {
+            JemHelper::loadCss('calendar-hourgrid');
+        }
         JemHelper::loadCustomCss();
         JemHelper::loadCustomTag();
+
+        $calendarScript = JPATH_ROOT . '/media/com_jem/js/calendar.js';
+        $document->addScript(Uri::root() . 'media/com_jem/js/calendar.js'
+            . (is_file($calendarScript) ? '?v=' . filemtime($calendarScript) : ''));
 
         if ($print) {
             JemHelper::loadCss('print');
@@ -82,23 +97,27 @@ class JemViewDay extends JemView
         }
 
         // get variables
-        $filter_order     = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.filter_order', 'filter_order', 'a.dates', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.filter_order_Dir', 'filter_order_Dir', '', 'word');
-        $filter_type      = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
-        $search           = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.filter_search', 'filter_search', '', 'string');
-
-        // table ordering
-        $lists['order_Dir'] = $filter_order_Dir;
-        $lists['order']     = $filter_order;
+        $filter_type      = JemFilterInput::state($app, 'com_jem.day.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
+        $search           = JemFilterInput::state($app, 'com_jem.day.'.$itemid.'.filter_search', 'filter_search', '', 'string');
 
         // Ensure menu date parameters are applied before loading events.
         $model = $this->getModel();
         $model->setDate($requestDate);
 
+        $isTimetableLayout = in_array($this->getLayout(), array('timetable', 'timeline'), true);
+        if ($isTimetableLayout || $isHourGrid) {
+            // These layouts have no pagination: load the complete, date-bounded range.
+            // Initialise request state first so it cannot restore a saved limit/offset.
+            $model->getState();
+            $model->setLimit(0);
+            $model->setLimitStart(0);
+        }
+
         // Get data from model
         $rows = $this->get('Items');
+        $lists['order_Dir'] = $model->getState('list.direction', 'ASC');
+        $lists['order'] = $model->getState('list.ordering', 'a.dates');
         $day  = $this->get('Day');
-        $isTimetableLayout = in_array($this->getLayout(), array('timetable', 'timeline'), true);
 
         $daydate     = JemOutput::formatdate($day);
         $showdaydate = true; // show by default
@@ -137,17 +156,7 @@ class JemViewDay extends JemView
         // Set Page title
         $document->setTitle($pagetitle);
 
-        $printDate = str_replace('-', '', (string) $day);
-
-        if ($requestVenueId){
-            $print_link = Route::_('index.php?option=com_jem&view=day&tmpl=component&print=1&locid='.$requestVenueId.'&id='.$printDate);
-        }
-        elseif ($requestCategoryId){
-            $print_link = Route::_('index.php?option=com_jem&view=day&tmpl=component&print=1&catid='.$requestCategoryId.'&id='.$printDate);
-        }
-        else /*(!$requestCategoryId && !$requestVenueId)*/ {
-            $print_link = Route::_('index.php?option=com_jem&view=day&tmpl=component&print=1&id='.$printDate);
-        }
+        $print_link = $this->buildDayPrintLink($model, $params, (string) $day);
 
         // Check if the user has permission to add things
         $permissions = new stdClass();
@@ -184,6 +193,12 @@ class JemViewDay extends JemView
 
         // Create the pagination object
         $pagination = $this->get('Pagination');
+        // Joomla builds page URLs from these explicit values, not the current URI.
+        foreach ($this->buildDayLinkQuery($model, $params, (string) $day) as $key => $value) {
+            if ($key !== 'limitstart') {
+                $pagination->setAdditionalUrlParam($key, $value);
+            }
+        }
 
         $this->lists         = $lists;
         $this->rows          = $rows;
@@ -198,6 +213,7 @@ class JemViewDay extends JemView
         $this->settings      = $settings;
         $this->permissions   = $permissions;
         $this->day           = $day;
+        $this->dayEnd        = $model->getDayEnd();
         $this->daydate       = $daydate;
         $this->showdaydate   = $showdaydate; // if true daydate will be shown as h2 sub heading
         $this->pageclass_sfx =$pageclass_sfx ? htmlspecialchars($pageclass_sfx) : $pageclass_sfx;
@@ -206,6 +222,93 @@ class JemViewDay extends JemView
         //$this->prepareDocument();
 
         parent::display($tpl);
+    }
+
+    /**
+     * Freeze the effective Day display/filter context for the existing print action.
+     *
+     * The resolved date may replace a menu's empty/zero Today id, changing its
+     * session-state key. Include effective search/order/pagination values too.
+     * Only known display inputs are carried; never copy arbitrary tasks or tokens.
+     *
+     * @param JemModelDay $model Initialized model that supplied the displayed rows.
+     * @param \Joomla\Registry\Registry $params Effective Day menu parameters.
+     * @param string $day Resolved civil date (YYYY-MM-DD).
+     * @return string Routed internal print URL; request and model remain unchanged.
+     */
+    private function buildDayPrintLink($model, $params, string $day): string
+    {
+        $query = $this->buildDayLinkQuery($model, $params, $day);
+        $link = 'index.php?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+
+        return Route::_(JemOutput::buildPrintLink($link, ($query['task'] ?? '') === 'archive'));
+    }
+
+    /**
+     * Share the resolved Day context between print and pagination.
+     *
+     * @param JemModelDay $model Model supplying the displayed rows.
+     * @param object $params Effective menu parameters.
+     * @param string $day Resolved date in YYYY-MM-DD format.
+     * @return array Whitelisted URL parameters, without print flags.
+     */
+    private function buildDayLinkQuery($model, $params, string $day): array
+    {
+        $app = Factory::getApplication();
+        $input = $app->input;
+        $menuitem = $app->getMenu()->getActive();
+        $layout = $this->getLayout();
+
+        $start = new \DateTimeImmutable($day);
+        $end = new \DateTimeImmutable($model->getDayEnd());
+        $query = [
+            'option' => 'com_jem',
+            'view' => 'day',
+            'id' => $start->format('Ymd'),
+            'layout' => $layout,
+            'mode' => JemCalendarAgendaHelper::getDayMode($params),
+            'timeline_days_to_show' => max(1, min(30, (int) $start->diff($end)->format('%r%a') + 1)),
+            'show_archived_events' => (int) (bool) $model->getState('filter.show_archived_events', false),
+            'filter_search' => (string) $model->getState('filter.filter_search', ''),
+            'filter_type' => (int) $model->getState('filter.filter_type', 0),
+            'filter_order' => (string) $model->getState('filter.filter_ordering', 'a.dates'),
+            'filter_order_Dir' => (string) $model->getState('filter.filter_direction', 'ASC'),
+            'limit' => (int) $model->getState('list.limit', 0),
+            'limitstart' => (int) $model->getState('list.start', 0),
+        ];
+
+        $itemid = $input->getInt('Itemid', (int) ($menuitem->id ?? 0));
+        if ($itemid > 0) {
+            $query['Itemid'] = $itemid;
+        }
+        foreach (['locid', 'catid', 'topcat'] as $key) {
+            $value = JemFilterInput::read($input, $key, 0, 'int');
+            if ($value !== 0) {
+                $query[$key] = $value;
+            }
+        }
+        foreach (['locids', 'catids', 'pub'] as $key) {
+            $value = JemFilterInput::read($input, $key, '');
+            if ($value !== '') {
+                $query[$key] = $value;
+            }
+        }
+        $language = $input->getCmd('lang', '');
+        if ($language !== '') {
+            $query['lang'] = $language;
+        }
+        if ($this->getLayout() === 'timeline') {
+            $configured = (string) $params->get('timeline_card_layout', 'compact');
+            $cardLayout = in_array($configured, ['details', 'compact'], true) ? $configured : 'details';
+            $requested = $input->getCmd('jem_timeline_layout', '');
+            $query['jem_timeline_layout'] = in_array($requested, ['details', 'compact'], true) ? $requested : $cardLayout;
+        }
+
+        if ($input->getCmd('task', '') === 'archive') {
+            $query['task'] = 'archive';
+        }
+
+        return $query + JemCalendarDayLink::context($input);
     }
 }
 ?>

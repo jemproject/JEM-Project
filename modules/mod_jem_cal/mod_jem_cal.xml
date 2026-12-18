@@ -2,12 +2,12 @@
 <extension type="module" client="site" method="upgrade">
     <name>mod_jem_cal</name>
     <author>Toni Smillie, JEM Community</author>
-    <creationDate>14 September 2026 00:00</creationDate>
+    <creationDate>12 December 2026 14:00</creationDate>
     <copyright>copyright (C) 2013-2026 joomlaeventmanager.net</copyright>
     <license>https://www.gnu.org/licenses/gpl-3.0 GNU/GPL</license>
     <authorEmail>toni@qivva.com, info@joomlaeventmanager.net</authorEmail>
     <authorUrl>https://www.joomlaeventmanager.net</authorUrl>
-    <version>5.0.1</version>
+    <version>5.0.2</version>
     <description>MOD_JEM_CAL_XML_DESCRIPTION</description>
 
     <scriptfile>script.php</scriptfile>
@@ -28,6 +28,12 @@
     <config>
         <fields name="params">
             <fieldset name="basic" addfieldpath="/administrator/components/com_jem/models/fields">
+                <field name="show_status_indicators" type="radio" default="1"
+                    label="MOD_JEM_CAL_SHOW_STATUS_INDICATORS" description="MOD_JEM_CAL_SHOW_STATUS_INDICATORS_DESC"
+                    class="btn-group btn-group-yesno">
+                    <option value="1">JYES</option>
+                    <option value="0">JNO</option>
+                </field>
                 <field name="Show_Tooltips" type="radio"
                        class="btn-group btn-group-yesno"
                        default="1"
@@ -146,11 +152,12 @@
                     <option value="4">MOD_JEM_CAL_DAYNAME_FULL</option>
                 </field>
                 <field name="first_day" type="list"
-                       default="1"
+                       default=""
                        label="MOD_JEM_CAL_FIRST_DAY_OF_WEEK"
                        description="MOD_JEM_CAL_FIRST_DAY_OF_WEEK_DESC"
                        class="form-select w-auto"
                 >
+                    <option value="">JGLOBAL_USE_GLOBAL</option>
                     <option value="0">SUNDAY</option>
                     <option value="1">MONDAY</option>
                     <option value="2">TUESDAY</option>
@@ -177,8 +184,14 @@
                     <option value="1">JYES</option>
                     <option value="0">JNO</option>
                 </field>
-                <field name="Month_offset" type="text"
+                <field name="Month_offset" type="number"
                        default="0"
+                       step="1"
+                       required="true"
+                       filter="raw"
+                       validate="regex"
+                       validate_regex="\A[+-]?[0-9]+\z"
+                       message="MOD_JEM_CAL_MONTH_OFFSET_INVALID"
                        label="MOD_JEM_CAL_MONTH_OFFSET"
                        description="MOD_JEM_CAL_MONTH_OFFSET_DESC"
                        class="form-control w-auto"

@@ -13,6 +13,7 @@ use Joomla\CMS\Form\FormHelper;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Factory;
+require_once JPATH_SITE . '/components/com_jem/classes/imagefilenamepolicy.class.php';
 
 $app = Factory::getApplication();
 $document = $app->getDocument();
@@ -238,6 +239,13 @@ $document->addStyleDeclaration('
     .jem-editevent-field-cats .choices__item {
         overflow: hidden;
         text-overflow: ellipsis;
+    }
+    #jem.jem_editevent .choices__list--dropdown .choices__item--selectable.is-highlighted[data-select-text],
+    #jem.jem_editevent .choices__list[aria-expanded] .choices__item--selectable.is-highlighted[data-select-text] {
+        padding-inline: var(--choices-dropdown-item-padding, 10px);
+    }
+    #jem.jem_editevent .choices__item--selectable[data-select-text]::after {
+        content: none !important;
     }
     .jem-editevent-image-fields {
         display: grid;
@@ -861,6 +869,7 @@ $document->addStyleDeclaration('
                     <li><?php echo $this->form->getLabel('endtimes'); ?><?php echo $this->form->getInput('endtimes'); ?></li>
                     <li data-jem-advanced-field><?php echo $this->form->getLabel('timezone_mode'); ?><?php echo $this->form->getInput('timezone_mode'); ?></li>
                     <li data-jem-advanced-field<?php echo $showWhenCustomTimezoneAttribute; ?>><?php echo $this->form->getLabel('timezone'); ?><?php echo $this->form->getInput('timezone'); ?></li>
+                    <li data-jem-advanced-field><?php echo $this->form->getLabel('event_show_timezone', 'attribs'); ?><?php echo $this->form->getInput('event_show_timezone', 'attribs'); ?></li>
                     <?php if($this->jemsettings->defaultCategory && empty($this->item->id)) {
                         $this->form->setFieldAttribute('cats', 'default', $this->jemsettings->defaultCategory);
                     } ?>
@@ -945,6 +954,9 @@ $document->addStyleDeclaration('
                                             <div class="jem-image-upload-label"><?php echo Text::_('COM_JEM_UPLOAD_NEW_IMAGE'); ?></div>
                                             <div class="jem-image-upload-control jem-editevent-image-upload">
                                                 <div class="jem-image-file-control"><?php echo $this->form->getInput('userfile'); ?></div>
+                                                <?php if (JemImageFilenamePolicy::mode($this->jemsettings) === JemImageFilenamePolicy::ORIGINAL) : ?>
+                                                    <?php echo JemImageFilenamePolicy::renderControls('userfile', 'event', 'jform_userfile', (int) ($this->item->id ?? 0)); ?>
+                                                <?php endif; ?>
                                             </div>
                                         </div>
                                         <div class="jem-image-actions jem-image-actions--last">
@@ -983,6 +995,9 @@ $document->addStyleDeclaration('
                                             <div class="jem-image-upload-label"><?php echo Text::_('COM_JEM_UPLOAD_NEW_IMAGE'); ?></div>
                                             <div class="jem-image-upload-control jem-editevent-image-upload">
                                                 <div class="jem-image-file-control"><?php echo $this->form->getInput('fulluserfile'); ?></div>
+                                                <?php if (JemImageFilenamePolicy::mode($this->jemsettings) === JemImageFilenamePolicy::ORIGINAL) : ?>
+                                                    <?php echo JemImageFilenamePolicy::renderControls('fulluserfile', 'event', 'jform_fulluserfile', (int) ($this->item->id ?? 0)); ?>
+                                                <?php endif; ?>
                                             </div>
                                         </div>
                                         <div class="jem-image-upload-row jem-editevent-image-layout-choice">
@@ -1055,7 +1070,8 @@ $document->addStyleDeclaration('
                 <input type="hidden" name="jform[catid]" value="<?php echo $this->params->get('catid', 1); ?>" />
             <?php endif; ?>
             <?php echo HTMLHelper::_('form.token'); ?>
-        </form>
+        <?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/recurrence_change.php'; ?>
+</form>
     </div>
 
         <?php if ($this->params->get('showfootertext')) : ?>

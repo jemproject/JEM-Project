@@ -69,8 +69,29 @@ namespace {
         return $extension === 'com_jem';
     }
 
-    function acym_loadLanguageFile(string $extension, string $path): void
+    /** @return void Load fixture translations using the same bundled INI paths. */
+    function acym_loadLanguageFile(string $extension, string $path, ?string $language = null, bool $reload = false, bool $default = true): void
     {
+        $language ??= $GLOBALS['acymJemTestLanguage'] ?? 'en-GB';
+        if ($extension === 'plg_acym_jem' && $path === JPATH_ADMINISTRATOR) {
+            $GLOBALS['acymJemTestTranslations'] = array_replace(
+                $GLOBALS['acymJemTestTranslations'] ?? [],
+                $GLOBALS['acymJemTestLanguagePack'] ?? []
+            );
+        }
+        $file = $path . '/language/' . $language . '/' . $extension . '.ini';
+        if (is_file($file)) {
+            $GLOBALS['acymJemTestTranslations'] = array_replace(
+                $GLOBALS['acymJemTestTranslations'] ?? [],
+                parse_ini_file($file, false, INI_SCANNER_RAW)
+            );
+        }
+    }
+
+    /** @return string Translate add-on labels without an installed Joomla application. */
+    function acym_translation(string $key): string
+    {
+        return $GLOBALS['acymJemTestTranslations'][$key] ?? $key;
     }
 
     function acym_loadObject(string $query): ?object
@@ -123,6 +144,47 @@ namespace {
             $GLOBALS['acymJemTestParams'] = [];
             $GLOBALS['acymJemTestObjectLists'] = [];
             $GLOBALS['acymJemTestIsAdmin'] = true;
+            $GLOBALS['acymJemTestLanguage'] = 'en-GB';
+            $GLOBALS['acymJemTestTranslations'] = [];
+            $GLOBALS['acymJemTestLanguagePack'] = [];
+        }
+
+        /** @return void German labels use a date interval without changing AcyMailing's recipient label. */
+        public function testSeparateGermanPackUsesDateRangeLabels(): void
+        {
+            $GLOBALS['acymJemTestLanguage'] = 'de-DE';
+            $GLOBALS['acymJemTestLanguagePack'] = [
+                'PLG_ACYM_JEM_EVENTS' => 'JEM-Veranstaltungen',
+                'PLG_ACYM_JEM_MENU_ITEM' => 'JEM-Menüeintrag',
+                'PLG_ACYM_JEM_FROM_DATE' => 'Von',
+                'PLG_ACYM_JEM_TO_DATE' => 'Bis',
+            ];
+            $GLOBALS['acymJemTestTranslations'] = ['ACYM_TO' => 'An'];
+            $addon = new \plgAcymJem();
+            self::assertSame('JEM-Veranstaltungen', $addon->getPossibleIntegrations()->name);
+            self::assertSame('JEM-Menüeintrag', $addon->settings['itemid']['label']);
+            self::assertSame('Von', acym_translation('PLG_ACYM_JEM_FROM_DATE'));
+            self::assertSame('Bis', acym_translation('PLG_ACYM_JEM_TO_DATE'));
+            self::assertSame('An', acym_translation('ACYM_TO'));
+        }
+
+        /** @return void A partial separate language pack keeps English for missing keys. */
+        public function testPartialSeparatePackKeepsEnglishFallback(): void
+        {
+            $GLOBALS['acymJemTestLanguage'] = 'es-ES';
+            $GLOBALS['acymJemTestLanguagePack'] = ['PLG_ACYM_JEM_TO_DATE' => 'Hasta'];
+            $addon = new \plgAcymJem();
+            self::assertSame('JEM Events', $addon->getPossibleIntegrations()->name);
+            self::assertSame('Hasta', acym_translation('PLG_ACYM_JEM_TO_DATE'));
+        }
+
+        /** @return void Unsupported languages display English instead of raw constants. */
+        public function testMissingTranslationFallsBackToEnglish(): void
+        {
+            $GLOBALS['acymJemTestLanguage'] = 'zz-ZZ';
+            $addon = new \plgAcymJem();
+            self::assertSame('JEM Events', $addon->getPossibleIntegrations()->name);
+            self::assertSame('To date', acym_translation('PLG_ACYM_JEM_TO_DATE'));
         }
 
         public function testAddonReturnsTheDescriptorUsedByDynamicTextType(): void

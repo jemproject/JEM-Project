@@ -52,6 +52,7 @@ class JemViewImport extends JemAdminView
         $this->cateventsfields     = $cateventsfields;
         $this->attachmentfields    = $attachmentfields;
         $this->typefields          = $typefields;
+        $this->importAuthorOptions = JemImportAuthorHelper::options();
 
         $this->eventlistVersion = $this->get('EventlistVersion');
         $this->eventlistTables     = $this->get('EventlistTablesCount');
@@ -391,7 +392,7 @@ class JemViewImport extends JemAdminView
             $id = is_array($type) ? (int) ($type['id'] ?? 0) : 0;
 
             if ($name !== '') {
-                $options[] = HTMLHelper::_('select.option', $id > 0 ? $id : $name, $name);
+                $options[] = HTMLHelper::_('select.option', $id > 0 ? $id : $name, is_array($type) ? ($type['label'] ?? $name) : $name);
             }
         }
 

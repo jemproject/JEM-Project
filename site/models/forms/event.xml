@@ -572,8 +572,7 @@
             <option value="6">COM_JEM_LASTDAY</option>
             <option value="7">COM_JEM_CUSTOM_DATES</option>
         </field>
-        <field name="recurrence_limit_date" type="calendarjem"
-            default="now"
+        <field name="recurrence_limit_date" type="recurrenceend"
             label="COM_JEM_EDITEVENT_FIELD_RECURRENCE_COUNTER"
             description="COM_JEM_EDITEVENT_FIELD_RECURRENCE_COUNTER"
             class="inputbox"
@@ -591,6 +590,18 @@
                     default="easy"
                     filter="cmd"
             />
+        </fieldset>
+        <fieldset name="event_display_options">
+            <field name="event_show_timezone" type="list"
+                    label="COM_JEM_EVENT_FIELD_SHOW_TIMEZONE_LABEL"
+                    description="COM_JEM_EVENT_FIELD_SHOW_TIMEZONE_DESC"
+                    class="form-select w-auto jem-options-width-auto"
+                    default=""
+            >
+                <option value="">JGLOBAL_USE_GLOBAL</option>
+                <option value="1">JYES</option>
+                <option value="0">JNO</option>
+            </field>
         </fieldset>
         <fieldset name="article_content_options">
             <field name="article_usage" type="list"

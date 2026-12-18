@@ -8,6 +8,11 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+require_once __DIR__ . '/../classes/listorder.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
@@ -26,6 +31,17 @@ require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
  */
 class JemModelEditevent extends JemModelEvent
 {
+    public function save($data)
+    {
+        if (!JemFrontendAccess::canAssignViewLevel(JemFactory::getUser(), $data['access'] ?? null)) {
+            $this->setError(Text::_('COM_JEM_FRONTEND_ACCESS_INVALID'));
+
+            return false;
+        }
+
+        return parent::save($data);
+    }
+
     protected function canEditCustomSeriesOccurrence($event, $backend)
     {
         return JemFactory::getUser()->can('edit', 'event', (int) $event->id, (int) $event->created_by);
@@ -121,10 +137,10 @@ class JemModelEditevent extends JemModelEvent
         $fromId = $app->input->getInt('from_id', 0);
         $this->setState('event.from_id', $fromId);
 
-        $catid = $app->input->getInt('catid', 0);
+        $catid = JemFilterInput::read($app->input, 'catid', 0, 'int');
         $this->setState('event.catid', $catid);
 
-        $locid = $app->input->getInt('locid', 0);
+        $locid = JemFilterInput::read($app->input, 'locid', 0, 'int');
         $this->setState('event.locid', $locid);
 
         $date = $app->input->getCmd('date', '');
@@ -387,14 +403,16 @@ class JemModelEditevent extends JemModelEvent
         $params           = JemHelper::globalattribs();
         $levels           = array_map('intval', JemFactory::getUser()->getAuthorisedViewLevels());
 
-        $filter_order     = $app->getUserStateFromRequest('com_jem.selectvenue.filter_order', 'filter_order', 'l.venue', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.selectvenue.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
+        [$filter_order, $filter_order_Dir] = JemListOrder::resolve(
+            $app, 'com_jem.selectvenue',
+            ['l.venue', 'l.city', 'l.state', 'l.country', 'l.id', 'l.ordering'],
+            'l.venue'
+        );
+        $this->setState('list.ordering', $filter_order);
+        $this->setState('list.direction', $filter_order_Dir);
 
-        $filter_order     = InputFilter::getinstance()->clean($filter_order, 'cmd');
-        $filter_order_Dir = InputFilter::getinstance()->clean($filter_order_Dir, 'word');
-
-        $filter_type      = $app->getUserStateFromRequest('com_jem.selectvenue.filter_type', 'filter_type', 0, 'int');
-        $search           = $app->getUserStateFromRequest('com_jem.selectvenue.filter_search', 'filter_search', '', 'string');
+        $filter_type      = JemFilterInput::state($app, 'com_jem.selectvenue.filter_type', 'filter_type', 0, 'int');
+        $search           = JemFilterInput::state($app, 'com_jem.selectvenue.filter_search', 'filter_search', '', 'string');
         $search           = $this->_db->escape(trim(StringHelper::strtolower($search)));
 
         // Query
@@ -455,10 +473,7 @@ class JemModelEditevent extends JemModelEvent
     {
         $jemsettings = JemHelper::config();
         $app         = Factory::getApplication();
-        $limit       = $app->getUserStateFromRequest('com_jem.selectvenue.limit', 'limit', $jemsettings->display_num, 'int');
-        $limitstart  = $app->input->getInt('limitstart', 0);
-        // correct start value if required
-        $limitstart  = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
+        [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.selectvenue', $jemsettings->display_num);
 
         $query = $this->buildQueryVenues();
         $total = $this->_getListCount($query);
@@ -497,10 +512,7 @@ class JemModelEditevent extends JemModelEvent
     {
         $jemsettings = JemHelper::config();
         $app         = Factory::getApplication();
-        $limit       = $app->getUserStateFromRequest('com_jem.selectcontact.limit', 'limit', $jemsettings->display_num, 'int');
-        $limitstart  = $app->input->getInt('limitstart', 0);
-        // correct start value if required
-        $limitstart  = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
+        [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.selectcontact', $jemsettings->display_num);
 
         if (!JemHelper::isContactComponentEnabled()) {
             return new Pagination(0, $limitstart, $limit);
@@ -524,14 +536,18 @@ class JemModelEditevent extends JemModelEvent
         $jemsettings      = JemHelper::config();
         $levels           = array_map('intval', JemFactory::getUser()->getAuthorisedViewLevels());
 
-        $filter_order     = $app->getUserStateFromRequest('com_jem.selectcontact.filter_order', 'filter_order', 'con.ordering', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.selectcontact.filter_order_Dir', 'filter_order_Dir', '', 'word');
+        [$filter_order, $filter_order_Dir] = JemListOrder::resolve(
+            $app, 'com_jem.selectcontact',
+            ['con.name' => 'con.name', 'con.suburb' => 'con.suburb', 'con.country' => 'con.country',
+                'con.state' => 'con.state', 'con.id' => 'con.id', 'con.ordering' => 'con.ordering',
+                'cat.title' => 'cat.title', 'c.title' => 'cat.title', 'category_title' => 'cat.title'],
+            'con.ordering'
+        );
+        $this->setState('list.ordering', $filter_order);
+        $this->setState('list.direction', $filter_order_Dir);
 
-        $filter_order     = InputFilter::getinstance()->clean($filter_order, 'cmd');
-        $filter_order_Dir = InputFilter::getinstance()->clean($filter_order_Dir, 'word');
-
-        $filter_type      = $app->getUserStateFromRequest('com_jem.selectcontact.filter_type', 'filter_type', 0, 'int');
-        $search           = $app->getUserStateFromRequest('com_jem.selectcontact.filter_search', 'filter_search', '', 'string');
+        $filter_type      = JemFilterInput::state($app, 'com_jem.selectcontact.filter_type', 'filter_type', 0, 'int');
+        $search           = JemFilterInput::state($app, 'com_jem.selectcontact.filter_search', 'filter_search', '', 'string');
         $search           = $this->_db->escape(trim(StringHelper::strtolower($search)));
 
         // Query
@@ -616,9 +632,7 @@ class JemModelEditevent extends JemModelEvent
     {
         $jemsettings = JemHelper::config();
         $app         = Factory::getApplication();
-        $limit       = $app->getUserStateFromRequest('com_jem.selectarticle.limit', 'limit', $jemsettings->display_num, 'int');
-        $limitstart  = $app->input->getInt('limitstart', 0);
-        $limitstart  = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
+        [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.selectarticle', $jemsettings->display_num);
 
         $query = $this->buildQueryArticles();
         $total = $this->_getListCount($query);
@@ -637,10 +651,10 @@ class JemModelEditevent extends JemModelEvent
         $nullDate         = $db->quote($db->getNullDate());
         $nowDate          = $db->quote(Factory::getDate()->toSql());
         $levels           = array_map('intval', $user->getAuthorisedViewLevels());
-        $filter_order     = $app->getUserStateFromRequest('com_jem.selectarticle.filter_order', 'filter_order', 'a.title', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.selectarticle.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
-        $filter_type      = $app->getUserStateFromRequest('com_jem.selectarticle.filter_type', 'filter_type', 0, 'int');
-        $search           = $app->getUserStateFromRequest('com_jem.selectarticle.filter_search', 'filter_search', '', 'string');
+        $filter_order     = JemFilterInput::state($app, 'com_jem.selectarticle.filter_order', 'filter_order', 'a.title', 'cmd');
+        $filter_order_Dir = JemFilterInput::state($app, 'com_jem.selectarticle.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
+        $filter_type      = JemFilterInput::state($app, 'com_jem.selectarticle.filter_type', 'filter_type', 0, 'int');
+        $search           = JemFilterInput::state($app, 'com_jem.selectarticle.filter_search', 'filter_search', '', 'string');
         $search           = $db->escape(trim(StringHelper::strtolower($search)));
 
         $filter_order     = InputFilter::getinstance()->clean($filter_order, 'cmd');
@@ -784,6 +798,11 @@ class JemModelEditevent extends JemModelEvent
         $where = array();
         $where[] = 'usr.block = 0';
         $where[] = 'NOT usr.activation > 0';
+        require_once JPATH_SITE . '/components/com_jem/classes/invitationaccess.class.php';
+        $candidates = $db->setQuery("SELECT id FROM #__users WHERE block=0 AND (activation IS NULL OR activation IN ('','0'))")->loadObjectList();
+        $eligible = (new JemInvitationAccess($db))->filterUsers($candidates, [(int) $this->getState('event.id')]);
+        $ids = array_map(static fn ($user) => (int) $user->id, $eligible);
+        $where[] = $ids ? 'usr.id IN (' . implode(',', $ids) . ')' : '1=0';
 
         /* something to search for? (we like to search for "0" too) */
         if ($search || ($search === "0")) {

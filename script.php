@@ -9,6 +9,10 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Uri\Uri;
+
+use Joomla\CMS\Table\Menu;
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Access\Rules;
@@ -161,7 +165,7 @@ class com_jemInstallerScript
             "global_display" => "1",
             "global_editevent_starttime_limit" => "0",
             "global_editevent_endtime_limit" => "23",
-            "global_editevent_minutes_block" => "1",
+            "global_editevent_minutes_block" => "5",
             "global_regname" => "1",
             "global_show_archive_icon" => "1",
             "global_show_filter" => "1",
@@ -231,7 +235,7 @@ class com_jemInstallerScript
 
         $this->getHeader(); ?>
         <h2><?php echo Text::_('COM_JEM_UPDATE_STATUS'); ?>:</h2>
-        <p><?php echo Text::sprintf('COM_JEM_UPDATE_TEXT', $parent->getManifest()->version); ?></p>;
+        <p><?php echo Text::sprintf('COM_JEM_UPDATE_TEXT', $parent->getManifest()->version); ?></p>
         <?php
     }
 
@@ -326,11 +330,176 @@ class com_jemInstallerScript
             $this->repairGeneratedTypeMenuItems();
             $this->repairDefaultWeekendRule();
             $this->repair501SchemaFallback();
+            $this->repair502SchemaParity();
+            $this->normaliseTypeLanguages();
+            $this->repairDefaultDayTypes();
             $this->repairModuleStatusSettings();
             $this->repairLegacyRecurrenceRoots();
             $this->rebuildEventUtcDates();
             $this->migrateBackendAcl($type === 'update');
         }
+    }
+
+    /**
+     * Retain the legacy language column while making all Type entities language-neutral.
+     *
+     * Runs after schema repair, including reinstalls of the same prerelease version.
+     * Does not alter base languages, translations, identities, publication or access.
+     *
+     * @return void
+     */
+    private function normaliseTypeLanguages()
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        if (!in_array($db->replacePrefix('#__jem_types'), $db->getTableList(), true)) {
+            return;
+        }
+
+        $language = $db->quoteName('language');
+        $db->setQuery(
+            $db->getQuery(true)
+                ->update($db->quoteName('#__jem_types'))
+                ->set($language . ' = ' . $db->quote('*'))
+                ->where('(' . $language . ' <> ' . $db->quote('*') . ' OR ' . $language . ' IS NULL)')
+        )->execute();
+    }
+
+    /**
+     * Merge equivalent default Day types left by reinstalls, preserving the oldest ID.
+     *
+     * References and duplicate rows change in one transaction per alias. Conflicting
+     * settings or checked-out records are retained for an administrator to review.
+     *
+     * @return void
+     */
+    private function repairDefaultDayTypes(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $tables = $db->getTableList();
+        foreach (array('#__jem_types', '#__jem_special_days') as $table) {
+            if (!in_array($db->replacePrefix($table), $tables, true)) {
+                return;
+            }
+        }
+
+        foreach (array('weekend', 'public-holiday') as $alias) {
+            $started = false;
+            try {
+                $db->transactionStart();
+                $started = true;
+                $query = $db->getQuery(true)
+                    ->select('*')
+                    ->from($db->quoteName('#__jem_types'))
+                    ->where($db->quoteName('entity') . ' = 4')
+                    ->where($db->quoteName('alias') . ' = ' . $db->quote($alias))
+                    ->order($db->quoteName('id') . ' ASC');
+                $rows = $db->setQuery((string) $query . ' FOR UPDATE')->loadAssocList();
+                if (count($rows) < 2) {
+                    $db->transactionCommit();
+                    continue;
+                }
+
+                foreach ($db->getTableCreate(array('#__jem_types', '#__jem_special_days')) as $definition) {
+                    if (!preg_match('/\bENGINE\s*=\s*InnoDB\b/i', $definition)) {
+                        throw new RuntimeException('Day type repair requires transactional tables.');
+                    }
+                }
+
+                $ids = array_map('intval', array_column($rows, 'id'));
+                $original = $rows[0];
+                $settings = $this->defaultDayTypeSettings($original);
+                $conflict = false;
+                foreach ($rows as $row) {
+                    if (!empty($row['checked_out']) || $this->defaultDayTypeSettings($row) !== $settings) {
+                        $conflict = true;
+                        break;
+                    }
+                }
+
+                // Do not invalidate an editor's selected type while its Special Day is open.
+                $query = $db->getQuery(true)
+                    ->select($db->quoteName('checked_out'))
+                    ->from($db->quoteName('#__jem_special_days'))
+                    ->where($db->quoteName('day_type_id') . ' IN (' . implode(',', $ids) . ')');
+                $checkouts = $db->setQuery((string) $query . ' FOR UPDATE')->loadColumn();
+                $conflict = $conflict || (bool) array_filter($checkouts);
+                if ($conflict) {
+                    $db->transactionRollback();
+                    $started = false;
+                    Factory::getApplication()->enqueueMessage(
+                        Text::sprintf('COM_JEM_INSTALL_DAY_TYPES_CONFLICT', $alias, implode(', ', $ids)),
+                        'warning'
+                    );
+                    continue;
+                }
+
+                $duplicateIds = implode(',', array_slice($ids, 1));
+                $db->setQuery(
+                    $db->getQuery(true)
+                        ->update($db->quoteName('#__jem_special_days'))
+                        ->set($db->quoteName('day_type_id') . ' = ' . (int) $original['id'])
+                        ->where($db->quoteName('day_type_id') . ' IN (' . $duplicateIds . ')')
+                )->execute();
+                $db->setQuery(
+                    $db->getQuery(true)
+                        ->delete($db->quoteName('#__jem_types'))
+                        ->where($db->quoteName('entity') . ' = 4')
+                        ->where($db->quoteName('id') . ' IN (' . $duplicateIds . ')')
+                )->execute();
+                $db->transactionCommit();
+            } catch (Throwable $error) {
+                if ($started) {
+                    $db->transactionRollback();
+                }
+                Factory::getApplication()->enqueueMessage(
+                    Text::sprintf('COM_JEM_INSTALL_DAY_TYPES_REPAIR_FAILED', $alias),
+                    'warning'
+                );
+            }
+        }
+    }
+
+    /**
+     * Compare Day type behaviour without treating creation/audit metadata as settings.
+     *
+     * JSON key order and omitted default flags do not make equivalent types different.
+     * Unknown fields and attributes are retained so future settings are not discarded.
+     *
+     * @param array $type Stored type row.
+     * @return array Normalised settings used only for comparison; stored values are unchanged.
+     */
+    private function defaultDayTypeSettings(array $type): array
+    {
+        foreach (array('id', 'created', 'created_by', 'modified', 'modified_by', 'checked_out', 'checked_out_time') as $field) {
+            unset($type[$field]);
+        }
+        $type = array_map(static fn ($value) => (string) ($value ?? ''), $type);
+
+        // Associative JSON objects can be serialized in a different key order.
+        $sortKeys = static function (array $values) use (&$sortKeys): array {
+            foreach ($values as &$value) {
+                if (is_array($value)) {
+                    $value = $sortKeys($value);
+                }
+            }
+            unset($value);
+            if (!array_is_list($values)) {
+                ksort($values);
+            }
+            return $values;
+        };
+        foreach (array('attribs', 'translations') as $field) {
+            $value = json_decode($type[$field] ?: '{}', true);
+            if (is_array($value)) {
+                if ($field === 'attribs') {
+                    $value['block_events'] = (int) ($value['block_events'] ?? 0) === 1;
+                    $value['show_dates_default'] = (int) ($value['show_dates_default'] ?? 1) !== 0;
+                }
+                $type[$field] = $sortKeys($value);
+            }
+        }
+
+        return $type;
     }
 
     /**
@@ -599,12 +768,91 @@ class com_jemInstallerScript
     }
 
     /**
+     * Align known legacy schema variants when an RC/beta skips versioned SQL.
+     *
+     * Only JEM-owned columns and recognised legacy indexes are changed.
+     * Preserve unknown creation dates and any custom indexes.
+     *
+     * @return void
+     */
+    private function repair502SchemaParity(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $tables = $db->getTableList();
+
+        foreach (['categories', 'types', 'special_days'] as $suffix) {
+            $table = '#__jem_' . $suffix;
+
+            if (!in_array($db->replacePrefix($table), $tables, true)) {
+                continue;
+            }
+
+            $columns = $db->getTableColumns($table, false);
+            $changes = [];
+
+            if ($suffix === 'categories' && !isset($columns['image_as_default'])) {
+                $changes[] = "ADD COLUMN `image_as_default` TINYINT(1) NOT NULL DEFAULT '0'";
+            }
+
+            if ($suffix === 'types' && isset($columns['name']) && $columns['name']->Default === null) {
+                $changes[] = "ALTER COLUMN `name` SET DEFAULT ''";
+            }
+
+            if ($suffix === 'special_days') {
+                if (isset($columns['weekdays']) && strtolower($columns['weekdays']->Type) === 'varchar(30)') {
+                    $changes[] = "MODIFY `weekdays` VARCHAR(32) NOT NULL DEFAULT ''";
+                }
+
+                if (isset($columns['created']) && strtolower($columns['created']->Type) === 'datetime'
+                    && ($columns['created']->Null !== 'YES'
+                        || !in_array(strtolower((string) $columns['created']->Default), ['current_timestamp()', 'current_timestamp'], true))) {
+                    $changes[] = 'MODIFY `created` DATETIME NULL DEFAULT CURRENT_TIMESTAMP';
+                }
+
+                $indexes = [];
+                foreach ($db->getTableKeys($table) as $key) {
+                    $indexes[$key->Key_name][(int) $key->Seq_in_index] = $key->Column_name;
+                }
+
+                foreach ([
+                    'idx_day_type' => ['day_type'],
+                    'idx_published_dates' => ['published', 'start_date', 'end_date'],
+                    'idx_checkout' => ['checked_out'],
+                ] as $name => $fields) {
+                    if (!isset($indexes[$name])) {
+                        $changes[] = 'ADD INDEX ' . $db->quoteName($name)
+                            . ' (' . implode(', ', $db->quoteName($fields)) . ')';
+                    }
+                }
+
+                foreach ([
+                    'idx_type' => ['day_type'],
+                    'idx_dates' => ['start_date', 'end_date'],
+                    'idx_published' => ['published'],
+                ] as $name => $fields) {
+                    if (isset($indexes[$name])) {
+                        ksort($indexes[$name]);
+                        if (array_values($indexes[$name]) === $fields) {
+                            $changes[] = 'DROP INDEX ' . $db->quoteName($name);
+                        }
+                    }
+                }
+            }
+
+            if ($changes !== []) {
+                $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' ' . implode(', ', $changes))->execute();
+            }
+        }
+    }
+
+    /**
      * Secondary repair for a partially restored JEM 5.0.1 schema.
      *
      * Joomla owns the normal schema lifecycle through jem.xml,
      * install.mysql.utf8.sql and the versioned update SQL files. This fallback
-     * only restores missing 5.0.1 fields when Joomla already has that schema
-     * version recorded and therefore does not execute 5.0.1.sql again.
+     * restores explicitly listed missing fields, including attachment audit
+     * fields introduced in 5.0.2, when a recorded newer/beta schema skips them.
+     * Never replay complete historical SQL files here.
      *
      * @return void
      */
@@ -632,8 +880,13 @@ class com_jemInstallerScript
                 'mobile'   => "VARCHAR(50) NOT NULL DEFAULT '' AFTER `phone`",
             ),
             '#__jem_attachments' => array(
+                'modified'     => "DATETIME NULL DEFAULT NULL AFTER `created_by`",
+                'modified_by'  => "INT(11) NOT NULL DEFAULT '0' AFTER `modified`",
                 'downloads'     => "INT(11) UNSIGNED NOT NULL DEFAULT '0' AFTER `created_by`",
                 'last_download' => "DATETIME NULL DEFAULT NULL AFTER `downloads`",
+            ),
+            '#__jem_types' => array(
+                'language' => "CHAR(7) NOT NULL DEFAULT '*'",
             ),
         );
 
@@ -1076,70 +1329,131 @@ class com_jemInstallerScript
     }
 
     /**
-     * Remove all JEM menu items.
+     * Remove owned frontend destinations while preserving foreign descendants and tree coordinates.
      *
      * @return void
      */
     private function removeJemMenuItems()
     {
-        // remove all "com_jem..." frontend entries
+        // Leave no selected link published even if a later physical removal fails.
+        $this->disableJemMenuItems();
+        $selection = $this->getJemMenuSelection();
+        if (!$selection['items']) {
+            return;
+        }
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $query = $db->getQuery(true);
-        $query->delete('#__menu');
-        $query->where('client_id = 0')
-              ->where('link LIKE ' . $db->quote('index.php?option=com_jem%'));
-        $db->setQuery($query);
-        $db->execute();
+        $table = new Menu($db);
+        $rebuildPaths = [];
+        foreach ($selection['items'] as $item) {
+            foreach ($selection['all'] as $other) {
+                if (!isset($selection['items'][(int) $other->id])
+                    && (int) $other->lft > (int) $item->lft && (int) $other->rgt < (int) $item->rgt) {
+                    $rebuildPaths[(int) $other->id] = true;
+                }
+            }
+            if (!$table->delete((int) $item->id, false)) {
+                throw new RuntimeException((string) $table->getError());
+            }
+        }
+        foreach (array_keys($rebuildPaths) as $id) {
+            if (!$table->rebuildPath($id)) {
+                throw new RuntimeException((string) $table->getError());
+            }
+        }
+
+        $ids = array_keys($selection['items']);
+        $tables = $db->getTableList();
+        if (in_array($db->getPrefix() . 'modules_menu', $tables, true)) {
+            $assignments = array_merge($ids, array_map(static fn ($id) => -$id, $ids));
+            $db->setQuery($db->getQuery(true)->delete($db->quoteName('#__modules_menu'))
+                ->where($db->quoteName('menuid') . ' IN (' . implode(',', $assignments) . ')'))->execute();
+        }
+        if (in_array($db->getPrefix() . 'associations', $tables, true)) {
+            $db->setQuery($db->getQuery(true)->delete($db->quoteName('#__associations'))
+                ->where($db->quoteName('context') . ' = ' . $db->quote('com_menus.item'))
+                ->where($db->quoteName('id') . ' IN (' . implode(',', $ids) . ')'))->execute();
+        }
     }
 
     /**
-     * Disable all JEM menu items.
-     * (usefull on uninstall to prevent dead links)
+     * Unpublish all identified frontend JEM destinations, preserving unpublished/trashed states.
      *
      * @return void
      */
     private function disableJemMenuItems()
     {
-        // unpublish all "com_jem..." frontend entries
+        $selection = $this->getJemMenuSelection();
+        if (!$selection['items']) {
+            return;
+        }
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $query = $db->getQuery(true);
-        $query->update('#__menu');
-        $query->set('published = 0');
-        $query->where('client_id = 0')
-              ->where('published > 0')
-              ->where('link LIKE ' . $db->quote('index.php?option=com_jem%'));
-        $db->setQuery($query);
-        $db->execute();
+        $db->setQuery($db->getQuery(true)
+            ->update($db->quoteName('#__menu'))
+            ->set($db->quoteName('published') . ' = 0')
+            ->where($db->quoteName('published') . ' > 0')
+            ->where($db->quoteName('id') . ' IN (' . implode(',', array_keys($selection['items'])) . ')'))
+            ->execute();
     }
 
     /**
-     * Fix all JEM menu items by setting new extension id.
-     * (usefull on install to let menu items from older installation refer new extension id)
+     * Repair component references after reinstall without publishing menus or changing aliases/groups.
      *
      * @return void
      */
     private function fixJemMenuItems()
     {
-        // Get (new) extension ID of JEM
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $query = $db->getQuery(true);
-        $query->select('extension_id')
-              ->from('#__extensions')
-              ->where($db->quoteName('type') . ' = ' . $db->quote('component'))
-              ->where($db->quoteName('element') . ' = ' . $db->quote('com_jem'));
-        $db->setQuery($query);
-        $newId = $db->loadResult();
-
-        if ($newId) {
-            // set component id on all "com_jem..." frontend entries
-            $query = $db->getQuery(true);
-            $query->update('#__menu');
-            $query->set('component_id = ' . (int)$newId);
-            $query->where('client_id = 0')
-                  ->where('link LIKE ' . $db->quote('index.php?option=com_jem%'));
-            $db->setQuery($query);
-            $db->execute();
+        $newId = (int) $db->setQuery($db->getQuery(true)
+            ->select($db->quoteName('extension_id'))
+            ->from($db->quoteName('#__extensions'))
+            ->where($db->quoteName('type') . ' = ' . $db->quote('component'))
+            ->where($db->quoteName('element') . ' = ' . $db->quote('com_jem')))
+            ->loadResult();
+        if (!$newId) {
+            return;
         }
+        $selection = $this->getJemMenuSelection($newId);
+        if ($selection['components']) {
+            $db->setQuery($db->getQuery(true)
+                ->update($db->quoteName('#__menu'))
+                ->set($db->quoteName('component_id') . ' = ' . $newId)
+                ->where($db->quoteName('id') . ' IN (' . implode(',', $selection['components']) . ')'))
+                ->execute();
+        }
+    }
+
+    /**
+     * Load the shared menu selector from either the installed component or installer source tree.
+     *
+     * @param int $componentId Known com_jem extension ID; zero loads it from Joomla.
+     * @return array Selected destinations, component references and the original frontend tree.
+     */
+    private function getJemMenuSelection(int $componentId = 0): array
+    {
+        $helper = __DIR__ . '/helpers/menulifecycle.php';
+        if (!is_file($helper)) {
+            $helper = __DIR__ . '/admin/helpers/menulifecycle.php';
+        }
+        require_once $helper;
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $items = $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__menu'))
+            ->where($db->quoteName('client_id') . ' = 0'))->loadObjectList();
+        if (!$componentId && $items) {
+            $componentId = (int) $db->setQuery($db->getQuery(true)->select($db->quoteName('extension_id'))
+                ->from($db->quoteName('#__extensions'))
+                ->where($db->quoteName('type') . ' = ' . $db->quote('component'))
+                ->where($db->quoteName('element') . ' = ' . $db->quote('com_jem')))->loadResult();
+        }
+        $siteRoot = '';
+        try {
+            $siteRoot = (string) Factory::getApplication()->get('live_site', '');
+            if ($siteRoot === '') {
+                $siteRoot = (string) Uri::root();
+            }
+        } catch (\Throwable $error) {
+            // Relative entry points remain identifiable without guessing an external origin in CLI.
+        }
+        return JemMenuLifecycle::select($items ?: [], $siteRoot, $componentId);
     }
 
     /**
@@ -1332,6 +1646,33 @@ class com_jemInstallerScript
     {
         // obsolete files
         $files = array(
+            // Removed 4.x resources retained by Joomla on an upgrade; leave user files and overrides alone.
+            '/administrator/components/com_jem/models/fields/customcolor.php',
+            '/administrator/components/com_jem/sql/updates/mysql/4.0b2.sql',
+            '/administrator/components/com_jem/sql/updates/mysql/4.0b4.sql',
+            '/components/com_jem/helpers/buttons.php',
+            '/components/com_jem/views/eventsmap/tmpl/eventsmap.css',
+            '/media/com_jem/images/download_16.webp',
+            '/media/com_jem/images/icon-16-info.webp',
+            '/media/com_jem/images/icon-16-warning.webp',
+            '/media/com_jem/images/user.webp',
+            '/media/com_jem/images/users.webp',
+            '/components/com_jem/classes/iCalcreator.class.php',
+            '/media/com_jem/css/backend-responsive.css',
+            '/media/com_jem/css/colorpicker-responsive.css',
+            '/media/com_jem/css/colorpicker.css',
+            '/media/com_jem/images/clear.webp',
+            '/media/com_jem/images/defaultcolor.webp',
+            '/media/com_jem/js/colorpicker.js',
+            '/media/com_jem/js/osmreload.js',
+            '/media/com_jem/js/settings.js',
+            '/modules/mod_jem/language/index.html',
+            '/modules/mod_jem_banner/language/index.html',
+            '/modules/mod_jem_cal/language/index.html',
+            '/modules/mod_jem_jubilee/language/index.html',
+            '/modules/mod_jem_map/language/index.html',
+            '/modules/mod_jem_teaser/language/index.html',
+            '/modules/mod_jem_wide/language/index.html',
             '/administrator/components/com_jem/help/images/administrator.gif',
             '/administrator/components/com_jem/help/images/checked_out.png',
             '/administrator/components/com_jem/help/images/icon-32-attention.png',
@@ -1698,6 +2039,8 @@ class com_jemInstallerScript
 
         // Array the columns to check
         $columnsToCheck = [
+            ['table' => '#__jem_venues',     'column' => 'attribs',       'definition' => 'VARCHAR(5120) DEFAULT NULL'],
+            ['table' => '#__jem_types',      'column' => 'translations',  'definition' => 'MEDIUMTEXT DEFAULT NULL'],
             ['table' => '#__jem_categories', 'column' => 'emailacljl',    'definition' => "TINYINT NOT NULL DEFAULT '0' AFTER `email`"],
             ['table' => '#__jem_register',   'column' => 'places',        'definition' => "INT NOT NULL DEFAULT '1' AFTER `uid`"],
             ['table' => '#__jem_events',     'column' => 'requestanswer', 'definition' => "TINYINT(1) NOT NULL DEFAULT '0' AFTER `waitinglist`"],
@@ -1768,6 +2111,7 @@ class com_jemInstallerScript
             '#__jem_cats_event_relations',
             '#__jem_countries',
             '#__jem_events',
+            '#__jem_event_series',
             '#__jem_groupmembers',
             '#__jem_groups',
             '#__jem_import_profiles',

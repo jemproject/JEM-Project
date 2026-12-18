@@ -8,6 +8,10 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Pagination\Pagination;
 use Joomla\CMS\Filter\InputFilter;
@@ -60,27 +64,195 @@ class JemModelSearch extends BaseDatabaseModel
 
         $app = Factory::getApplication();
         $jemsettings = JemHelper::config();
+        $this->resetSearchFilters((int) $jemsettings->display_num);
 
         //get the number of events from database
-        $limit      = $app->getUserStateFromRequest('com_jem.search.limit', 'limit', $jemsettings->display_num, 'int');
-        $limitstart = $app->input->getInt('limitstart', 0);
-        // correct start value if required
-        $limitstart = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
+        [$limit, $limitstart] = \JemListLimit::resolve(
+            $app,
+            'com_jem.search',
+            $jemsettings->display_num,
+            $this->isSearchFilterEnabled('limit')
+        );
 
         $this->setState('limit', $limit);
         $this->setState('limitstart', $limitstart);
 
         // Get the filter request variables
-        $filter_order = $app->input->getCmd('filter_order', 'a.dates');
+        $filter_order = JemFilterInput::read($app->input, 'filter_order', 'a.dates', 'cmd');
         $this->setState('filter_order', $filter_order);
 
         $filter_order_DirDefault = 'ASC';
         // Reverse default order for dates in archive mode
-        $task = $app->input->getCmd('task', '');
-        if (($task == 'archive') && ($filter_order == 'a.dates')) {
+        if ($this->getEventSearchScope() === 'archived' && $filter_order == 'a.dates') {
             $filter_order_DirDefault = 'DESC';
         }
-        $this->setState('filter_order_Dir', $app->input->getCmd('filter_order_Dir', $filter_order_DirDefault));
+        $this->setState('filter_order_Dir', JemFilterInput::read($app->input, 'filter_order_Dir', $filter_order_DirDefault, 'cmd'));
+    }
+
+    /**
+     * Resolve the event states allowed by the Search menu, never by visitor input.
+     *
+     * @return string Published, archived, or all (published and archived).
+     */
+    public function getEventSearchScope(): string
+    {
+        $menuitem = $this->getSearchMenuItem();
+        $scope = $menuitem ? $menuitem->getParams()->get('search_event_scope', 'published') : 'published';
+
+        return in_array($scope, array('published', 'archived', 'all'), true) ? $scope : 'published';
+    }
+
+    /**
+     * Get the active menu only when it belongs to this component and view.
+     *
+     * @return \Joomla\CMS\Menu\MenuItem|null The Search menu or no applicable menu.
+     */
+    private function getSearchMenuItem()
+    {
+        $menuitem = Factory::getApplication()->getMenu()->getActive();
+
+        return $menuitem
+            && ($menuitem->query['option'] ?? '') === 'com_jem'
+            && ($menuitem->query['view'] ?? '') === 'search'
+            ? $menuitem
+            : null;
+    }
+
+    /**
+     * Check a control's menu setting; Keywords are always available.
+     *
+     * @param string $name Request field name.
+     * @return bool Whether this filter may affect Search.
+     */
+    public function isSearchFilterEnabled(string $name): bool
+    {
+        $menuitem = $this->getSearchMenuItem();
+        $params = $menuitem ? $menuitem->getParams() : Factory::getApplication()->getParams();
+        $options = [
+            'filter_category' => 'category', 'filter_venue_id' => 'venue',
+            'filter_type_id' => 'eventtype', 'filter_continent' => 'continent',
+            'filter_country' => 'country', 'filter_state' => 'state',
+            'filter_city' => 'city', 'filter_date_from' => 'date_from',
+            'filter_date_to' => 'date_to', 'limit' => 'limit',
+        ];
+        if (!isset($options[$name])) {
+            return $name === 'filter_search';
+        }
+
+        // Honor old menu settings until the new individual options are saved.
+        $default = 1;
+        if ($name === 'filter_date_from' || $name === 'filter_date_to') {
+            $default = (int) $params->get('filter_show_dates', 1);
+        } elseif ($name === 'filter_city' || $name === 'filter_state') {
+            $default = (int) $params->get('filter_show_country', 1);
+        }
+
+        $value = $params->get('filter_show_' . $options[$name], '');
+
+        return $value === '' ? (bool) $default : (bool) $value;
+    }
+
+    /**
+     * Read enabled visitor filters, ignoring URL/session values for disabled controls.
+     *
+     * @param string $name Request field name.
+     * @param mixed $default Unset/disabled fallback.
+     * @param string $type Joomla input filter.
+     * @return mixed Effective filter value; does not alter mandatory visibility rules.
+     */
+    public function getSearchFilter(string $name, $default = '', string $type = 'string')
+    {
+        if (!$this->isSearchFilterEnabled($name)) {
+            Factory::getApplication()->setUserState('com_jem.search.' . $name, $default);
+            return $default;
+        }
+        if (in_array($name, ['filter_country', 'filter_state', 'filter_city'], true)
+            && !$this->isLocationFilterAvailable($name)
+        ) {
+            Factory::getApplication()->setUserState('com_jem.search.' . $name, $default);
+            return $default;
+        }
+
+        return JemFilterInput::state(Factory::getApplication(), 'com_jem.search.' . $name, $name, $default, $type);
+    }
+
+    /**
+     * Enable a geographic control only after all preceding enabled controls have values.
+     *
+     * @param string $name Geographic request field.
+     * @return bool Whether the visitor may select this level.
+     */
+    public function isLocationFilterAvailable(string $name): bool
+    {
+        if (!$this->isSearchFilterEnabled($name)) {
+            return false;
+        }
+        return $this->getLocationPrerequisite($name) === '';
+    }
+
+    /**
+     * Find the first enabled geographic parent still awaiting a selection.
+     *
+     * @param string $name Geographic request field.
+     * @return string Missing parent field name, or empty when selection is available.
+     */
+    public function getLocationPrerequisite(string $name): string
+    {
+        foreach (['filter_continent', 'filter_country', 'filter_state', 'filter_city'] as $parent) {
+            if ($parent === $name) {
+                break;
+            }
+            if ($this->isSearchFilterEnabled($parent) && $this->getSearchFilter($parent) === '') {
+                return $parent;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Clear every visitor filter, including hidden controls, on an explicit Clear submission.
+     *
+     * @param int $defaultLimit Configured JEM page size.
+     * @return void Menu settings, publication scope and permissions are not modified.
+     */
+    private function resetSearchFilters(int $defaultLimit): void
+    {
+        $app = Factory::getApplication();
+        if (!$app->input->post->getBool('search_reset', false)) {
+            return;
+        }
+        $defaults = [
+            'filter_search' => '', 'filter_type' => 'title', 'filter_category' => 1,
+            'filter_type_id' => 0, 'filter_venue_id' => 0, 'filter_continent' => '',
+            'filter_country' => '', 'filter_state' => '', 'filter_city' => '',
+            'filter_date_from' => '', 'filter_date_to' => '', 'limit' => $defaultLimit, 'limitstart' => 0,
+        ];
+        foreach ($defaults as $name => $value) {
+            $app->input->set($name, $value);
+            $app->setUserState('com_jem.search.' . $name, $value);
+        }
+    }
+
+    /**
+     * Build the shared event-state condition for Search results and filter options.
+     *
+     * Publication windows apply to published events, not to explicitly archived ones.
+     *
+     * @return string Parenthesized SQL predicate using the event alias a.
+     */
+    private function getSearchPublicationWhere(): string
+    {
+        $scope = $this->getEventSearchScope();
+        if ($scope === 'archived') {
+            return '(a.published = 2)';
+        }
+
+        $published = JemHelper::getEventPublicationWhere('a');
+
+        return $scope === 'all'
+            ? '((' . $published . ') OR a.published = 2)'
+            : '(' . $published . ')';
     }
 
     /**
@@ -132,6 +304,13 @@ class JemModelSearch extends BaseDatabaseModel
         // Lets load the content if it doesn't already exist
         if (empty($this->_pagination)) {
             $this->_pagination = new Pagination($this->getTotal(), $this->getState('limitstart'), $this->getState('limit'));
+            $this->_pagination->setAdditionalUrlParam('option', 'com_jem');
+            $this->_pagination->setAdditionalUrlParam('view', 'search');
+            $this->_pagination->setAdditionalUrlParam('task', null);
+            $menuitem = $this->getSearchMenuItem();
+            if ($menuitem) {
+                $this->_pagination->setAdditionalUrlParam('Itemid', (int) $menuitem->id);
+            }
         }
 
         return $this->_pagination;
@@ -151,7 +330,7 @@ class JemModelSearch extends BaseDatabaseModel
             $orderby = $this->_buildOrderBy();
 
             # Get Events from Database
-            $this->_query = 'SELECT a.id, a.dates, a.enddates, a.times, a.endtimes, a.timezone_mode, a.timezone, a.start_utc, a.end_utc, a.title, a.created, a.created_by, a.created_by_alias, a.locid, a.published, a.access,'
+            $this->_query = 'SELECT a.id, a.dates, a.enddates, a.times, a.endtimes, a.timezone_mode, a.timezone, a.start_utc, a.end_utc, a.title, a.event_status, a.ticket_availability, a.reservedplaces, a.registra_from, a.registra_until, a.created, a.created_by, a.created_by_alias, a.locid, a.published, a.access,'
                           . ' a.recurrence_type, a.recurrence_first_id, a.series_id, a.series_order, a.recurrence_byday, a.recurrence_counter, a.recurrence_limit, a.recurrence_limit_date, a.recurrence_number,'
                           . ' a.alias, a.attribs, a.article_id, a.checked_out ,a.checked_out_time, a.contactid, a.datimage, a.featured, a.hits, a.language, a.version,'
                           . ' a.custom1, a.custom2, a.custom3, a.custom4, a.custom5, a.custom6, a.custom7, a.custom8, a.custom9, a.custom10,'
@@ -185,12 +364,9 @@ class JemModelSearch extends BaseDatabaseModel
      */
     protected function _buildOrderBy()
     {
-        $app  = Factory::getApplication();
-        $task = $app->input->getCmd('task', '');
-
         $filter_order      = $this->getState('filter_order');
         $filter_order_Dir  = $this->getState('filter_order_Dir');
-        $default_order_Dir = ($task == 'archive') ? 'DESC' : 'ASC';
+        $default_order_Dir = $this->getEventSearchScope() === 'archived' ? 'DESC' : 'ASC';
 
         $filter_order      = InputFilter::getInstance()->clean($filter_order, 'cmd');
         $filter_order_Dir  = InputFilter::getInstance()->clean($filter_order_Dir, 'word');
@@ -225,37 +401,32 @@ class JemModelSearch extends BaseDatabaseModel
 
         // Get the paramaters of the active menu item
         $params       = $app->getParams();
-        $task         = $app->input->getCmd('task', '');
         $user         = JemFactory::getUser();
         $levels       = $user->getAuthorisedViewLevels();
         $top_category = $params->get('top_category', 1);
 
         // First thing we need to do is to select only needed events
-        if ($task == 'archive') {
-            $where = ' WHERE a.published = 2';
-        } else {
-            $where = ' WHERE ' . JemHelper::getEventPublicationWhere('a');
-        }
+        $where = ' WHERE ' . $this->getSearchPublicationWhere();
 
         // filter by user's access levels
         $where .= ' AND a.access IN (' . implode(', ', $levels) .')';
 
         //$filter            = $app->input->getString('filter', '');
-        $filter            = $app->getUserStateFromRequest('com_jem.search.filter_search', 'filter_search', '', 'string');
-        $filter_type       = $app->input->get('filter_type', '');
-        $filter_continent  = $app->getUserStateFromRequest('com_jem.search.filter_continent', 'filter_continent', '', 'string');
-        $filter_country    = $app->getUserStateFromRequest('com_jem.search.filter_country', 'filter_country', '', 'string');
-        $filter_city       = $app->getUserStateFromRequest('com_jem.search.filter_city', 'filter_city', '', 'string');
-        $filter_date_from  = $app->getUserStateFromRequest('com_jem.search.filter_date_from', 'filter_date_from', '', 'string');
-        $filter_date_to    = $app->getUserStateFromRequest('com_jem.search.filter_date_to', 'filter_date_to', '', 'string');
-        $filter_category   = $app->getUserStateFromRequest('com_jem.search.filter_category', 'filter_category', 0, 'int');
+        $filter            = $this->getSearchFilter('filter_search', '', 'string');
+        $filter_type       = (string) JemFilterInput::read($app->input, 'filter_type', 'title');
+        $filter_continent  = $this->getSearchFilter('filter_continent', '', 'string');
+        $filter_country    = $this->getSearchFilter('filter_country', '', 'string');
+        $filter_city       = $this->getSearchFilter('filter_city', '', 'string');
+        $filter_date_from  = $this->getSearchFilter('filter_date_from', '', 'string');
+        $filter_date_to    = $this->getSearchFilter('filter_date_to', '', 'string');
+        $filter_category   = $this->getSearchFilter('filter_category', 0, 'int');
         // "Please select..." entry has number 1 which must be interpreted as "not set" and replaced by top category (which maybe 1 ;-)
         $filter_category   = (($filter_category > 1) ? $filter_category : $top_category);
-        $filter_type_id    = $app->getUserStateFromRequest('com_jem.search.filter_type_id', 'filter_type_id', 0, 'int');
-        $filter_venue_id   = $app->getUserStateFromRequest('com_jem.search.filter_venue_id', 'filter_venue_id', 0, 'int');
+        $filter_type_id    = $this->getSearchFilter('filter_type_id', 0, 'int');
+        $filter_venue_id   = $this->getSearchFilter('filter_venue_id', 0, 'int');
 
         // no result if no filter:
-        if (!($filter || $filter_continent || $filter_country || $filter_city || $filter_date_from || $filter_date_to || $filter_category != $top_category || $filter_type_id || $filter_venue_id)) {
+        if (!($filter || $filter_continent || $filter_country || $this->getRegionFilter() || $filter_city || $filter_date_from || $filter_date_to || $filter_category != $top_category || $filter_type_id || $filter_venue_id)) {
             return ' WHERE 0 ';
         }
 
@@ -278,27 +449,29 @@ class JemModelSearch extends BaseDatabaseModel
             }
         }
 
+        // Parse each boundary once: timestamp zero is a valid date, not a parsing failure.
+        $fromTimestamp = $filter_date_from ? strtotime($filter_date_from) : false;
+        $toTimestamp = $filter_date_to ? strtotime($filter_date_to) : false;
+
         // filter date
         if ($params->get('date_filter_type', 0) == 1) // match on all events dates (between start and end)
         {
-            if ($filter_date_from && strtotime($filter_date_from))
-            {
-                $filter_date_from = $this->_db->Quote(date('Y-m-d', strtotime($filter_date_from)));
+            if ($fromTimestamp !== false) {
+                $filter_date_from = $this->_db->Quote(date('Y-m-d', $fromTimestamp));
                 $where .= ' AND DATEDIFF(IF (a.enddates IS NOT NULL, a.enddates, a.dates), '. $filter_date_from .') >= 0';
             }
-            if ($filter_date_to && strtotime($filter_date_to))
-            {
-                $filter_date_to = $this->_db->Quote(date('Y-m-d', strtotime($filter_date_to)));
+            if ($toTimestamp !== false) {
+                $filter_date_to = $this->_db->Quote(date('Y-m-d', $toTimestamp));
                 $where .= ' AND DATEDIFF(a.dates, '. $filter_date_to .') <= 0';
             }
         } else {
             // match only on start date
-            if ($filter_date_from && strtotime($filter_date_from)) {
-                $filter_date_from = $this->_db->Quote(date('Y-m-d', strtotime($filter_date_from)));
+            if ($fromTimestamp !== false) {
+                $filter_date_from = $this->_db->Quote(date('Y-m-d', $fromTimestamp));
                 $where .= ' AND DATEDIFF(a.dates, '. $filter_date_from .') >= 0';
             }
-            if ($filter_date_to && strtotime($filter_date_to)) {
-                $filter_date_to = $this->_db->Quote(date('Y-m-d', strtotime($filter_date_to)));
+            if ($toTimestamp !== false) {
+                $filter_date_to = $this->_db->Quote(date('Y-m-d', $toTimestamp));
                 $where .= ' AND DATEDIFF(a.dates, '. $filter_date_to .') <= 0';
             }
         }
@@ -313,7 +486,11 @@ class JemModelSearch extends BaseDatabaseModel
             $where .= ' AND c.published = 1';
         }
         // filter city
-        if ($filter_country && $filter_city) {
+        $filter_state = $this->getRegionFilter();
+        if ($filter_state !== '') {
+            $where .= ' AND l.state = ' . $this->_db->Quote($filter_state);
+        }
+        if ($filter_city !== '') {
             $where .= ' AND l.city = ' . $this->_db->Quote($filter_city);
         }
         // filter category
@@ -366,9 +543,12 @@ class JemModelSearch extends BaseDatabaseModel
 
     public function getCountryOptions()
     {
+        if (!$this->isLocationFilterAvailable('filter_country')) {
+            return [];
+        }
         $app = Factory::getApplication();
 
-        $filter_continent = $app->getUserStateFromRequest('com_jem.search.filter_continent', 'filter_continent', '', 'string');
+        $filter_continent = $this->getSearchFilter('filter_continent', '', 'string');
 
         $query = ' SELECT c.iso2 as value, c.name as text '
                . ' FROM #__jem_events AS a'
@@ -376,7 +556,7 @@ class JemModelSearch extends BaseDatabaseModel
                . ' INNER JOIN #__jem_countries as c ON c.iso2 = l.country '
                ;
 
-        $query .= ' WHERE c.published = 1';
+        $query .= ' WHERE c.published = 1 AND ' . $this->getSearchPublicationWhere();
 
         if ($filter_continent) {
             $query .= ' AND c.continent = ' . $this->_db->Quote($filter_continent);
@@ -406,24 +586,22 @@ class JemModelSearch extends BaseDatabaseModel
         $params = $app->getParams();
         $top_category = $params->get('top_category', 1);
 
-        $filter_continent = $app->getUserStateFromRequest('com_jem.search.filter_continent', 'filter_continent', '', 'string');
-        $filter_country   = $app->getUserStateFromRequest('com_jem.search.filter_country',   'filter_country',   '', 'string');
-        $filter_category  = $app->getUserStateFromRequest('com_jem.search.filter_category',  'filter_category',  0,  'int');
+        $filter_continent = $this->getSearchFilter('filter_continent', '', 'string');
+        $filter_country   = $this->getSearchFilter('filter_country', '', 'string');
+        $filter_category  = $this->getSearchFilter('filter_category', 0, 'int');
         $filter_category  = ($filter_category > 1) ? $filter_category : $top_category;
 
         $needsLocation = $filter_continent || $filter_country;
         $needsCategory = $filter_category > 1;
 
         $query = $this->_db->getQuery(true)
-            ->select('DISTINCT t.id AS value, t.name AS text')
+            ->select('DISTINCT t.id AS value, t.name, t.base_language, t.translations')
             ->from($this->_db->quoteName('#__jem_types') . ' AS t')
             ->where('t.entity = 1')
             ->where('t.published = 1')
             ->where('t.access IN (' . implode(',', $levels) . ')');
 
-        if ($needsLocation || $needsCategory) {
-            $query->join('INNER', $this->_db->quoteName('#__jem_events') . ' AS a ON a.type_id = t.id AND ' . JemHelper::getEventPublicationWhere('a') . ' AND a.access IN (' . implode(',', $levels) . ')');
-        }
+        $query->join('INNER', $this->_db->quoteName('#__jem_events') . ' AS a ON a.type_id = t.id AND ' . $this->getSearchPublicationWhere() . ' AND a.access IN (' . implode(',', $levels) . ')');
 
         if ($needsLocation) {
             $query->join('LEFT', $this->_db->quoteName('#__jem_venues') . ' AS lv ON lv.id = a.locid');
@@ -445,20 +623,89 @@ class JemModelSearch extends BaseDatabaseModel
 
         $query->order('t.ordering ASC, t.name ASC');
         $this->_db->setQuery($query);
-        return $this->_db->loadObjectList();
+        $types = $this->_db->loadObjectList() ?: array();
+        require_once JPATH_SITE . '/components/com_jem/classes/output.class.php';
+        foreach ($types as $type) {
+            $type->text = JemOutput::getTypeTranslationValue($type, '', 'name');
+        }
+
+        return $types;
     }
 
+    /**
+     * Resolve the optional county/region filter independently of other controls.
+     *
+     * @return string Existing venue region, or empty when disabled.
+     */
+    public function getRegionFilter(): string
+    {
+        return $this->getSearchFilter('filter_state');
+    }
+
+    /**
+     * Restrict dependent location options to an enabled continent selection.
+     *
+     * @return string SQL fragment using the country alias c.
+     */
+    private function getContinentOptionWhere(): string
+    {
+        $continent = $this->getSearchFilter('filter_continent');
+
+        return $continent !== '' ? ' AND c.continent = ' . $this->_db->Quote($continent) : '';
+    }
+
+    /**
+     * List nonempty venue counties/regions for the selected country and event scope.
+     *
+     * @return object[] Distinct value/text options using stored venue values.
+     */
+    public function getStateOptions(): array
+    {
+        if (!$this->isLocationFilterAvailable('filter_state')) {
+            return [];
+        }
+        $app = Factory::getApplication();
+        $country = $this->getSearchFilter('filter_country', '', 'string');
+
+        $query = 'SELECT DISTINCT l.state AS value, l.state AS text'
+            . ' FROM #__jem_events AS a'
+            . ' INNER JOIN #__jem_venues AS l ON l.id = a.locid'
+            . ' INNER JOIN #__jem_countries AS c ON c.iso2 = l.country'
+            . ' WHERE ' . $this->getSearchPublicationWhere()
+            . ' AND l.published = 1 AND c.published = 1'
+            . ($country !== '' ? ' AND l.country = ' . $this->_db->Quote($country) : '')
+            . $this->getContinentOptionWhere()
+            . " AND l.state IS NOT NULL AND TRIM(l.state) <> ''"
+            . ' ORDER BY l.state';
+
+        return $this->_db->setQuery($query)->loadObjectList();
+    }
+
+    /**
+     * List cities for the effective country and optional county/region.
+     *
+     * @return object[] Distinct value/text options, excluding empty cities.
+     */
     public function getCityOptions()
     {
-        if (!$country = Factory::getApplication()->input->getString('filter_country', '')) {
-            return array();
+        if (!$this->isLocationFilterAvailable('filter_city')) {
+            return [];
         }
+        $app = Factory::getApplication();
+        $country = $this->getSearchFilter('filter_country', '', 'string');
         $query = ' SELECT DISTINCT l.city as value, l.city as text '
                . ' FROM #__jem_events AS a'
                . ' INNER JOIN #__jem_venues AS l ON l.id = a.locid'
                . ' INNER JOIN #__jem_countries as c ON c.iso2 = l.country '
-               . ' WHERE ' . JemHelper::getEventPublicationWhere('a') . ' AND c.published = 1 AND l.country = ' . $this->_db->Quote($country)
-               . ' ORDER BY l.city ';
+               . ' WHERE ' . $this->getSearchPublicationWhere() . ' AND c.published = 1'
+               . ($country !== '' ? ' AND l.country = ' . $this->_db->Quote($country) : '')
+               . $this->getContinentOptionWhere()
+               . " AND l.published = 1 AND l.city IS NOT NULL AND TRIM(l.city) <> ''";
+        $state = $this->getRegionFilter();
+        if ($state !== '') {
+            $query .= ' AND l.state = ' . $this->_db->Quote($state);
+        }
+        $query .= ' ORDER BY l.city ';
 
         $this->_db->setQuery($query);
         return $this->_db->loadObjectList();
@@ -467,14 +714,14 @@ class JemModelSearch extends BaseDatabaseModel
     public function getVenueOptions()
     {
         $app = Factory::getApplication();
-        $filter_continent = $app->getUserStateFromRequest('com_jem.search.filter_continent', 'filter_continent', '', 'string');
-        $filter_country   = $app->getUserStateFromRequest('com_jem.search.filter_country', 'filter_country', '', 'string');
+        $filter_continent = $this->getSearchFilter('filter_continent', '', 'string');
+        $filter_country   = $this->getSearchFilter('filter_country', '', 'string');
 
         $query = ' SELECT DISTINCT l.id AS value, l.venue AS text'
                . ' FROM #__jem_events AS a'
                . ' INNER JOIN #__jem_venues AS l ON l.id = a.locid'
                . ' LEFT JOIN #__jem_countries AS c ON c.iso2 = l.country'
-               . ' WHERE ' . JemHelper::getEventPublicationWhere('a') . ' AND l.published = 1 AND c.published = 1';
+               . ' WHERE ' . $this->getSearchPublicationWhere() . ' AND l.published = 1 AND c.published = 1';
 
         if ($filter_continent) {
             $query .= ' AND c.continent = ' . $this->_db->Quote($filter_continent);
@@ -483,6 +730,14 @@ class JemModelSearch extends BaseDatabaseModel
             $query .= ' AND l.country = ' . $this->_db->Quote($filter_country);
         }
 
+        $state = $this->getRegionFilter();
+        if ($state !== '') {
+            $query .= ' AND l.state = ' . $this->_db->Quote($state);
+        }
+        $city = $this->getSearchFilter('filter_city', '', 'string');
+        if ($city !== '') {
+            $query .= ' AND l.city = ' . $this->_db->Quote($city);
+        }
         $query .= ' ORDER BY l.venue';
         $this->_db->setQuery($query);
         return $this->_db->loadObjectList();

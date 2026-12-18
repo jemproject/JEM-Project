@@ -8,6 +8,11 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+require_once __DIR__ . '/../classes/listorder.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
 Use Joomla\Utilities\ArrayHelper;
@@ -125,29 +130,20 @@ class JemModelCategory extends JemModelEventslist
 
         # limit/start
 
-        /* Preserve limitstart when it is missing from the request. */
-        if ($app->input->getInt('limitstart', null) === null) {
-            $app->setUserState('com_jem.category.'.$itemid.'.limitstart', 0);
-        }
-
         if (empty($format) || ($format == 'html')) {
-            $limit = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.limit', 'limit', $jemsettings->display_num, 'int');
+            [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.category.' . $itemid, $jemsettings->display_num);
             $this->setState('list.limit', $limit);
-
-            $limitstart = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.limitstart', 'limitstart', 0, 'int');
-            // correct start value if required
-            $limitstart = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
             $this->setState('list.start', $limitstart);
         }
 
         # Search - variables
-        $search = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_search', 'filter_search', '', 'string');
+        $search = JemFilterInput::state($app, 'com_jem.category.'.$itemid.'.filter_search', 'filter_search', '', 'string');
         $this->setState('filter.filter_search', $search);
 
-        $month = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_month', 'filter_month', '', 'string');
+        $month = JemFilterInput::state($app, 'com_jem.category.'.$itemid.'.filter_month', 'filter_month', '', 'string');
         $this->setState('filter.filter_month', $month);
 
-        $filtertype = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
+        $filtertype = JemFilterInput::state($app, 'com_jem.category.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
         $this->setState('filter.filter_type', $filtertype);
 
         # show open date events
@@ -161,15 +157,12 @@ class JemModelCategory extends JemModelEventslist
         ## ORDER ##
         ###########
 
-        $filter_order = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_order', 'filter_order', 'a.dates', 'cmd');
-        $filter_order_DirDefault = 'ASC';
-        // Reverse default order for dates in archive mode
-        if($task == 'archive' && $filter_order == 'a.dates') {
-            $filter_order_DirDefault = 'DESC';
-        }
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_order_Dir', 'filter_order_Dir', $filter_order_DirDefault, 'word');
-        $filter_order     = InputFilter::getInstance()->clean($filter_order, 'cmd');
-        $filter_order_Dir = InputFilter::getInstance()->clean($filter_order_Dir, 'word');
+        [$filter_order, $filter_order_Dir] = JemListOrder::resolve(
+            $app, 'com_jem.category.' . $itemid, JemListOrder::eventFields(),
+            'a.dates', 'ASC', $task === 'archive'
+        );
+        $this->setState('list.ordering', $filter_order);
+        $this->setState('list.direction', $filter_order_Dir);
 
         $default_order_Dir = ($task == 'archive') ? 'DESC' : 'ASC';
         if ($filter_order == 'a.dates') {

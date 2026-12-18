@@ -2,12 +2,12 @@
 <extension type="module" client="site" method="upgrade">
     <name>mod_jem_banner</name>
     <author>JEM Community</author>
-    <creationDate>14 September 2026 00:00</creationDate>
+    <creationDate>12 December 2026 14:00</creationDate>
     <copyright>copyright (C) 2013-2026 joomlaeventmanager.net</copyright>
     <license>https://www.gnu.org/licenses/gpl-3.0 GNU/GPL</license>
     <authorEmail>info@joomlaeventmanager.net</authorEmail>
     <authorUrl>https://www.joomlaeventmanager.net</authorUrl>
-    <version>5.0.1</version>
+    <version>5.0.2</version>
     <description>MOD_JEM_BANNER_XML_DESCRIPTION</description>
 
     <scriptfile>script.php</scriptfile>
@@ -101,7 +101,7 @@
                        label="MOD_JEM_BANNER_EVENT_LINK_EVENT_LAYOUT"
                        description="MOD_JEM_BANNER_EVENT_LINK_EVENT_LAYOUT_DESC"
                        class="form-select w-auto"
-                       showon="linkevent:1"
+                       showon="linkevent:1[OR]flyer_link_type:2"
                 >
                     <option value="">JDEFAULT</option>
                     <option value="details">MOD_JEM_BANNER_EVENT_LINK_LAYOUT_DETAILS</option>
@@ -112,7 +112,7 @@
                        label="MOD_JEM_BANNER_EVENT_LINK_VENUE_LAYOUT"
                        description="MOD_JEM_BANNER_EVENT_LINK_VENUE_LAYOUT_DESC"
                        class="form-select w-auto"
-                       showon="linkevent:1"
+                       showon="linkevent:1[OR]flyer_link_type:2"
                 >
                     <option value="">JDEFAULT</option>
                     <option value="details">MOD_JEM_BANNER_EVENT_LINK_LAYOUT_DETAILS</option>

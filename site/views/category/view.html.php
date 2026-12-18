@@ -8,12 +8,18 @@
 
 defined('_JEXEC') or die;
 
+require_once dirname(__DIR__, 2) . '/helpers/detailmenu.php';
+
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Plugin\PluginHelper;
+
+require_once __DIR__ . '/../../helpers/calendardaylink.php';
 
 /**
  * Category-View
@@ -87,8 +93,17 @@ class JemViewCategory extends JemView
             $document->addScript($url . 'media/com_jem/js/calendar.js' . (is_file($calendarScript) ? '?v=' . filemtime($calendarScript) : ''));
 
             // Retrieve date variables
-            $year  = (int)$app->input->getInt('yearID', date("Y"));
-            $month = (int)$app->input->getInt('monthID', date("m"));
+            $currentDate    = explode('-', JemHelper::getJoomlaDate());
+            $requestedYear  = $app->input->getInt('yearID', (int) $currentDate[0]);
+            $requestedMonth = $app->input->getInt('monthID', (int) $currentDate[1]);
+            list($year, $month, $validCalendarMonth) = JemHelper::normaliseCalendarMonth(
+                $requestedYear,
+                $requestedMonth
+            );
+
+            if (!$validCalendarMonth) {
+                $app->enqueueMessage(Text::_('COM_JEM_INVALID_DATE_REQUESTED_USING_CURRENT'), 'notice');
+            }
 
             $catid = $app->input->getInt('id', 0);
             if (empty($catid)) {
@@ -105,8 +120,7 @@ class JemViewCategory extends JemView
             $rows     = $this->get('Items', 'CategoryCal');
 
             if (empty($category)) {
-                $app->enqueueMessage(Text::_('JGLOBAL_CATEGORY_NOT_FOUND'), 'error');
-                return false;
+                throw new \Exception(Text::_('JGLOBAL_CATEGORY_NOT_FOUND'), 404);
             } elseif (!$category->user_has_access_category) {
                 if ($user->get('guest') || !$user->get('id')) {
                     $app->enqueueMessage(Text::_('COM_JEM_LOGIN_TO_ACCESS'), 'warning');
@@ -119,7 +133,7 @@ class JemViewCategory extends JemView
             }
 
             // Set Page title
-            $pagetitle = $params->def('page_title', $menuitem->title);
+            $pagetitle = $params->def('page_title', $menuitem->title ?? $category->catname);
             $params->def('page_heading', $params->get('page_title'));
             $pageclass_sfx = $params->get('pageclass_sfx');
 
@@ -145,18 +159,23 @@ class JemViewCategory extends JemView
             $url_base = 'index.php?option=com_jem&view=category&layout=calendar' . $partCatid . $partItemid;
             $partDate = ($year ? ('&yearID=' . $year) : '') . ($month ? ('&monthID=' . $month) : '');
 
-            $print_link = Route::_($url_base . $partDate . '&print=1&tmpl=component');
-            $archive_link = Route::_('index.php?option=com_jem&view=category');
-            $archive_link = Route::_(JemHelperRoute::getCategoryRoute($catid));
+            $task = $app->input->getCmd('task', '');
+            $partArchive = $task === 'archive' ? '&task=archive' : '';
+            $requestedMode = $app->input->getCmd('mode', '');
+            $partMode = in_array($requestedMode, array('calendar', 'agenda'), true) ? '&mode=' . $requestedMode : '';
+            $url_base .= $partMode;
+            $navigationBase = $url_base . $partArchive . ($print ? '&print=1&tmpl=component' : '');
+            $print_link = Route::_(JemOutput::prepareExportLink(JemOutput::buildPrintLink($url_base . $partDate, $task === 'archive')));
+            $archive_link = Route::_($url_base);
 
             // init calendar
             $cal = new JemCalendar($year, $month, 0);
             if ($params->get('show_year_navigation', 0)) {
-                $cal->enableYearNav($url_base . ($print ? '&print=1&tmpl=component' : ''));
+                $cal->enableYearNav($navigationBase);
             }
-            $cal->enableMonthNav($url_base . ($print ? '&print=1&tmpl=component' : ''));
-            $cal->setFirstWeekDay($params->get('firstweekday', 1));
-            $cal->enableDayLinks('index.php?option=com_jem&view=day&catid='.$catid);
+            $cal->enableMonthNav($navigationBase);
+            $cal->setFirstWeekDay(JemHelper::firstWeekDay($params));
+            $cal->enableDayLinks(JemCalendarDayLink::build('index.php?option=com_jem&view=day&catid=' . $catid . $partItemid . $partArchive, (int) $itemid, $task));
 
             $this->rows          = $rows;
             $this->catid         = $catid;
@@ -173,6 +192,7 @@ class JemViewCategory extends JemView
             $this->print         = $print;
             $this->ical_link     = $partDate;
             $this->archive_link  = $archive_link;
+            $this->task          = $task;
 
         }
         else
@@ -212,8 +232,7 @@ class JemViewCategory extends JemView
             $parent   = $this->get('Parent');
 
             if (empty($category)) {
-                $app->enqueueMessage(Text::_('JGLOBAL_CATEGORY_NOT_FOUND'), 'error');
-                return false;
+                throw new \Exception(Text::_('JGLOBAL_CATEGORY_NOT_FOUND'), 404);
             } else if(!$category->user_has_access_category) {
                 if ($user->get('guest') || !$user->get('id')) {
                     $app->enqueueMessage(Text::_('COM_JEM_LOGIN_TO_ACCESS'), 'warning');
@@ -232,7 +251,7 @@ class JemViewCategory extends JemView
             $useMenuItemParams = ($menuitem && $menuitem->query['option'] == 'com_jem'
                                             && $menuitem->query['view']   == 'category'
                                             && (!isset($menuitem->query['layout']) || $menuitem->query['layout'] == 'default')
-                                            && $menuitem->query['id']     == $category->id);
+                                            && JemDetailMenu::id($menuitem->query['id'] ?? null) === (int) $category->id);
 
             // get variables
             $itemid = $app->input->getInt('id', 0) . ':' . $app->input->getInt('Itemid', 0);
@@ -241,11 +260,11 @@ class JemViewCategory extends JemView
             $this->showemptysubcats = (bool)$params->get('showemptychilds', 1);
             $this->includechildevents = (bool)$params->get('includechildevents', 0);
 
-            $filter_order     = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_order', 'filter_order',     'a.dates', 'cmd');
-            $filter_order_Dir = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_order_Dir', 'filter_order_Dir',    '', 'word');
-            $filter_type      = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_filtertype', 'filter_type', 0, 'int');
-            $search           = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_search', 'filter_search', '', 'string');
-            $search_month     = $app->getUserStateFromRequest('com_jem.category.'.$itemid.'.filter_month', 'filter_month', '', 'string');
+            $filter_order = $this->getModel()->getState('list.ordering', 'a.dates');
+            $filter_order_Dir = $this->getModel()->getState('list.direction', 'ASC');
+            $filter_type      = JemFilterInput::state($app, 'com_jem.category.'.$itemid.'.filter_filtertype', 'filter_type', 0, 'int');
+            $search           = JemFilterInput::state($app, 'com_jem.category.'.$itemid.'.filter_search', 'filter_search', '', 'string');
+            $search_month     = JemFilterInput::state($app, 'com_jem.category.'.$itemid.'.filter_month', 'filter_month', '', 'string');
             $task             = $app->input->get('task', '');
 
             // table ordering
@@ -316,11 +335,11 @@ class JemViewCategory extends JemView
 
             if ($task == 'archive') {
                 $pathway->addItem(Text::_('COM_JEM_ARCHIVE'), Route::_(JemHelperRoute::getCategoryRoute($category->slug).'&task=archive'));
-                $print_link = Route::_(JemHelperRoute::getCategoryRoute($category->id) .'&task=archive&print=1&tmpl=component');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getCategoryRoute($category->id) .'&task=archive&print=1&tmpl=component'));
                 $pagetitle   .= ' - '.Text::_('COM_JEM_ARCHIVE');
                 $pageheading .= ' - '.Text::_('COM_JEM_ARCHIVE');
             } else {
-                $print_link = Route::_(JemHelperRoute::getCategoryRoute($category->id) .'&print=1&tmpl=component');
+                $print_link = Route::_(JemOutput::prepareExportLink(JemHelperRoute::getCategoryRoute($category->id) .'&print=1&tmpl=component'));
             }
             $archive_link = Route::_(JemHelperRoute::getCategoryRoute($category->id));
 

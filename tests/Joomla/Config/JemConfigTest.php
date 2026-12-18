@@ -63,6 +63,21 @@ final class JemConfigTest extends JoomlaTestCase
         }
     }
 
+    public function testSettingsFormOmitsRetiredFieldsWhenBindingAnOlderConfiguration(): void
+    {
+        $form = new \Joomla\CMS\Form\Form('com_jem.settings');
+        self::assertTrue($form->loadFile(JEM_TEST_ROOT . '/admin/models/forms/settings.xml'));
+        $legacy = ['datdesclimit' => '1500', 'showfrounregistra' => '2', 'frontendpublish' => '1', 'gdversion' => '2'];
+        $form->bind($legacy + ['showfroregistra' => '1']);
+
+        foreach (array_keys($legacy) as $key) {
+            self::assertFalse($form->getField($key));
+        }
+
+        self::assertSame('1', $form->getField('showfroregistra')->value);
+        self::assertNotFalse($form->getField('gddisabled'));
+    }
+
     private function configValue(string $key): ?string
     {
         $db = Factory::getContainer()->get(DatabaseDriver::class);

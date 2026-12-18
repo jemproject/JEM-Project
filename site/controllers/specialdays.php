@@ -17,6 +17,7 @@ use Joomla\CMS\Table\Table;
 require_once JPATH_ADMINISTRATOR . '/components/com_jem/helpers/importencoding.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_jem/helpers/importbudget.php';
 require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
+require_once JPATH_SITE . '/components/com_jem/classes/specialdaydate.class.php';
 Table::addIncludePath(JPATH_ADMINISTRATOR . '/components/com_jem/tables');
 
 class JemControllerSpecialdays extends BaseController
@@ -76,16 +77,16 @@ class JemControllerSpecialdays extends BaseController
             fseek($handle, 0);
         }
 
-        $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter);
+        $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '');
 
         if (is_array($header) && count($header) === 1 && strpos((string) $header[0], ',') !== false && $separator !== ',') {
             $separator = ',';
             fseek($handle, (strncmp($firstChars, $bom, 3) === 0) ? 3 : 0);
-            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter);
+            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '');
         } elseif (is_array($header) && count($header) === 1 && strpos((string) $header[0], ';') !== false && $separator !== ';') {
             $separator = ';';
             fseek($handle, (strncmp($firstChars, $bom, 3) === 0) ? 3 : 0);
-            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter);
+            $header = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '');
         }
 
         if ($header === false) {
@@ -118,7 +119,7 @@ class JemControllerSpecialdays extends BaseController
         $userId = (int) $user->id;
         $rowNumber = 1;
 
-        while (($row = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter)) !== false) {
+        while (($row = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '')) !== false) {
             $rowNumber++;
 
             try {
@@ -132,7 +133,14 @@ class JemControllerSpecialdays extends BaseController
 
             array_walk($row, 'jem_normalise_csv_utf8');
 
-            if (count(array_filter($row, 'strlen')) === 0) {
+            if ($row === [null] || count(array_filter($row, 'strlen')) === 0) {
+                continue;
+            }
+
+            if (count($row) !== count($header)) {
+                $result['error']++;
+                $message = Text::sprintf('COM_JEM_IMPORT_CSV_COLUMN_COUNT', $rowNumber, count($header), count($row));
+                $app->enqueueMessage($message, 'warning');
                 continue;
             }
 
@@ -266,15 +274,7 @@ class JemControllerSpecialdays extends BaseController
 
     private function normaliseSpecialDayCsvDate($date)
     {
-        $date = trim((string) $date);
-
-        if ($date === '' || strtoupper($date) === 'NULL' || $date === '0000-00-00') {
-            return null;
-        }
-
-        $timestamp = strtotime($date);
-
-        return $timestamp ? date('Y-m-d', $timestamp) : null;
+        return JemSpecialDayDate::fromCsv($date);
     }
 
     private function normaliseSpecialDayCsvWeekdays($weekdays)

@@ -20,10 +20,18 @@ use Joomla\Filesystem\Path;
 use Joomla\String\StringHelper;
 
 use Joomla\Utilities\ArrayHelper;
+use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Language\LanguageFactoryInterface;
 require_once __DIR__ . '/admin.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_jem/helpers/helper.php';
+require_once JPATH_SITE . '/components/com_jem/classes/registrationaccesspolicy.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/eventseries.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/finderdeferral.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/deletedobjectcleanup.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/recurrencevalidator.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/recurrencechange.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.php';
 
 /**
  * Event model.
@@ -73,6 +81,9 @@ class JemModelEvent extends JemModelAdmin
      */
     protected function canDelete($record)
     {
+        if ($this->replacingRecurrence) {
+            return $this->canReplaceRecurrenceChild('delete', (array) $record);
+        }
         if (!empty($record->id) && ($record->published == -2)) {
             return JemHelperBackend::can('event', 'delete', $record);
         }
@@ -137,7 +148,7 @@ class JemModelEvent extends JemModelAdmin
         $remaining = array_map('intval', $db->loadColumn() ?: array());
 
         try {
-            $db->transactionStart();
+            $db->transactionStart(true);
 
             if (count($remaining) < 2) {
                 if ($remaining) {
@@ -152,7 +163,7 @@ class JemModelEvent extends JemModelAdmin
                     ->delete($db->quoteName('#__jem_event_series'))
                     ->where($db->quoteName('id') . ' = ' . (int) $seriesId);
                 $db->setQuery($query)->execute();
-                $db->transactionCommit();
+                $db->transactionCommit(true);
                 return;
             }
 
@@ -166,9 +177,9 @@ class JemModelEvent extends JemModelAdmin
 
             $series = (object) array('id' => (int) $seriesId, 'root_event_id' => $remaining[0]);
             $db->updateObject('#__jem_event_series', $series, 'id');
-            $db->transactionCommit();
+            $db->transactionCommit(true);
         } catch (Throwable $error) {
-            $db->transactionRollback();
+            $db->transactionRollback(true);
             throw $error;
         }
     }
@@ -515,7 +526,7 @@ class JemModelEvent extends JemModelAdmin
         $table->title = htmlspecialchars_decode($table->title, ENT_QUOTES);
 
         // Increment version number.
-        $table->version ++;
+        $table->version = (int) ($table->version ?? 0) + 1;
 
         //get time-values from time selectlist and combine them accordingly
         $starthours   = $jinput->get('starthours','','cmd');
@@ -551,12 +562,224 @@ class JemModelEvent extends JemModelAdmin
     }
 
     /**
+     * Enforce frontend publication permission before saving Featured changes.
+     *
+     * Existing records use their stored owner and categories. Removing a denied
+     * field preserves each occurrence's own value and excludes it from series
+     * differences. New events and copies must start unfeatured without permission.
+     *
+     * @param   array   $data        Event data, updated in place.
+     * @param   array   $categories  Validated categories for a new event or copy.
+     * @param   string  $task        Controller task (save2copy creates a new record).
+     *
+     * @return  boolean  False when the existing record cannot be loaded.
+     */
+    protected function protectFrontendFeaturedData(array &$data, array $categories, $task = '')
+    {
+        $eventId = $task === 'save2copy' ? 0 : (int) ($data['id'] ?? 0);
+        if ($eventId > 0 && !array_key_exists('featured', $data)) {
+            return true;
+        }
+
+        $user = JemFactory::getUser();
+        if ($eventId > 0) {
+            $stored = $this->getTable();
+            if (!$stored->load($eventId)) {
+                $this->setError(Text::_('JLIB_APPLICATION_ERROR_RECORD_NOT_FOUND'));
+
+                return false;
+            }
+
+            $categories = $this->getEventCategoryIds($eventId);
+            if (!$user->can('publish', 'event', $eventId, (int) $stored->created_by, $categories)) {
+                unset($data['featured']);
+            }
+        } else {
+            // Match the new-event publication selector: every category must allow it.
+            $canPublish = !empty($categories);
+            foreach ($categories as $categoryId) {
+                if (!$user->can('publish', 'event', 0, (int) $user->id, array((int) $categoryId))) {
+                    $canPublish = false;
+                    break;
+                }
+            }
+            if (!$canPublish) {
+                $data['featured'] = 0;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Authorise a stored recurrence occurrence and preserve protected backend fields.
+     *
+     * Edit-own checks must use the stored author, not submitted or inherited data.
+     * This guard applies to existing occurrences; creation and copies use their
+     * normal controller and table checks.
+     *
+     * @param array $data Occurrence data, with protected values restored in place.
+     *
+     * @return bool True when the stored occurrence may be edited.
+     */
+    protected function protectBackendEventAclData(array &$data): bool
+    {
+        $stored = $this->getTable();
+        $eventId = (int) ($data['id'] ?? 0);
+        if ($eventId <= 0 || !$stored->load($eventId)) {
+            $this->setError(Text::_('JLIB_APPLICATION_ERROR_RECORD_NOT_FOUND'));
+
+            return false;
+        }
+
+        if (!JemHelperBackend::can('event', 'edit', $stored)) {
+            $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
+
+            return false;
+        }
+
+        if (!JemHelperBackend::can('event', 'edit.state', $stored)) {
+            foreach (['published', 'featured', 'ordering', 'publish_up', 'publish_down'] as $field) {
+                $data[$field] = $stored->$field;
+            }
+        }
+        if (!JemHelperBackend::can('event', 'edit.created', $stored)) {
+            $data['created_by'] = $stored->created_by;
+            $data['created'] = $stored->created;
+        }
+
+        return true;
+    }
+
+    /** @var bool Allow confirmed recurrence replacement through the normal delete hooks. */
+    protected $replacingRecurrence = false;
+
+    /**
+     * Prepare the effective rule from either editor without writing any data.
+     *
+     * @param array $data Submitted form fields.
+     * @return array Candidate merged with the stored event.
+     * @throws RuntimeException On invalid dates or a missing event.
+     */
+    protected function recurrenceChangeCandidate(array $data): array
+    {
+        $stored = $this->getTable();
+        if (!$stored->load((int) ($data['id'] ?? 0))) {
+            throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND'));
+        }
+        $candidate = array_replace($stored->getProperties(), $data);
+        if (!$this->normaliseEventDates($candidate)) {
+            throw new RuntimeException($this->getError());
+        }
+        $cutoffError = JemRecurrenceValidator::limitDateError($candidate);
+        if ($cutoffError !== null) {
+            throw new RuntimeException(Text::_($cutoffError));
+        }
+        $input = Factory::getApplication()->input->post;
+        $candidate['recurrence_number'] = $input->getInt('recurrence_number', (int) $stored->recurrence_number);
+        $candidate['recurrence_byday'] = $input->getString('recurrence_byday', (string) $stored->recurrence_byday);
+        $candidate['recurrence_bylastday'] = $input->getString('recurrence_bylastday', (string) $stored->recurrence_bylastday);
+        foreach (['start' => 'times', 'end' => 'endtimes'] as $prefix => $field) {
+            $hour = $input->getString($prefix . 'hours', '__missing__');
+            if ($hour !== '__missing__') {
+                $candidate[$field] = $hour === '' ? null
+                    : sprintf('%02d:%02d:00', (int) $hour, $input->getInt($prefix . 'minutes', 0));
+            }
+        }
+        $attribs = new Registry($stored->attribs ?? '');
+        if (class_exists('JemRecurrenceExclusions') && array_key_exists('recurrence_exclusions', $data)) {
+            $attribs->set('recurrence_exclusions', JemRecurrenceExclusions::normalise($data['recurrence_exclusions']));
+        } elseif (isset($data['attribs'])) {
+            $submitted = new Registry($data['attribs']);
+            if ($submitted->exists('recurrence_exclusions')) {
+                $attribs->set('recurrence_exclusions', $submitted->get('recurrence_exclusions'));
+            }
+        }
+        $candidate['attribs'] = (string) $attribs;
+
+        return $candidate;
+    }
+
+    /**
+     * Authorise changes to each stored child, never from submitted ownership.
+     *
+     * @param string $operation edit or delete.
+     * @param array $record Stored child event.
+     * @return bool Whether this user may perform the operation.
+     */
+    protected function canReplaceRecurrenceChild(string $operation, array $record): bool
+    {
+        if (Factory::getApplication()->isClient('administrator') || $operation === 'delete') {
+            return JemHelperBackend::can('event', $operation, (object) $record);
+        }
+
+        return JemFrontendAccess::canEdit(JemFactory::getUser(), 'event', (object) $record);
+    }
+
+    /**
+     * Preview a recurrence replacement for the editor, or recheck it under locks.
+     *
+     * @param array $data Submitted event values.
+     * @param bool $lock Whether the caller owns a transaction and requires row locks.
+     * @return array Current confirmation and affected-event counts.
+     */
+    public function previewRecurrenceChange(array $data, bool $lock = false): array
+    {
+        require_once JPATH_SITE . '/components/com_jem/classes/recurrencechange.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.php';
+        if (empty($data['id'])) {
+            return ['required' => false];
+        }
+        $snapshot = JemRecurrenceChange::snapshot(Factory::getContainer()->get('DatabaseDriver'), (int) $data['id'], $lock);
+        $candidate = $this->recurrenceChangeCandidate($data);
+
+        return JemRecurrenceChange::plan(
+            $snapshot,
+            $candidate,
+            fn (string $operation, array $record): bool => $this->canReplaceRecurrenceChild($operation, $record),
+            JemHelper::getJoomlaDate()
+        );
+    }
+
+    /**
+     * Apply a freshly confirmed decision using the existing model deletion hooks.
+     *
+     * @param array $data Original form values used for the preview.
+     * @return void
+     * @throws RuntimeException For a stale choice, active registrations or failed deletion.
+     */
+    protected function applyRecurrenceChange(array $data): void
+    {
+        $plan = $this->previewRecurrenceChange($data, true);
+        $input = Factory::getApplication()->input->post;
+        $choice = $input->getCmd('jem_recurrence_choice', '');
+        JemRecurrenceChange::assertDecision($plan, $choice, $input->getString('jem_recurrence_fingerprint', ''));
+        if (!$plan['required'] || $choice !== 'delete') {
+            return;
+        }
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $db->setQuery('SELECT id FROM #__jem_events WHERE recurrence_first_id = ' . (int) $data['id'] . ' ORDER BY id');
+        $ids = array_map('intval', $db->loadColumn());
+        $this->replacingRecurrence = true;
+        try {
+            if (!$this->delete($ids)) {
+                throw new RuntimeException($this->getError() ?: Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
+            }
+        } finally {
+            $this->replacingRecurrence = false;
+        }
+    }
+
+
+    /**
      * Method to save the form data.
      *
      * @param  $data array
      */
     public function save($data)
     {
+        $recurrenceSubmission = $data;
+        $recurrencePlan = ['required' => false];
         // Variables
         $app         = Factory::getApplication();
         $jinput      = $app->input;
@@ -645,9 +868,33 @@ class JemModelEvent extends JemModelAdmin
             return false;
         }
         $data['cats']         = $cats;
+        if (!$backend && !$this->protectFrontendFeaturedData($data, $cats, $task)) {
+            return false;
+        }
         $invitedusers         = $data['invited'] ?? '';
         $recurrencenumber     = $jinput->get('recurrence_number', '', 'int');
         $recurrencebyday      = $jinput->get('recurrence_byday', '', 'string');
+        // Only the new weekly control opts in. Legacy templates/rules retain their semantics.
+        if ((int) ($data['recurrence_type'] ?? 0) === 2 && $jinput->exists('recurrence_weekly_days')) {
+            $recurrencebyday = JemRecurrenceValidator::encodeWeeklyDays(
+                $jinput->get('recurrence_weekly_days', '', 'string')
+            );
+            if ($recurrencebyday === false) {
+                $this->setError(Text::_('COM_JEM_RECURRENCE_WEEKLY_INVALID'));
+
+                return false;
+            }
+            // Include day changes in the existing recurrence-change detection.
+            $data['recurrence_byday'] = $recurrencebyday;
+        }
+        if ((int) ($data['recurrence_type'] ?? 0) === 2
+            && JemRecurrenceValidator::weeklyDays($recurrencebyday) !== null
+            && (JemRecurrenceValidator::weeklyDays($recurrencebyday) === false || $recurrencenumber < 1 || $recurrencenumber > 52)
+        ) {
+            $this->setError(Text::_('COM_JEM_RECURRENCE_WEEKLY_INVALID'));
+
+            return false;
+        }
         $recurrencebylastday  = $jinput->get('recurrence_bylastday', '', 'string');
         if ((int) ($data['recurrence_type'] ?? 0) === 4) {
             $normalisedRecurrenceDays = JemRecurrenceValidator::normaliseWeekdays($recurrencebyday);
@@ -689,6 +936,12 @@ class JemModelEvent extends JemModelAdmin
         if (!$this->validateOnlineMeetingData($data)) {
             return false;
         }
+
+        if (isset($data['event_links']) && !$this->validateLinkData($data['event_links'])) {
+            $this->setError(Text::_('COM_JEM_EVENT_ERROR_VALIDATE_LINKS'));
+
+            return false;
+        }
         $createArticleMode = isset($data['create_article']) ? (int) $data['create_article'] : 0;
         $articleTargetCategoryId = isset($data['article_target_category_id']) ? (int) $data['article_target_category_id'] : 0;
         unset($data['create_article']);
@@ -727,6 +980,15 @@ class JemModelEvent extends JemModelAdmin
         }
 
         if (!$this->normaliseEventDates($data)) {
+            return false;
+        }
+        $cutoffError = JemRecurrenceValidator::limitDateError(array_replace(
+            isset($existingEvent) ? $existingEvent->getProperties() : [],
+            $data
+        ));
+        if ($cutoffError !== null) {
+            $this->setError(Text::_($cutoffError));
+
             return false;
         }
 
@@ -829,7 +1091,12 @@ class JemModelEvent extends JemModelAdmin
             }
 
             // Get the fields changed
-            $diff = array_diff_assoc($data, $eventdb);
+            $diff = array_udiff_assoc($data, $eventdb, static function ($submitted, $stored): int {
+                // Form arrays must be compared as values, not cast to "Array".
+                return is_array($submitted) || is_array($stored)
+                    ? $submitted <=> $stored
+                    : strcmp((string) $submitted, (string) $stored);
+            });
 
             //If $diff contains some of fields (Defined in $fieldNotAllow) then dissolve recurrence and save again serie
             //If not, update de field of this event (save=false).
@@ -903,19 +1170,66 @@ class JemModelEvent extends JemModelAdmin
             $data['reginvitedonly'] = 0;
         }
 
+        if (!$new && $task !== 'save2copy') {
+            try {
+                $recurrencePlan = $this->previewRecurrenceChange($recurrenceSubmission);
+                JemRecurrenceChange::assertDecision(
+                    $recurrencePlan,
+                    $jinput->post->getCmd('jem_recurrence_choice', ''),
+                    $jinput->post->getString('jem_recurrence_fingerprint', '')
+                );
+            } catch (Throwable $error) {
+                $this->setError($error->getMessage());
+                return false;
+            }
+            $storedRecurrence = $this->getTable();
+            $storedRecurrence->load((int) $data['id']);
+            if ($recurrencePlan['required']) {
+                $isInitialEvent = true;
+                $candidate = $this->recurrenceChangeCandidate($recurrenceSubmission);
+                foreach (['dates', 'enddates', 'times', 'endtimes'] as $field) {
+                    $data[$field] = $candidate[$field];
+                }
+            } elseif ((int) $storedRecurrence->recurrence_type > 0 || (int) $storedRecurrence->recurrence_first_id > 0) {
+                // Counters and submitted parent IDs must not silently restart a series.
+                $isInitialEvent = false;
+                $data['recurrence_first_id'] = $storedRecurrence->recurrence_first_id;
+            }
+        }
+
+        if (!$backend && (int) $jemsettings->regallowinvitation === 1
+            && !$this->validateInvitationSubmission($data, $new || $task === 'save2copy')) {
+            return false;
+        }
+
+        $finderCommitted = false;
         $seriesDb = null;
         $seriesTransactionActive = false;
-        if ($customSeriesCreate || ($existingSeriesId > 0 && $customSeriesScope !== 'occurrence')) {
+        if (!$isInitialEvent || $recurrencePlan['required'] || $customSeriesCreate || ($existingSeriesId > 0 && $customSeriesScope !== 'occurrence')) {
             $seriesDb = Factory::getContainer()->get('DatabaseDriver');
             $seriesDb->transactionStart();
             $seriesTransactionActive = true;
         }
 
+        $finderDeferred = $seriesTransactionActive;
+        if ($finderDeferred) {
+            JemFinderDeferral::begin();
+        }
+
         try {
+        if ($recurrencePlan['required']) {
+            $this->applyRecurrenceChange($recurrenceSubmission);
+        }
         if($isInitialEvent) {
             // event maybe first of recurrence set -> dissolve complete set
-            if (JemHelper::dissolve_recurrence($data['id'])) {
-                $this->cleanCache();
+            if ($recurrencePlan['required']) {
+                $dissolved = JemHelper::dissolve_recurrence($data['id']);
+                if (!$dissolved && $recurrencePlan['required']) {
+                    throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
+                }
+                if ($dissolved) {
+                    $this->cleanCache();
+                }
             }
 
             if ($data['dates'] == null || $data['recurrence_type'] == '0') {
@@ -1057,35 +1371,27 @@ class JemModelEvent extends JemModelAdmin
                 }
 
                 // Store invited users (frontend only, on backend no attendees on editevent view)
-                if (!$backend && ($jemsettings->regallowinvitation == 1)) {
+                if (!$backend && ($jemsettings->regallowinvitation == 1) && array_key_exists('invited', $data)) {
                     if (!$this->_storeUsersInvited($pk, $invitedusers, !$backend, $new)) {
                         //    JemHelper::addLogEntry('Error storing users invited for event ' . $pk, __METHOD__, Log::ERROR);
-                        $this->setError(Text::_('COM_JEM_EVENT_ERROR_STORE_INVITED_USERS'));
+                        $this->setError($this->getError() ?: Text::_('COM_JEM_EVENT_ERROR_STORE_INVITED_USERS'));
                         $saved = false;
                     }
                 }
 
-                // check for recurrence
-                // when filled it will perform the cleanup function
-                $table->load($pk);
-                if (($table->recurrence_number > 0) && ($table->dates != null)) {
-                    JemHelper::cleanup(2); // 2 = force on save, needs special attention
-                }
-
                 // Store links event
-                if (isset($data['event_links']))
-                {
-                    if (!$this->validateLinkData($data['event_links']))
-                    {
-                        $this->setError(Text::_('COM_JEM_EVENT_ERROR_VALIDATE_LINKS'));
-                        return false;
-                    }
-
-                    if (!$this->saveLinks($pk, $data['event_links']))
-                    {
+                if (isset($data['event_links'])) {
+                    if (!$this->saveLinks($pk, $data['event_links'])) {
                         $this->setError(Text::_('COM_JEM_EVENT_ERROR_SAVE_LINKS'));
                         return false;
                     }
+                }
+
+                // Generate recurrences only after the root links have been stored,
+                // so every new occurrence can copy the current link set.
+                $table->load($pk);
+                if (($table->recurrence_number > 0) && ($table->dates != null)) {
+                    JemHelper::cleanup(2, (int) $pk);
                 }
 
                 $this->createAssociatedArticleIfRequested($pk, $data, $cats, $createArticleMode, $new, $articleTargetCategoryId);
@@ -1098,60 +1404,53 @@ class JemModelEvent extends JemModelAdmin
                 }
             }
         } else {
-            // This event is part of a recurrence series. Check if it is the root event to apply changes to all occurrences in the series.
-            if (!$data["recurrence_first_id"]) {
-                // the event is root
-                $events = [];
-                // retrieve all recurrence events associated with this root ID
+            // Prepare complete rows before saving: a projected list is not an event record.
+            $fieldAllow = ['title', 'locid', 'cats', 'dates', 'enddates', 'times', 'endtimes', 'timezone_mode', 'timezone', 'title', 'alias', 'modified', 'modified_by', 'version', 'author_ip', 'created', 'introtext', 'meta_keywords', 'meta_description', 'datimage', 'fullimage', 'fullimage_layout', 'checked_out', 'checked_out_time', 'registra', 'registra_from', 'registra_until', 'reginvitedonly', 'unregistra', 'unregistra_until', 'maxplaces', 'minbookeduser', 'maxbookeduser', 'reservedplaces', 'waitinglist', 'requestanswer', 'seriesbooking', 'singlebooking', 'published', 'event_status', 'ticket_availability', 'type_id', 'article_id', 'online_meeting_url', 'online_meeting_label', 'contactid', 'custom1', 'custom2', 'custom3', 'custom4', 'custom5', 'custom6', 'custom7', 'custom8', 'custom9', 'custom10', 'fulltext', 'created_by_alias', 'access', 'featured', 'language'];
+            $events = [$data];
+            if (empty($data['recurrence_first_id'])) {
+                $changes = array_intersect_key($diff, array_flip($fieldAllow));
                 $allRecurrenceEvents = $this->getListRecurrenceEventsbyId($data['id'], $data['id'], time());
-
-                // convert them to an array of objects each event and update the events with the data fields
-                foreach ($allRecurrenceEvents as $recurrenceEvent){
-                    $event = (array) $recurrenceEvent;
-                    // update only the fields that were changed
-                    foreach ($diff as $field => $value) {
-                        if (array_key_exists($field, $event)) {
-                            $event[$field] = $value;
-                        }
+                if ($allRecurrenceEvents === false) {
+                    throw new RuntimeException((string) $this->getError());
+                }
+                foreach ($allRecurrenceEvents as $row) {
+                    if ((int) $row->id === (int) $data['id']) {
+                        continue;
+                    }
+                    $occurrence = $this->getTable();
+                    if (!$occurrence->load((int) $row->id)) {
+                        throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND'));
+                    }
+                    $event = $occurrence->getProperties();
+                    if (!$this->canReplaceRecurrenceChild('edit', $event)) {
+                        throw new RuntimeException(Text::_('COM_JEM_CUSTOM_SERIES_ACCESS_ERROR'));
+                    }
+                    $event['cats'] = $this->getEventCategoryIds((int) $row->id);
+                    $event = JemSeriesInheritance::propagate($event, $changes);
+                    if (isset($data['event_links'])) {
+                        $event['event_links'] = $data['event_links'];
                     }
                     $events[] = $event;
                 }
-            } else {
-                // the event is a child
-                $events[] = $data;
             }
-
-            //Fields allowed to update
-            $fieldAllow = ['title', 'locid', 'cats', 'dates', 'enddates', 'times', 'endtimes', 'timezone_mode', 'timezone', 'title', 'alias', 'modified', 'modified_by', 'version', 'author_ip', 'created', 'introtext', 'meta_keywords', 'meta_description', 'datimage', 'fullimage', 'fullimage_layout', 'checked_out', 'checked_out_time', 'registra', 'registra_from', 'registra_until', 'reginvitedonly', 'unregistra', 'unregistra_until', 'maxplaces', 'minbookeduser', 'maxbookeduser', 'reservedplaces', 'waitinglist', 'requestanswer', 'seriesbooking', 'singlebooking', 'published', 'event_status', 'ticket_availability', 'type_id', 'article_id', 'online_meeting_url', 'online_meeting_label', 'contactid', 'custom1', 'custom2', 'custom3', 'custom4', 'custom5', 'custom6', 'custom7', 'custom8', 'custom9', 'custom10', 'fulltext', 'created_by_alias', 'access', 'featured', 'language'];
             $saved = false;
-
-            // get the fields update
             foreach ($events as $event) {
-                $fieldsupdated = "";
-
+                $eventCats = $this->normaliseEventCategoryIds($event['cats'] ?? $cats);
+                if (($backend && !$this->protectBackendEventAclData($event))
+                    || (!$backend && !$this->canReplaceRecurrenceChild('edit', $event))
+                    || !$this->validateEventCategoryIds($eventCats, $backend, false, (int) $event['id'])
+                    || (!$backend && !$this->protectFrontendFeaturedData($event, $eventCats))) {
+                    throw new RuntimeException(Text::_('COM_JEM_CUSTOM_SERIES_ACCESS_ERROR'));
+                }
                 if (!$this->validateSpecialDayEventDates($event)) {
-                    $saved = false;
-                    Factory::getApplication()->enqueueMessage($this->getError() . ' [ID:' . (int) ($event['id'] ?? 0) . ']', 'error');
-                    continue;
+                    throw new RuntimeException((string) $this->getError());
                 }
-
-                // save the event
-                $saved = parent::save($event);
-
-                if ($saved){
-                    foreach ($diff as $d => $value) {
-                        // update only the fields that were changed
-                        if (in_array($d, $fieldAllow)) {
-                            $this->updateField($data['id'], $d, $value);
-                            $fieldsupdated = $fieldsupdated . ($fieldsupdated != '' ? ', ' : '') . $d;
-                        }
-                    }
-                    if ($fieldsupdated != '') {
-                        Factory::getApplication()->enqueueMessage(Text::_('COM_JEM_EVENT_FIELDS_EVENT_UPDATED') . ' ' . $fieldsupdated . ' [ID:' . $event['id'] . ']', 'info');
-                    }
-                } else {
-                    Factory::getApplication()->enqueueMessage(Text::_('COM_JEM_EVENT_ERROR_EVENT_UPDATED') . ' ' . implode(", ", array_keys($diff)) . ' [ID:' . $event['id'] . ']', 'info');
+                if (!parent::save($event)
+                    || !$this->_storeCategoriesSelected((int) $event['id'], $eventCats, !$backend, false)
+                    || (isset($event['event_links']) && !$this->saveLinks((int) $event['id'], $event['event_links']))) {
+                    throw new RuntimeException($this->getError() ?: Text::_('COM_JEM_EVENT_ERROR_EVENT_UPDATED'));
                 }
+                $saved = true;
             }
 
             $table->load($data['id']);
@@ -1244,9 +1543,13 @@ class JemModelEvent extends JemModelAdmin
         if ($seriesTransactionActive) {
             if ($saved) {
                 $seriesDb->transactionCommit();
-                if ($customSeriesCreate) {
+                $seriesTransactionActive = false;
+                $finderCommitted = true;
+                if ($recurrencePlan['required']) {
+                    Factory::getApplication()->enqueueMessage(Text::_('COM_JEM_RECURRENCE_CHANGE_SAVED'), 'success');
+                } elseif ($customSeriesCreate) {
                     Factory::getApplication()->enqueueMessage(Text::sprintf('COM_JEM_CUSTOM_SERIES_CREATED', count($completeCustomSchedule)), 'success');
-                } else {
+                } elseif ($existingSeriesId > 0) {
                     Factory::getApplication()->enqueueMessage(Text::_('COM_JEM_CUSTOM_SERIES_SCHEDULE_UPDATED'), 'success');
                 }
             } else {
@@ -1268,6 +1571,11 @@ class JemModelEvent extends JemModelAdmin
                 $this->setState($stateName . '.id', $savedId);
             }
 
+            if (!$new && $task !== 'save2copy'
+                && JemRegistrationAccessPolicy::postponedScheduleChanged($existingEvent ?? null, $data)) {
+                $app->enqueueMessage(Text::_('COM_JEM_EVENT_POSTPONED_DATE_CHANGED'), 'warning');
+            }
+
             $this->setState('event.new', $new);
             $this->setState($stateName . '.new', $new);
         }
@@ -1282,8 +1590,15 @@ class JemModelEvent extends JemModelAdmin
             $this->setError(Text::sprintf('COM_JEM_CUSTOM_SERIES_SAVE_FAILED', $error->getMessage()));
             return false;
         } finally {
-            if ($seriesTransactionActive) {
-                $seriesDb->transactionRollback();
+            try {
+                if ($seriesTransactionActive) {
+                    $seriesDb->transactionRollback();
+                }
+            } finally {
+                if ($finderDeferred) {
+                    JemFinderDeferral::end($finderCommitted);
+                }
+                JemDeletedObjectCleanup::flush(Factory::getContainer()->get('DatabaseDriver'));
             }
         }
     }
@@ -1425,6 +1740,12 @@ class JemModelEvent extends JemModelAdmin
                 if (!$this->_storeCategoriesSelected((int) $copy->id, $categories, !$backend, true)) {
                     throw new RuntimeException($this->getError());
                 }
+                if (!JemHelper::copyEventLinks($rootEventId, (int) $copy->id)) {
+                    throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_SAVE_LINKS'));
+                }
+                if (!JemHelper::copyEventInvitations($rootEventId, (int) $copy->id)) {
+                    throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_STORE_INVITED_USERS'));
+                }
             }
 
             if ($manageTransaction) {
@@ -1504,11 +1825,20 @@ class JemModelEvent extends JemModelAdmin
                 $eventData['series_id'] = $seriesId;
                 $eventData['series_order'] = $index + 1;
                 $this->applyCustomScheduleRow($eventData, $row);
+                if (!$backend && !$this->protectFrontendFeaturedData($eventData, $categories)) {
+                    throw new RuntimeException($this->getError());
+                }
                 if (!$this->normaliseEventDates($eventData) || !$event->bind($eventData) || !$event->store()) {
                     throw new RuntimeException($event->getError() ?: $this->getError());
                 }
                 if (!$eventId && !$this->_storeCategoriesSelected((int) $event->id, $categories, !$backend, true)) {
                     throw new RuntimeException($this->getError());
+                }
+                if (!$eventId && !JemHelper::copyEventLinks($sourceEventId, (int) $event->id)) {
+                    throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_SAVE_LINKS'));
+                }
+                if (!$eventId && !JemHelper::copyEventInvitations($sourceEventId, (int) $event->id)) {
+                    throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_STORE_INVITED_USERS'));
                 }
             }
             if ($manageTransaction) {
@@ -1558,11 +1888,23 @@ class JemModelEvent extends JemModelAdmin
                 return false;
             }
             $eventData = array_merge($event->getProperties(1), $shared);
+            if (!$backend && !$this->protectFrontendFeaturedData($eventData, $categories)) {
+                return false;
+            }
             if (!$this->normaliseEventDates($eventData) || !$event->bind($eventData) || !$event->store()) {
                 $this->setError($event->getError() ?: $this->getError());
                 return false;
             }
             if (!$this->_storeCategoriesSelected($eventId, $categories, !$backend, false)) {
+                return false;
+            }
+            if (isset($data['event_links']) && !$this->saveLinks($eventId, $data['event_links'])) {
+                $this->setError(Text::_('COM_JEM_EVENT_ERROR_SAVE_LINKS'));
+
+                return false;
+            }
+            if (!JemHelper::copyEventInvitations($sourceEventId, $eventId)) {
+                $this->setError(Text::_('COM_JEM_EVENT_ERROR_STORE_INVITED_USERS'));
                 return false;
             }
         }
@@ -1729,7 +2071,7 @@ class JemModelEvent extends JemModelAdmin
         foreach ($blockedDays as $date => $specialDays) {
             $labels = array();
             foreach ($specialDays as $specialDay) {
-                $labels[] = trim((string) ($specialDay['title'] ?: $specialDay['type']));
+                $labels[] = trim((string) ($specialDay['title'] ?: ($specialDay['type_label'] ?? $specialDay['type'])));
             }
             $labels = array_values(array_unique(array_filter($labels)));
             $messages[] = $date . ($labels ? ' (' . implode(', ', $labels) . ')' : '');
@@ -2599,7 +2941,8 @@ class JemModelEvent extends JemModelAdmin
         $update = (object) array('id' => $articleId);
 
         if (in_array('title', $fields, true)) {
-            $update->title = $this->buildAssociatedArticleTitle($eventData, $eventId);
+            $titleData = array_replace($eventData, ['_jem_article_language' => (string) ($article->language ?? '*')]);
+            $update->title = $this->buildAssociatedArticleTitle($titleData, $eventId);
         }
 
         if (in_array('alias', $fields, true)) {
@@ -2733,9 +3076,11 @@ class JemModelEvent extends JemModelAdmin
         $languageCode = $language === '*' || $language === ''
             ? ''
             : strtolower(substr($language, 0, 2));
+        $displayDate = str_contains($format, '{date}')
+            ? $this->formatAssociatedArticleDate($date, (string) ($eventData['_jem_article_language'] ?? $language)) : $date;
         $title = str_replace(
-            array('{title}', '{id}', '{date}', '{time}', '{lang}'),
-            array($eventTitle, (int) $eventId, $date, $time, $languageCode),
+            array('{title}', '{id}', '{date}', '{date_iso}', '{time}', '{lang}'),
+            array($eventTitle, (int) $eventId, $displayDate, $date, $time, $languageCode),
             $format
         );
         if ($recurrenceCounter !== null) {
@@ -2747,6 +3092,45 @@ class JemModelEvent extends JemModelAdmin
         $title = trim(preg_replace('/\s+/', ' ', $title));
 
         return $title !== '' ? $title : $eventTitle;
+    }
+
+    /**
+     * Format a calendar date for a persisted article title, independently of the editor's language.
+     *
+     * @param string $date Event date in database format.
+     * @param string $language Destination content language; All uses the frontend default.
+     * @return string Localised short date, or empty for an absent/invalid date.
+     */
+    protected function formatAssociatedArticleDate(string $date, string $language): string
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $parts)
+            || !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            return '';
+        }
+        $siteLanguage = (string) ComponentHelper::getParams('com_languages')->get('site', 'en-GB');
+        $key = $language . ':' . $siteLanguage;
+        static $formats = [];
+        if (!isset($formats[$key])) {
+            $formats[$key] = 'Y-m-d';
+            $factory = Factory::getContainer()->get(LanguageFactoryInterface::class);
+            foreach (array_unique([$language, $siteLanguage, 'en-GB']) as $tag) {
+                if (!preg_match('/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})+$/D', $tag)) {
+                    continue;
+                }
+                $contentLanguage = $factory->createLanguage($tag);
+                if ($contentLanguage->load('joomla', JPATH_SITE, $tag, false, false)
+                    && $contentLanguage->hasKey('DATE_FORMAT_LC4')) {
+                    $format = trim($contentLanguage->_('DATE_FORMAT_LC4'));
+                    if ($format !== '') {
+                        $formats[$key] = $format;
+                        break;
+                    }
+                }
+            }
+        }
+        // This is a date, not an instant: timezone conversion must never move the calendar day.
+        $value = \DateTimeImmutable::createFromFormat('!Y-m-d', $date, new \DateTimeZone('UTC'));
+        return $value->format($formats[$key]);
     }
 
     /**
@@ -3200,7 +3584,7 @@ class JemModelEvent extends JemModelAdmin
             } else {
                 $query->where('((a.recurrence_first_id = 0 AND a.id = ' . (int)($pk?$pk:$id) . ') OR a.recurrence_first_id = ' . (int)($pk?$pk:$id) . ')');
             }
-            $query->where("(a.dates > '" . $dateFrom . "' OR a.dates = '" . $dateFrom . "' AND dates >= '" . $timeFrom . "')");
+            $query->where("(a.dates > '" . $dateFrom . "' OR a.dates = '" . $dateFrom . "' AND (a.times IS NULL OR a.times >= '" . $timeFrom . "'))");
             $query->order('a.dates ASC');
 
             $db->setQuery($query);
@@ -3333,6 +3717,52 @@ class JemModelEvent extends JemModelAdmin
     }
 
     /**
+     * Reject new frontend invitations before saving an event awaiting publication.
+     * Existing selections remain editable without creating or resending invitations.
+     *
+     * @param array $data Validated event form data.
+     * @param bool $new Whether the operation creates a new event, including a copy.
+     * @return bool Whether the invitation selection may be saved.
+     */
+    protected function validateInvitationSubmission(array $data, bool $new): bool
+    {
+        $users = $data['invited'] ?? array();
+        $users = is_array($users) ? $users : explode(',', (string) $users);
+        $users = array_filter(array_unique(array_map('intval', $users)));
+        if (!$users) {
+            return true;
+        }
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $id = $new ? 0 : (int) ($data['id'] ?? 0);
+        $regs = $id ? $db->setQuery('SELECT uid,status FROM #__jem_register WHERE event=' . $id)->loadObjectList('uid') : array();
+        $added = array_filter($users, static function ($uid) use ($regs) {
+            return !isset($regs[$uid]) || (int) $regs[$uid]->status === -1;
+        });
+        if (!$added) {
+            return true;
+        }
+        $stored = $id ? $db->setQuery('SELECT * FROM #__jem_events WHERE id=' . $id)->loadObject() : null;
+        $message = JemRegistrationAccessPolicy::invitationEventMessage($stored);
+        if ($message === '') {
+            $message = JemRegistrationAccessPolicy::invitationEventMessage(array_replace((array) $stored, $data));
+        }
+        if ($message !== '') {
+            $this->setError(Text::_($message));
+            return false;
+        }
+
+        require_once JPATH_SITE . '/components/com_jem/classes/invitationaccess.class.php';
+        $access = new JemInvitationAccess($db);
+        foreach ($added as $userId) {
+            if ($access->message($id, (int) $userId) !== '') {
+                $this->setError(Text::_(JemInvitationAccess::NO_ACCESS));
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Method to update cats_event_selections table.
      * Records of previously selected categories will be removed
      * and newly selected categories will be stored.
@@ -3361,6 +3791,11 @@ class JemModelEvent extends JemModelAdmin
 
         $db = Factory::getContainer()->get('DatabaseDriver');
 
+        $event = $db->setQuery('SELECT published,publish_up,publish_down,event_status FROM #__jem_events WHERE id=' . $eventId)->loadObject();
+        if (JemRegistrationAccessPolicy::invitationEventMessage($event) !== '') {
+            return true; // Publication changes never remove or send existing invitations.
+        }
+
         # Get current registrations
         $query = $db->getQuery(true);
         $query->select(array('reg.id, reg.uid, reg.status, reg.waiting'));
@@ -3368,6 +3803,17 @@ class JemModelEvent extends JemModelAdmin
         $query->where('reg.event = ' . $eventId);
         $db->setQuery($query);
         $regs = $db->loadObjectList('uid');
+
+        require_once JPATH_SITE . '/components/com_jem/classes/invitationaccess.class.php';
+        $access = new JemInvitationAccess($db);
+        // Event access/categories may have changed in the same edit submission.
+        foreach ($users as $userId) {
+            if ((!isset($regs[$userId]) || (int) $regs[$userId]->status === -1)
+                && $access->message($eventId, (int) $userId) !== '') {
+                $this->setError(Text::_(JemInvitationAccess::NO_ACCESS));
+                return false;
+            }
+        }
 
         PluginHelper::importPlugin('jem');
         $dispatcher = JemFactory::getDispatcher();
@@ -3398,7 +3844,9 @@ class JemModelEvent extends JemModelAdmin
         # Remove obsolete invitations
         foreach ($regs as $reg)
         {
-            if (($reg->status == 0) && (array_search($reg->uid, $users) === false)) {
+            // Hidden candidates must not silently erase older invitations.
+            if (($reg->status == 0) && (array_search($reg->uid, $users) === false)
+                && $access->message($eventId, (int) $reg->uid) === '') {
                 $query = $db->getQuery(true);
                 $query->delete('#__jem_register');
                 $query->where('id = '.$reg->id);

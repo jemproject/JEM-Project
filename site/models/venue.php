@@ -8,6 +8,11 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+require_once __DIR__ . '/../classes/listorder.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Registry\Registry;
@@ -61,38 +66,30 @@ class JemModelVenue extends JemModelEventslist
         // List state information
 
         if (empty($format) || ($format == 'html')) {
-            /* Preserve limitstart when it is missing from the request. */
-            if ($app->input->getInt('limitstart', null) === null) {
-                $app->setUserState('com_jem.venue.'.$itemid.'.limitstart', 0);
-            }
-
-            $limit = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.limit', 'limit', $jemsettings->display_num, 'int');
+            [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.venue.' . $itemid, $jemsettings->display_num);
             $this->setState('list.limit', $limit);
-
-            $limitstart = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.limitstart', 'limitstart', 0, 'int');
-            // correct start value if required
-            $limitstart = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
             $this->setState('list.start', $limitstart);
         }
 
         # Search
-        $search = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.filter_search', 'filter_search', '', 'string');
+        $search = JemFilterInput::state($app, 'com_jem.venue.'.$itemid.'.filter_search', 'filter_search', '', 'string');
         $this->setState('filter.filter_search', $search);
 
-        $month = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.filter_month', 'filter_month', '', 'string');
+        $month = JemFilterInput::state($app, 'com_jem.venue.'.$itemid.'.filter_month', 'filter_month', '', 'string');
         $this->setState('filter.filter_month', $month);
 
         # FilterType
-        $filtertype = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
+        $filtertype = JemFilterInput::state($app, 'com_jem.venue.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
         $this->setState('filter.filter_type', $filtertype);
 
-        # filter_order
-        $orderCol = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.filter_order', 'filter_order', 'a.dates', 'cmd');
+        [$orderCol, $listOrder] = JemListOrder::resolve(
+            $app, 'com_jem.venue.' . $itemid, JemListOrder::eventFields(),
+            'a.dates', 'ASC', $task === 'archive'
+        );
         $this->setState('filter.filter_ordering', $orderCol);
-
-        # filter_direction
-        $listOrder = $app->getUserStateFromRequest('com_jem.venue.'.$itemid.'.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
         $this->setState('filter.filter_direction', $listOrder);
+        $this->setState('list.ordering', $orderCol);
+        $this->setState('list.direction', $listOrder);
 
         # show open date events
         # (there is no menu item option yet so show all events)
@@ -197,8 +194,6 @@ class JemModelVenue extends JemModelEventslist
                        ' CASE WHEN CHAR_LENGTH(v.alias) THEN CONCAT_WS(\':\', v.id, v.alias) ELSE v.id END as slug');
         $query->from($db->quoteName('#__jem_venues', 'v'));
 
-        $typeLanguage = Factory::getApplication()->getLanguage()->getTag();
-        $typeLanguageCondition = '(jt.language IN (' . $db->quote('*') . ', ' . $db->quote($typeLanguage) . ') OR jt.base_language <> ' . $db->quote('') . ' OR jt.translation_languages IS NOT NULL)';
         $query->select(array(
             'jt.id AS type_id',
             'jt.name AS type_name',
@@ -210,7 +205,7 @@ class JemModelVenue extends JemModelEventslist
             'jt.translation_languages AS type_translation_languages',
             'jt.translations AS type_translations',
         ));
-        $query->join('LEFT', $db->quoteName('#__jem_types', 'jt') . ' ON jt.id = v.type_id AND jt.entity = 3 AND jt.published = 1 AND jt.access IN (' . $levelsList . ') AND ' . $typeLanguageCondition);
+        $query->join('LEFT', $db->quoteName('#__jem_types', 'jt') . ' ON jt.id = v.type_id AND jt.entity = 3 AND jt.published = 1 AND jt.access IN (' . $levelsList . ')');
 
         $case_when_a  = ' CASE WHEN ';
         $case_when_a .= " v.access IN (" . $levelsList . ")";

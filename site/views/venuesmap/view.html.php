@@ -8,6 +8,8 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
 require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
 require_once JPATH_SITE . '/components/com_jem/helpers/countries.php';
 if (is_file(JPATH_SITE . '/components/com_jem/helpers/map.php')) {
@@ -97,9 +99,9 @@ class JemViewVenuesMap extends JemView
         if ($defaultCountry === '0') {
             $defaultCountry = '';
         }
-        $selectedCountry    = $showCountryFilter ? trim($app->input->getString('jem_map_filter_country', $defaultCountry)) : $defaultCountry;
-        $selectedCity       = $showCountryFilter ? trim($app->input->getString('jem_map_filter_city', '')) : '';
-        $selectedCategoryId = $showCategoryFilter ? $app->input->getInt('jem_map_filter_catid', 0) : 0;
+        $selectedCountry    = $showCountryFilter ? trim(JemFilterInput::read($app->input, 'jem_map_filter_country', $defaultCountry)) : $defaultCountry;
+        $selectedCity       = $showCountryFilter ? trim(JemFilterInput::read($app->input, 'jem_map_filter_city', '')) : '';
+        $selectedCategoryId = $showCategoryFilter ? JemFilterInput::read($app->input, 'jem_map_filter_catid', 0, 'int') : 0;
         $venueOrder         = (string) $params->get('venues_order', 'name_asc');
         $countries          = JemMapHelper::getVenueCountries();
         $categories         = $showCategoryFilter ? JemMapHelper::getCategories($params) : [];
@@ -141,7 +143,7 @@ class JemViewVenuesMap extends JemView
 
         // Pagination over the filtered venueslist
         $listLimit   = max(1, (int) $params->get('venues_list_limit', $app->get('list_limit', 20)));
-        $limitstart  = max(0, $jinput->getInt('limitstart', 0));
+        $limitstart  = max(0, (int) \JemFilterInput::read($jinput, 'limitstart', 0, 'int'));
         $totalVenues = count($venueslist);
         if ($limitstart >= $totalVenues && $totalVenues > 0) {
             $limitstart = 0;
@@ -164,11 +166,11 @@ class JemViewVenuesMap extends JemView
         // *******************************************************************************************
 
         // get variables
-        $filter_order     = $app->getUserStateFromRequest('com_jem.venueslist.filter_order', 'filter_order',     'a.city', 'cmd');
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.venueslist.filter_order_Dir', 'filter_order_Dir',    '', 'word');
+        $filter_order     = JemFilterInput::state($app, 'com_jem.venueslist.filter_order', 'filter_order',     'a.city', 'cmd');
+        $filter_order_Dir = JemFilterInput::state($app, 'com_jem.venueslist.filter_order_Dir', 'filter_order_Dir',    '', 'word');
 //         $filter_state     = $app->getUserStateFromRequest('com_jem.venueslist.filter_state', 'filter_state',     '*', 'word');
-        $filter           = $app->getUserStateFromRequest('com_jem.venueslist.filter_type', 'filter_type', '', 'int');
-        $search           = $app->getUserStateFromRequest('com_jem.venueslist.filter_search', 'filter_search', '', 'string');
+        $filter           = JemFilterInput::state($app, 'com_jem.venueslist.filter_type', 'filter_type', '', 'int');
+        $search           = JemFilterInput::state($app, 'com_jem.venueslist.filter_search', 'filter_search', '', 'string');
 
         // search filter
         $filters = array();
@@ -201,6 +203,7 @@ class JemViewVenuesMap extends JemView
         $pagetitle = Text::_('COM_JEM_VENUESMAP_PAGETITLE');
         $pageheading = $pagetitle;
         $pageclass_sfx = '';
+        $print_link = Route::_(JemOutput::prepareExportLink('index.php?option=com_jem&view=venuesmap&print=1&tmpl=component'));
 
         // Check to see which parameters should take priority
         if ($useMenuItemParams) {
@@ -209,7 +212,6 @@ class JemViewVenuesMap extends JemView
             $pagetitle = $params->get('page_title', Text::_('COM_JEM_VENUESMAP_PAGETITLE'));
             $pageheading = $params->get('page_heading', $pagetitle);
             $pageclass_sfx = $params->get('pageclass_sfx');
-            $print_link = Route::_('index.php?option=com_jem&view=venuesmap&print=1&tmpl=component');
         }
 
         $params->set('page_heading', $pageheading);

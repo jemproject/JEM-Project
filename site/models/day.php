@@ -8,6 +8,12 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+require_once __DIR__ . '/../classes/listorder.class.php';
+require_once __DIR__ . '/../helpers/calendardaylink.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
@@ -141,14 +147,21 @@ class JemModelDay extends JemModelEventslist
         $jemsettings       = JemHelper::config();
         $itemid            = $app->input->getInt('id', 0) . ':' . $app->input->getInt('Itemid', 0);
         $params            = $app->getParams();
+        $sourceMenu = $app->getMenu()->getActive();
+        $sourceView = JemCalendarDayLink::sourceView((array) ($sourceMenu->query ?? array()));
+        $this->setState('filter.calendar_startdayonly', $sourceView !== '' && (bool) $params->get('show_only_start', false));
+        $scope = JemCalendarDayLink::context($app->input);
+        $this->setState('filter.calendar_excluded_categories', $scope['calcats'] ?? '');
+        $this->setState('filter.calendar_excluded_venues', $scope['calvenues'] ?? '');
+        $this->setState('filter.calendar_hide_all', !empty($scope['calhide']));
         $task              = $app->input->getCmd('task', '');
-        $requestVenueId    = $app->input->getInt('locid', 0);
-        $requestCategoryId = $app->input->getInt('catid', 0);
+        $requestVenueId    = JemFilterInput::read($app->input, 'locid', 0, 'int');
+        $requestCategoryId = JemFilterInput::read($app->input, 'catid', 0, 'int');
         $item              = $app->input->getInt('Itemid', 0);
-        $showArchivedRequest = $app->input->getString('show_archived_events', null);
+        $showArchivedRequest = JemFilterInput::read($app->input, 'show_archived_events', null);
         $showArchivedEvents  = $showArchivedRequest === null
             ? (bool) $params->get('show_archived_events', 0)
-            : (bool) $app->input->getInt('show_archived_events', 0);
+            : (bool) JemFilterInput::read($app->input, 'show_archived_events', 0, 'int');
 
         $this->show_archived_events = $showArchivedEvents;
         $this->setState('filter.show_archived_events', $showArchivedEvents);
@@ -185,7 +198,7 @@ class JemModelDay extends JemModelEventslist
         }
 
         // maybe list of venue ids from calendar module
-        $locids = explode(',', $app->input->getString('locids', ''));
+        $locids = explode(',', JemFilterInput::read($app->input, 'locids', ''));
         foreach ($locids as $id) {
             if ((int)$id > 0) {
                 $venues[] = (int)$id;
@@ -202,7 +215,7 @@ class JemModelDay extends JemModelEventslist
         }
 
         // maybe list of venue ids from calendar module
-        $catids = explode(',', $app->input->getString('catids', ''));
+        $catids = explode(',', JemFilterInput::read($app->input, 'catids', ''));
         foreach ($catids as $id) {
             if ((int)$id > 1) { // don't accept 'root'
                 $cats[] = (int)$id;
@@ -248,8 +261,11 @@ class JemModelDay extends JemModelEventslist
                 $this->setState('filter.category_id.include', false);
         }
 
+        // Keep Day's menu policy identical to the source calendar (including featured/subcategories).
+        $this->applyMenuEventFilters($params);
+
         // maybe top category is given by calendar view
-        $top_category = $app->input->getInt('topcat', 0);
+        $top_category = JemFilterInput::read($app->input, 'topcat', 0, 'int');
         if ($top_category > 0) { // accept 'root'
             $children = JemCategories::getChilds($top_category);
             if (count($children)) {
@@ -260,33 +276,26 @@ class JemModelDay extends JemModelEventslist
 
         # limit/start
 
-        /* Preserve limitstart when it is missing from the request. */
-        if ($app->input->getInt('limitstart', null) === null) {
-            $app->setUserState('com_jem.day.'.$itemid.'.limitstart', 0);
-        }
-
-        $limit = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.limit', 'limit', $jemsettings->display_num, 'int');
+        [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.day.' . $itemid, $jemsettings->display_num);
         $this->setState('list.limit', $limit);
-
-        $limitstart = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.limitstart', 'limitstart', 0, 'int');
-        $limitstart = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
         $this->setState('list.start', $limitstart);
 
         # Search
-        $search = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.filter_search', 'filter_search', '', 'string');
+        $search = JemFilterInput::state($app, 'com_jem.day.'.$itemid.'.filter_search', 'filter_search', '', 'string');
         $this->setState('filter.filter_search', $search);
 
         # FilterType
-        $filtertype = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
+        $filtertype = JemFilterInput::state($app, 'com_jem.day.'.$itemid.'.filter_type', 'filter_type', 0, 'int');
         $this->setState('filter.filter_type', $filtertype);
 
-        # filter_order
-        $orderCol = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.filter_order', 'filter_order', 'a.dates', 'cmd');
+        [$orderCol, $listOrder] = JemListOrder::resolve(
+            $app, 'com_jem.day.' . $itemid, JemListOrder::eventFields(),
+            'a.dates', 'ASC', $task === 'archive'
+        );
         $this->setState('filter.filter_ordering', $orderCol);
-
-        # filter_direction
-        $listOrder = $app->getUserStateFromRequest('com_jem.day.'.$itemid.'.filter_order_Dir', 'filter_order_Dir', 'ASC', 'word');
         $this->setState('filter.filter_direction', $listOrder);
+        $this->setState('list.ordering', $orderCol);
+        $this->setState('list.direction', $listOrder);
 
         $defaultOrder = ($task == 'archive') ? 'DESC' : 'ASC';
         if ($orderCol == 'a.dates') {
@@ -302,7 +311,7 @@ class JemModelDay extends JemModelEventslist
 
         # published
         /// @todo bring given pub together with eventslist's unpub calculation (_populatePublishState())
-        $pub = explode(',', $app->input->getString('pub', ''));
+        $pub = explode(',', JemFilterInput::read($app->input, 'pub', ''));
         $published = array();
         // sanitize remote data
         foreach ($pub as $val) {
@@ -311,7 +320,7 @@ class JemModelDay extends JemModelEventslist
             }
         }
         // default to 'published'
-        if (empty($published)) {
+        if ($task === 'archive' || empty($published)) {
             //$published[] = 1;
             $this->_populatePublishState($task);
         } else {
@@ -328,6 +337,12 @@ class JemModelDay extends JemModelEventslist
             $this->setState('filter.req_catid', $requestCategoryId);
         }
 
+        // Category calendars select the category itself, not Day's optional descendants.
+        if ($sourceView === 'category' && $requestCategoryId > 0) {
+            $this->setState('filter.req_catid', null);
+            $this->setState('filter.filter_catid', $requestCategoryId);
+        }
+
         # groupby
         $this->setState('filter.groupby', array('a.id'));
     }
@@ -337,6 +352,7 @@ class JemModelDay extends JemModelEventslist
      */
     public function getItems()
     {
+        $this->prepareCalendarNavigation($this->getDay(), $this->getDayEnd());
         $items = parent::getItems();
 
         if ($items) {
@@ -361,10 +377,12 @@ class JemModelDay extends JemModelEventslist
         $db = $this->_db;
         $query = parent::getListQuery();
         $query->clear('select');
+        $this->applyDayScope($query);
         $query->clear('order');
         $query->clear('group');
 
-        $eventEnd = 'IF(a.enddates >= a.dates, a.enddates, a.dates)';
+        $eventEnd = $this->getState('filter.calendar_startdayonly', false)
+            ? 'a.dates' : 'IF(a.enddates >= a.dates, a.enddates, a.dates)';
 
         if ($direction === 'previous') {
             $candidateDate = 'LEAST(' . $eventEnd . ', DATE_SUB(' . $db->quote($date) . ', INTERVAL 1 DAY))';
@@ -392,9 +410,12 @@ class JemModelDay extends JemModelEventslist
         // Create a new query object.
         $query = parent::getListQuery();
 
-        $requestVenueId = $this->getState('filter.req_venid');
-        if ($requestVenueId){
-            $query->where(' a.locid = '.$this->_db->quote($requestVenueId));
+        $this->applyDayScope($query);
+        if ($this->getState('filter.calendar_bounds', false)) {
+            return $query;
+        }
+        if ($this->getState('filter.calendar_startdayonly', false)) {
+            $query->where('a.dates >= ' . $this->_db->quote($this->_date));
         }
 
         // Select events that overlap the configured day/timeline range.
@@ -404,6 +425,48 @@ class JemModelDay extends JemModelEventslist
         );
 
         return $query;
+    }
+
+    /**
+     * Narrow the shared ACL-filtered query to the venue and visible legend items.
+     *
+     * @param object $query Joomla query, modified in place.
+     * @return void
+     */
+    private function applyDayScope($query): void
+    {
+        $venue = (int) $this->getState('filter.req_venid');
+        if ($venue > 0) {
+            $query->where('a.locid = ' . $venue);
+        }
+        if ($this->getState('filter.calendar_hide_all', false)) {
+            $query->where('1 = 0');
+        }
+        $categories = $this->getState('filter.calendar_excluded_categories', '');
+        if ($categories !== '') {
+            $query->where('NOT EXISTS (SELECT 1 FROM #__jem_cats_event_relations AS hidden_category'
+                . ' WHERE hidden_category.itemid = a.id AND hidden_category.catid IN (' . $categories . '))');
+        }
+        $venues = $this->getState('filter.calendar_excluded_venues', '');
+        if ($venues !== '') {
+            $query->where('a.locid NOT IN (' . $venues . ')');
+        }
+    }
+
+    /**
+     * Separate cached day results/totals when dates or legend restrictions differ.
+     *
+     * @param string $id Existing cache suffix.
+     * @return string Parent cache key with the additional Day scope.
+     */
+    protected function getStoreId($id = '')
+    {
+        $id .= ':' . $this->_date . ':' . $this->getDayEnd();
+        foreach (array('calendar_excluded_categories', 'calendar_excluded_venues', 'calendar_hide_all', 'filter_catid') as $key) {
+            $id .= ':' . serialize($this->getState('filter.' . $key));
+        }
+
+        return parent::getStoreId($id);
     }
 }
 ?>

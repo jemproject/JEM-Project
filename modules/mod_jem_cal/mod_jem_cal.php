@@ -29,6 +29,8 @@ require_once __DIR__ . '/helper.php';
 require_once(JPATH_SITE.'/components/com_jem/helpers/route.php');
 require_once(JPATH_SITE.'/components/com_jem/helpers/helper.php');
 require_once(JPATH_SITE.'/components/com_jem/factory.php');
+require_once JPATH_SITE . '/components/com_jem/classes/output.class.php';
+JemHelper::loadComponentLanguage();
 
 HTMLHelper::_('bootstrap.tooltip','.hasTooltip');
 
@@ -38,10 +40,17 @@ JemHelper::addFileLogger();
 # Parameters
 $app                 = Factory::getApplication();
 $day_name_length     = $params->get('day_name_length', '2');
-$first_day           = $params->get('first_day', '1');
+$first_day           = $params->get('first_day', '');
+// The module supports all seven days; an inherited/invalid value follows JEM settings.
+$first_day = (is_int($first_day) || is_string($first_day)) && preg_match('/^[0-6]$/D', (string) $first_day)
+    ? (int) $first_day : JemHelper::firstWeekDay();
 $Year_length         = $params->get('Year_length', '1');
 $Month_length        = $params->get('Month_length', '0');
-$Month_offset        = $params->get('Month_offset', '0');
+// Parse whole months without truncating fractions or accepting numeric prefixes.
+$rawMonthOffset      = $params->get('Month_offset', '0');
+$monthOffsetText     = is_int($rawMonthOffset) || is_string($rawMonthOffset)
+    ? trim((string) $rawMonthOffset) : '';
+$Month_offset        = preg_match('/\A[+-]?[0-9]+\z/', $monthOffsetText) === 1 ? (int) $monthOffsetText : 0;
 $Time_offset         = $params->get('Time_offset', '0');
 $Show_Tooltips       = $params->get('Show_Tooltips', '1');
 $Show_Tooltips_Title = $params->get('Show_Tooltips_Title', '1');
@@ -71,9 +80,6 @@ if ($Remember == 1) {
     if ($req_month == 0) {
         $req_month = $app->getUserState("modjemcal.month.".$module->id);
         $req_year  = $app->getUserState("modjemcal.year.".$module->id);
-    } else {
-        $app->setUserState("modjemcal.month.".$module->id, $req_month);
-        $app->setUserState("modjemcal.year.".$module->id, $req_year);
     }
 }
 
@@ -89,17 +95,31 @@ $today       = $calendarNow->format('j');
 if ($req_month == 0) { $req_month = $today_month; }
 if ($req_year  == 0) { $req_year  = $today_year;  }
 
-$offset_month = $req_month + $Month_offset;
-$offset_year  = $req_year;
-
-if ($offset_month < 1) {
-    $offset_month += 12; // Roll over year start
-    --$offset_year;
+// Reject offsets outside the supported four-digit database date range before adding.
+$minimumMonthOffset = (1000 - (int) $req_year) * 12 + 1 - (int) $req_month;
+$maximumMonthOffset = (9999 - (int) $req_year) * 12 + 12 - (int) $req_month;
+if ($Month_offset < $minimumMonthOffset || $Month_offset > $maximumMonthOffset) {
+    $Month_offset = 0;
 }
 
-if ($offset_month > 12) {
-    $offset_month -= 12; // Roll over year end
-    ++$offset_year;
+// Normalise across any number of year boundaries, including negative offsets.
+$offset_index = (int) $req_month - 1 + $Month_offset;
+$offset_year  = (int) $req_year + (int) floor($offset_index / 12);
+$offset_month = (($offset_index % 12 + 12) % 12) + 1;
+
+// The displayed month and every navigation link use this module's actual scope.
+$navigationRange = ModJemCalHelper::getNavigationRange($params);
+$explicitNavigation = (int) $module->id === $req_modid
+    && ($app->input->getInt('modjemcal_month') !== 0 || $app->input->getInt('modjemcal_year') !== 0);
+$displayedMonth = ModJemCalHelper::navigationMonth((int) $req_year, (int) $req_month, $Month_offset, $navigationRange, $explicitNavigation);
+$baseMonth = $displayedMonth->modify(sprintf('%+d months', -$Month_offset));
+$req_year = (int) $baseMonth->format('Y');
+$req_month = (int) $baseMonth->format('n');
+$offset_year = (int) $displayedMonth->format('Y');
+$offset_month = (int) $displayedMonth->format('n');
+if ($Remember == 1 && ($explicitNavigation || $app->getUserState("modjemcal.month.".$module->id))) {
+    $app->setUserState("modjemcal.month.".$module->id, $req_month);
+    $app->setUserState("modjemcal.year.".$module->id, $req_year);
 }
 
 # Setting the previous and next month numbers
@@ -147,6 +167,20 @@ $props_next = '&modjemcal_month='.$next_month.'&modjemcal_year='.$next_month_yea
 $props_home = '&modjemcal_month='.$today_month.'&modjemcal_year='.$today_year;
 $props_prev_year = '&modjemcal_month='.$req_month.'&modjemcal_year='.$prev_year;
 $props_next_year = '&modjemcal_month='.$req_month.'&modjemcal_year='.$next_year;
+
+// Disabled controls retain their label and explanation, without an HTML or AJAX link.
+foreach ([
+    'props_prev' => [$prev_month_year, $prev_month],
+    'props_next' => [$next_month_year, $next_month],
+    'props_home' => [$today_year, $today_month],
+    'props_prev_year' => [$prev_year, $req_month],
+    'props_next_year' => [$next_year, $req_month],
+] as $property => [$year, $month]) {
+    if (!ModJemCalHelper::allowsMonth((int) $year, (int) $month, $Month_offset, $navigationRange)) {
+        $$property = '';
+    }
+}
+$disabledNavigation = JemCalendarNavigation::disabledAttributes();
 
 # Get data
 $params->set('module_id', $module->id); // used for debug log

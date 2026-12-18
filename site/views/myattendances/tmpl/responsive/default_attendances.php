@@ -275,7 +275,7 @@ if (!function_exists('jem_myattendances_country_flag')) {
 
                     <?php if ($this->jemsettings->showtitle == 1) : ?>
             <div class="jem-event-info-small jem-event-title" title="<?php echo Text::_('COM_JEM_TABLE_TITLE').': '.$this->escape($row->title); ?>">
-              <a href="<?php echo Route::_(JemHelperRoute::getEventRoute($row->slug)); ?>" itemprop="url"><span itemprop="name"><?php echo $this->escape($row->title); ?></span></a>
+              <a href="<?php echo Route::_(JemHelperRoute::getEventRoute($row->slug)); ?>" itemprop="url"><span itemprop="name"><?php echo $this->escape($row->title) . JemOutput::moduleEventStatusBadge($row); ?></span></a>
               <?php echo JemOutput::recurrenceicon($row) . JemOutput::publishstateicon($row); ?>
               <?php if (!empty($row->featured)) :?>
                 <i class="jem-featured-icon fa fa-exclamation-circle" aria-hidden="true"></i>
@@ -357,9 +357,9 @@ if (!function_exists('jem_myattendances_country_flag')) {
             <div class="jem-event-info-small jem-myattendances-comments">
               <?php
               $len  = ($this->print) ? 256 : 16;
-              $cmnt = (StringHelper::strlen($row->comment) > $len) ? (StringHelper::substr($row->comment, 0, $len - 2).'&hellip;') : $row->comment;
-              if (!empty($cmnt)) :
-                echo ($this->print) ? $cmnt : HTMLHelper::_('tooltip', $row->comment, null, null, $cmnt, null, null);
+              $cmnt = (StringHelper::strlen($row->comment) > $len) ? (StringHelper::substr($row->comment, 0, $len - 2).'…') : $row->comment;
+              if ($cmnt !== '') :
+                echo ($this->print) ? $this->escape($cmnt) : '<span title="' . $this->escape((string) $row->comment) . '">' . $this->escape($cmnt) . '</span>';
               endif;
               ?>
             </div>

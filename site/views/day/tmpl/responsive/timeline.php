@@ -14,6 +14,8 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 use Joomla\Registry\Registry;
 
+require_once JPATH_SITE . '/components/com_jem/helpers/calendardaylink.php';
+
 if (!isset($this->params) || !($this->params instanceof Registry)) {
     $this->params = Factory::getApplication()->getParams('com_jem');
 
@@ -401,6 +403,16 @@ $itemId = $input->getInt('Itemid', 0);
 $catId = $input->getInt('catid', 0);
 $locId = $input->getInt('locid', 0);
 $extraLinkParts = array();
+foreach (JemCalendarDayLink::context($input) as $key => $value) {
+    $extraLinkParts[] = $key . '=' . rawurlencode((string) $value);
+}
+if ($input->getCmd('task', '') === 'archive') {
+    $extraLinkParts[] = 'task=archive';
+}
+if ($input->getBool('print', false)) {
+    $extraLinkParts[] = 'print=1';
+    $extraLinkParts[] = 'tmpl=component';
+}
 if ($itemId > 0) {
     $extraLinkParts[] = 'Itemid=' . $itemId;
 }
@@ -479,14 +491,7 @@ foreach ($rows as $row) {
             continue;
         }
 
-        if ($hourDisplay === 'event_hours') {
-            $eventMinutes = ((int) date('G', $startTime) * 60) + (int) date('i', $startTime);
-
-            if ($eventMinutes < $rangeStartMinutes || $eventMinutes >= $rangeEndMinutes) {
-                continue;
-            }
-        }
-
+        // Display hours control the grid, not which events are included.
         $dayRange[$rowDate]['timedRows'][] = $dayRow;
         $eventMinutes = ((int) date('G', $startTime) * 60) + (int) date('i', $startTime);
         $dayRange[$rowDate]['timedRowsByHour'][$eventMinutes][] = $dayRow;
@@ -603,7 +608,7 @@ unset($dayData);
     }
 
     #jem .buttons .jem-day-timeline-layout-toggle .fa {
-        font-size: 1.15rem;
+        font-size: calc(var(--jem-toolbar-icon-size, 1.125rem) * 8 / 7);
     }
 
     .jem-day-timeline-row {
@@ -1209,8 +1214,36 @@ unset($dayData);
     }
 
     @media (max-width: 720px) {
-        .jem-day-timeline-row {
-            grid-template-columns: 6.5rem 2rem minmax(0, 1fr);
+        #jem .jem-day-timeline-navigation {
+            flex-wrap: wrap;
+            gap: .35rem;
+        }
+
+        #jem .jem-day-timeline-navigation .jem-calendar-nav-title {
+            flex: 1 0 100%;
+            order: -1;
+            white-space: normal;
+        }
+
+        #jem .jem-day-timeline-window-form {
+            min-width: 0;
+        }
+
+        #jem .jem-day-timeline-window-select {
+            max-width: 6.5rem;
+        }
+
+        .jem-day-timeline-list,
+        .jem-day-timeline-day-label,
+        .jem-day-timeline-day-empty {
+            width: 100%;
+        }
+
+        .jem-day-timeline-row,
+        .jem-day-timeline-right .jem-day-timeline-row,
+        .jem-day-timeline-left .jem-day-timeline-row,
+        .jem-day-timeline-alternate .jem-day-timeline-row {
+            grid-template-columns: 4rem 1.5rem minmax(0, 1fr);
         }
 
         .jem-day-timeline-row::before {
@@ -1221,14 +1254,14 @@ unset($dayData);
         .jem-day-timeline-right .jem-day-timeline-list::before,
         .jem-day-timeline-left .jem-day-timeline-list::before,
         .jem-day-timeline-alternate .jem-day-timeline-list::before {
-            left: 7.5rem;
+            left: 4.75rem;
         }
 
         .jem-day-timeline-grid::after,
         .jem-day-timeline-right .jem-day-timeline-grid::after,
         .jem-day-timeline-left .jem-day-timeline-grid::after,
         .jem-day-timeline-alternate .jem-day-timeline-grid::after {
-            left: 7.5rem;
+            left: 4.75rem;
         }
 
         .jem-day-timeline-left .jem-day-timeline-time,
@@ -1236,7 +1269,24 @@ unset($dayData);
         .jem-day-timeline-alternate .jem-day-timeline-row .jem-day-timeline-time {
             grid-column: 1;
             margin-left: 0;
+            margin-right: .35rem;
+            font-size: .9rem;
             text-align: right;
+        }
+
+        .jem-day-timeline-left .jem-day-timeline-card,
+        .jem-day-timeline-right .jem-day-timeline-card,
+        .jem-day-timeline-alternate .jem-day-timeline-row .jem-day-timeline-card {
+            margin-left: .25rem;
+            margin-bottom: .9rem;
+            min-width: 0;
+            overflow-wrap: anywhere;
+            padding: .65rem .7rem;
+        }
+
+        .jem-day-timeline-card h3,
+        .jem-day-timeline-detail-title .jem-day-timeline-detail-value {
+            font-size: 1.15rem;
         }
 
         .jem-day-timeline-left .jem-day-timeline-card,
@@ -1266,6 +1316,13 @@ unset($dayData);
         .jem-day-timeline-right .jem-day-timeline-card .jem-day-timeline-meta,
         .jem-day-timeline-alternate .jem-day-timeline-side-right .jem-day-timeline-card .jem-day-timeline-meta {
             justify-content: var(--jem-timeline-right-meta-justify, flex-start);
+        }
+
+        .jem-day-timeline-meta-item,
+        .jem-day-timeline-category-badge,
+        .jem-day-timeline-type-badge {
+            max-width: 100%;
+            white-space: normal;
         }
 
         .jem-day-timeline-left .jem-day-timeline-card .jem-day-timeline-content,
@@ -1325,24 +1382,24 @@ document.addEventListener('keydown', function (event) {
 
     <nav class="jem-calendar-navigation jem-timetable-navigation jem-day-timeline-navigation" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_DAY_NAVIGATION'); ?>">
         <?php if ($showWeekNavigation) : ?>
-            <a class="jem-calendar-nav-link jem-timetable-nav-link" href="<?php echo $previousWeekLink; ?>" rel="prev" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_PREVIOUS_WEEK'); ?>">
+            <a class="jem-calendar-nav-link jem-timetable-nav-link" <?php echo JemHelper::calendarNavigationAttributes($previousWeekLink, $previousWeekDate, null, 'prev'); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_PREVIOUS_WEEK'); ?>">
                 <?php echo jemhtml::icon('com_jem/prev.webp', 'fa-solid fa-angles-left jem-calendar-nav-icon', Text::_('COM_JEM_TIMETABLE_PREVIOUS_WEEK'), array('class' => 'jem-calendar-nav-icon')); ?>
             </a>
         <?php endif; ?>
-        <a class="jem-calendar-nav-link jem-timetable-nav-link" href="<?php echo $previousLink; ?>" rel="prev" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_PREVIOUS_DAY'); ?>">
+        <a class="jem-calendar-nav-link jem-timetable-nav-link" <?php echo JemHelper::calendarNavigationAttributes($previousLink, $previousDate, null, 'prev'); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_PREVIOUS_DAY'); ?>">
             <?php echo jemhtml::icon('com_jem/prev.webp', 'fa-solid fa-angle-left jem-calendar-nav-icon', Text::_('COM_JEM_TIMETABLE_PREVIOUS_DAY'), array('class' => 'jem-calendar-nav-icon')); ?>
         </a>
         <div class="jem-calendar-nav-title jem-timetable-nav-title">
             <?php echo $navigationTitle; ?>
         </div>
-        <a class="jem-calendar-nav-link jem-timetable-nav-link jem-day-timeline-nav-today" href="<?php echo $todayLink; ?>" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_TODAY'); ?>">
+        <a class="jem-calendar-nav-link jem-timetable-nav-link jem-day-timeline-nav-today" <?php echo JemHelper::calendarNavigationAttributes($todayLink, JemHelper::getJoomlaDate()); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_TODAY'); ?>">
             <?php echo Text::_('COM_JEM_TIMETABLE_TODAY'); ?>
         </a>
-        <a class="jem-calendar-nav-link jem-timetable-nav-link" href="<?php echo $nextLink; ?>" rel="next" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_NEXT_DAY'); ?>">
+        <a class="jem-calendar-nav-link jem-timetable-nav-link" <?php echo JemHelper::calendarNavigationAttributes($nextLink, $nextDate, null, 'next'); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_NEXT_DAY'); ?>">
             <?php echo jemhtml::icon('com_jem/next.webp', 'fa-solid fa-angle-right jem-calendar-nav-icon', Text::_('COM_JEM_TIMETABLE_NEXT_DAY'), array('class' => 'jem-calendar-nav-icon')); ?>
         </a>
         <?php if ($showWeekNavigation) : ?>
-            <a class="jem-calendar-nav-link jem-timetable-nav-link" href="<?php echo $nextWeekLink; ?>" rel="next" aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_NEXT_WEEK'); ?>">
+            <a class="jem-calendar-nav-link jem-timetable-nav-link" <?php echo JemHelper::calendarNavigationAttributes($nextWeekLink, $nextWeekDate, null, 'next'); ?> aria-label="<?php echo Text::_('COM_JEM_TIMETABLE_NEXT_WEEK'); ?>">
                 <?php echo jemhtml::icon('com_jem/next.webp', 'fa-solid fa-angles-right jem-calendar-nav-icon', Text::_('COM_JEM_TIMETABLE_NEXT_WEEK'), array('class' => 'jem-calendar-nav-icon')); ?>
             </a>
         <?php endif; ?>
@@ -1350,6 +1407,16 @@ document.addEventListener('keydown', function (event) {
             <input type="hidden" name="option" value="com_jem">
             <input type="hidden" name="view" value="day">
             <input type="hidden" name="layout" value="timeline">
+            <?php foreach (JemCalendarDayLink::context($input) as $key => $value) : ?>
+                <input type="hidden" name="<?php echo $key; ?>" value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>">
+            <?php endforeach; ?>
+            <?php if ($input->getCmd('task', '') === 'archive') : ?>
+                <input type="hidden" name="task" value="archive">
+            <?php endif; ?>
+            <?php if ($input->getBool('print', false)) : ?>
+                <input type="hidden" name="print" value="1">
+                <input type="hidden" name="tmpl" value="component">
+            <?php endif; ?>
             <input type="hidden" name="id" value="<?php echo $currentDate->format('Ymd'); ?>">
             <?php if ($itemId > 0) : ?>
                 <input type="hidden" name="Itemid" value="<?php echo (int) $itemId; ?>">
@@ -1489,7 +1556,7 @@ document.addEventListener('keydown', function (event) {
                                 }
                                 $detailsDescription = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($row->introtext ?? ''))));
                                 ?>
-                                <div class="jem-day-timeline-card jem-day-timeline-all-day-card is-clickable" data-href="<?php echo $this->escape($eventUrl); ?>" role="link" tabindex="0" style="--jem-timeline-accent: <?php echo $this->escape($accentColor); ?>; --jem-timeline-card-background: <?php echo $this->escape($cardBackgroundColor); ?>; --jem-timeline-card-color: <?php echo $this->escape($cardTextColor); ?>; --jem-timeline-card-link-color: <?php echo $this->escape($cardLinkColor); ?>;">
+                                <div class="jem-day-timeline-card jem-day-timeline-all-day-card is-clickable" data-href="<?php echo $eventUrl; ?>" role="link" tabindex="0" style="--jem-timeline-accent: <?php echo $this->escape($accentColor); ?>; --jem-timeline-card-background: <?php echo $this->escape($cardBackgroundColor); ?>; --jem-timeline-card-color: <?php echo $this->escape($cardTextColor); ?>; --jem-timeline-card-link-color: <?php echo $this->escape($cardLinkColor); ?>;">
                                     <div class="jem-day-timeline-card-inner<?php echo $hasMedia ? ' has-media' : ''; ?><?php echo $hasLeadingMedia ? ' has-leading-media' : ''; ?><?php echo $hasTrailingMedia ? ' has-venue-media' : ''; ?>">
                                         <?php if ($hasLeadingMedia) : ?>
                                             <div class="jem-day-timeline-media jem-day-timeline-leading-media">
@@ -1723,7 +1790,7 @@ document.addEventListener('keydown', function (event) {
                             <small><?php echo $this->escape($formatGridTime($endTime)); ?></small>
                         </div>
                         <span class="jem-day-timeline-point" aria-hidden="true"></span>
-                        <div class="jem-day-timeline-card is-clickable" data-href="<?php echo $this->escape($eventUrl); ?>" role="link" tabindex="0">
+                        <div class="jem-day-timeline-card is-clickable" data-href="<?php echo $eventUrl; ?>" role="link" tabindex="0">
                             <div class="jem-day-timeline-card-inner<?php echo $hasMedia ? ' has-media' : ''; ?><?php echo $hasLeadingMedia ? ' has-leading-media' : ''; ?><?php echo $hasTrailingMedia ? ' has-venue-media' : ''; ?>">
                                 <?php if ($hasLeadingMedia) : ?>
                                     <div class="jem-day-timeline-media jem-day-timeline-leading-media">

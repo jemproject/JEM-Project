@@ -27,6 +27,9 @@
             default="1"
             multiple="true"
         />
+        <field name="calendar_empty_months" type="number" default="3" min="1" max="120"
+            label="COM_JEM_CALENDAR_EMPTY_MONTHS_LABEL" description="COM_JEM_CALENDAR_EMPTY_MONTHS_DESC"
+            filter="integer" validate="number" class="form-control w-auto" />
         <field name="backend_events_order" type="list"
             label="COM_JEM_SETTINGS_BACKEND_EVENT_ORDER"
             description="COM_JEM_SETTINGS_BACKEND_EVENT_ORDER_DESC"
@@ -136,7 +139,7 @@
             label="COM_JEM_SETTINGS_SELECTFIRSTWEEKDAY"
             description="COM_JEM_SETTINGS_SELECTFIRSTWEEKDAY_DESC"
             class="inputbox"
-            default="0"
+            default="1"
             required="false"
         >
             <option value="0">COM_JEM_SETTINGS_SUNDAY</option>
@@ -398,7 +401,7 @@
             label="COM_JEM_INCLUDE_ICON_FONT"
             description="COM_JEM_INCLUDE_ICON_FONT_DESC"
             class="inputbox btn-group btn-group-yesno"
-            default="0"
+            default="1"
             required="false"
         >
             <option value="1">JYES</option>
@@ -541,13 +544,6 @@
     <fieldset name="usercontrol"
               label="COM_JEM_USER_CONTROL"
     >
-        <field name="datdesclimit" type="text"
-            label="COM_JEM_DESCRIPTION_LIMIT"
-            description="COM_JEM_DESCRIPTION_LIMIT_DESC"
-            class="inputbox"
-            size="5"
-            required="false"
-        />
         <field name="imageenabled" type="list"
             label="COM_JEM_IMAGE_UPLOAD_OPTIONS"
             description="COM_JEM_IMAGE_UPLOAD_OPTIONS_DESC"
@@ -607,17 +603,6 @@
             <option value="1">JYES</option>
             <option value="2">COM_JEM_USE_EVENT_SETTING</option>
         </field>
-        <!--field name="showfrounregistra" type="list"
-            label="COM_JEM_SUBMIT_UNREGISTER"
-            description="COM_JEM_SUBMIT_UNREGISTER_DESC"
-            class="inputbox"
-            default="0"
-            required="false"
-        >
-            <option value="0">JNO</option>
-            <option value="1">JYES</option>
-            <option value="2">COM_JEM_OPTIONAL</option>
-        </field-->
         <field name="regallowinvitation" type="radio"
             label="COM_JEM_ALLOW_INVITATION"
             description="COM_JEM_ALLOW_INVITATION_DESC"
@@ -666,6 +651,15 @@
     <fieldset name="evimagehandling"
               label="COM_JEM_IMAGE_HANDLING"
     >
+        <field name="image_filename_policy" type="list"
+            label="COM_JEM_IMAGE_FILENAME_POLICY"
+            description="COM_JEM_IMAGE_FILENAME_POLICY_DESC"
+            default="unique"
+            filter="cmd"
+        >
+            <option value="unique">COM_JEM_IMAGE_FILENAME_UNIQUE</option>
+            <option value="original">COM_JEM_IMAGE_FILENAME_ORIGINAL</option>
+        </field>
         <field name="image_filetypes" type="text"
             label="COM_JEM_IMAGE_FILETYPES"
             description="COM_JEM_IMAGE_FILETYPES_DESC"
@@ -1019,6 +1013,11 @@
             <option value="details">COM_JEM_PDF_LAYOUT_DETAILS</option>
             <option value="compact">COM_JEM_PDF_LAYOUT_COMPACT</option>
         </field>
+        <field name="pdf_events_warning_threshold" type="number"
+            label="COM_JEM_PDF_EVENTS_WARNING_THRESHOLD"
+            description="COM_JEM_PDF_EVENTS_WARNING_THRESHOLD_DESC"
+            default="100" min="1" step="1" filter="integer"
+        />
         <field name="pdf_list_paper_size" type="list"
             label="COM_JEM_PDF_LIST_PAPER_SIZE"
             description="COM_JEM_PDF_LIST_PAPER_SIZE_DESC"
@@ -1352,13 +1351,6 @@
             <option value="1">JYES</option>
             <option value="0">JNO</option>
         </field>
-        <field name="gdversion" type="text"
-            label="COM_JEM_GD_VERSION"
-            description="COM_JEM_GD_VERSION_DESC"
-            class="inputbox"
-            default="0"
-            required="false"
-        />
         <field name="lightbox" type="radio"
             label="COM_JEM_IMAGE_LIGHTBOX"
             description="COM_JEM_IMAGE_LIGHTBOX_DESC"
@@ -1962,8 +1954,8 @@
                 default="{title}"
                 filter="string"
                 validate="regex"
-                validate_regex="^(?:[^\{\}]|\{(?:title|id|date|time|lang)\})*$"
-                pattern="^(?:[^\{\}]|\{(?:title|id|date|time|lang)\})*$"
+                validate_regex="^(?:[^\{\}]|\{(?:title|id|date|date_iso|time|lang)\})*$"
+                pattern="^(?:[^\{\}]|\{(?:title|id|date|date_iso|time|lang)\})*$"
                 message="COM_JEM_EVENT_FIELD_ARTICLE_TITLE_FORMAT_INVALID"
                 validationtext="COM_JEM_EVENT_FIELD_ARTICLE_TITLE_FORMAT_INVALID"
                 showon="event_use_associated_article:1"
@@ -2058,8 +2050,8 @@
                 default="{title} {##}"
                 filter="string"
                 validate="regex"
-                validate_regex="^(?:[^\{\}]|\{(?:title|id|date|time|lang|#+)\})*$"
-                pattern="^(?:[^\{\}]|\{(?:title|id|date|time|lang|#+)\})*$"
+                validate_regex="^(?:[^\{\}]|\{(?:title|id|date|date_iso|time|lang|#+)\})*$"
+                pattern="^(?:[^\{\}]|\{(?:title|id|date|date_iso|time|lang|#+)\})*$"
                 message="COM_JEM_EVENT_FIELD_ARTICLE_RECURRENCE_TITLE_FORMAT_INVALID"
                 validationtext="COM_JEM_EVENT_FIELD_ARTICLE_RECURRENCE_TITLE_FORMAT_INVALID"
                 showon="event_use_associated_article:1[AND]event_associated_article_recurrence_mode:2"
@@ -2432,6 +2424,16 @@
                 <option value="details">COM_JEM_EVENT_DETAILS_LAYOUT_DETAILS</option>
                 <option value="compact">COM_JEM_EVENT_DETAILS_LAYOUT_COMPACT</option>
             </field>
+            <field name="event_show_timezone" type="radio"
+                label="COM_JEM_EVENT_FIELD_SHOW_TIMEZONE_LABEL"
+                description="COM_JEM_EVENT_FIELD_SHOW_TIMEZONE_DESC"
+                class="inputbox btn-group btn-group-yesno"
+                default="1"
+                required="false"
+            >
+                <option value="1">JYES</option>
+                <option value="0">JNO</option>
+            </field>
             <field name="event_detail_image_layout" type="list"
                 label="COM_JEM_EVENT_DETAIL_IMAGE_LAYOUT"
                 description="COM_JEM_EVENT_DETAIL_IMAGE_LAYOUT_DESC"
@@ -2650,9 +2652,12 @@
                 required="false"
             >
                 <option value="0">COM_JEM_NOBODY</option>
-                <option value="1">COM_JEM_ONLYADMINS</option>
+                <option value="1">COM_JEM_ATTENDEE_JEM_ADMINISTRATORS</option>
                 <option value="2">COM_JEM_ALLATTENDING</option>
+                <option value="6">COM_JEM_ATTENDEE_CONFIRMED_AND_WAITING</option>
+                <option value="7">COM_JEM_ATTENDEE_EVENT_MANAGERS</option>
                 <option value="4">COM_JEM_ONLYUSER</option>
+                <option value="5">COM_JEM_LOGGED_IN_USERS</option>
                 <option value="3">COM_JEM_EVERYBODY</option>
             </field>
             <field name="event_show_attendeenames_order" type="list"

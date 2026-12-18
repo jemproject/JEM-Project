@@ -125,9 +125,13 @@ final class EventTimezoneContractsTest extends TestCase
     public function testDirectAttachmentDownloadsRespectEventPublicationWindow(): void
     {
         $attachments = $this->read('/site/classes/attachment.class.php');
+        $event = $this->read('/site/models/event.php');
 
+        // Event attachments use the event page decision, which includes the publication window.
         self::assertStringContainsString("preg_match('/^event(\\d+)\$/i'", $attachments);
-        self::assertMatchesRegularExpression('/JemHelper::isEventPublishedNow\(\$[a-zA-Z_][a-zA-Z0-9_]*\)/', $attachments);
+        self::assertStringContainsString('self::canViewEvent((int) $matches[1])', $attachments);
+        self::assertStringContainsString("\$event->params->get('access-view')", $attachments);
+        self::assertMatchesRegularExpression('/JemHelper::isEventPublishedNow\(\$data\)/', $event);
     }
 
     public function testCalendarDefaultsUseJoomlaTimezone(): void
@@ -164,8 +168,13 @@ final class EventTimezoneContractsTest extends TestCase
         );
         self::assertStringNotContainsString("\$offset = idate('Z')", $helper);
         self::assertStringContainsString(
-            "self::getJoomlaDate(-\$minusDays)) . ' >= (IF (enddates IS NOT NULL, enddates, dates))'",
+            'self::getJoomlaDate(-$minusDays)',
             $helper
+        );
+        self::assertStringContainsString('JemAutomaticCleanup::run(', $helper);
+        self::assertStringContainsString(
+            "' >= (IF (enddates IS NOT NULL, enddates, dates))'",
+            $this->read('/site/classes/automaticcleanup.class.php')
         );
     }
 
@@ -183,6 +192,7 @@ final class EventTimezoneContractsTest extends TestCase
         foreach ($views as $path => $expectedCalls) {
             $code = $this->read($path);
 
+            self::assertStringContainsString('JemHelper::normaliseCalendarMonth(', $code, $path);
             self::assertSame(
                 $expectedCalls,
                 substr_count($code, "setDate(sprintf('%04d-%02d-01', \$year, \$month))"),
@@ -192,11 +202,87 @@ final class EventTimezoneContractsTest extends TestCase
         }
     }
 
+    public function testCalendarModelsDefendAgainstMalformedMonthDates(): void
+    {
+        $eventsList = $this->read('/site/models/eventslist.php');
+        self::assertStringContainsString('protected function getCalendarMonthDate($date)', $eventsList);
+        self::assertStringContainsString('JemHelper::isValidCalendarDate($date)', $eventsList);
+        self::assertStringContainsString("'JEM-W-0102'", $eventsList);
+        self::assertStringContainsString('JemHelper::getJoomlaDate()', $eventsList);
+
+        $helper = $this->read('/site/helpers/helper.php');
+        self::assertStringContainsString("'JEM-W-0101'", $helper);
+        self::assertStringContainsString('$year <= 2100', $helper);
+
+        foreach (array(
+            '/site/models/calendar.php',
+            '/site/models/categorycal.php',
+        ) as $path) {
+            $code = $this->read($path);
+            self::assertStringContainsString('$this->getCalendarMonthDate($this->_date)', $code, $path);
+            self::assertStringNotContainsString('new DateTimeImmutable((string) $this->_date', $code, $path);
+        }
+
+        $venueCalendar = $this->read('/site/models/venuecal.php');
+        self::assertStringContainsString('$this->getCalendarMonthDate($this->_date)', $venueCalendar);
+        self::assertStringNotContainsString('new DateTimeImmutable((string) $this->_date', $venueCalendar);
+    }
+
+    public function testEventTimezoneDisplaySupportsGlobalAndPerEventOverrides(): void
+    {
+        $settingsForm = $this->read('/admin/models/forms/settings.xml');
+        self::assertStringContainsString('name="event_show_timezone" type="radio"', $settingsForm);
+        self::assertMatchesRegularExpression(
+            '/name="event_show_timezone" type="radio".*?default="1"/s',
+            $settingsForm
+        );
+
+        foreach (array('/admin/models/forms/event.xml', '/site/models/forms/event.xml') as $path) {
+            $eventForm = $this->read($path);
+            self::assertStringContainsString('name="event_show_timezone" type="list"', $eventForm, $path);
+            self::assertMatchesRegularExpression(
+                '/name="event_show_timezone" type="list".*?<option value="">JGLOBAL_USE_GLOBAL<\/option>.*?<option value="1">JYES<\/option>.*?<option value="0">JNO<\/option>/s',
+                $eventForm,
+                $path
+            );
+        }
+
+        foreach (array(
+            '/site/views/event/tmpl/default.php',
+            '/site/views/event/tmpl/responsive/default.php',
+        ) as $path) {
+            $template = $this->read($path);
+            self::assertSame(
+                2,
+                substr_count($template, "!empty(\$this->item->times) && ((int) \$params->get('event_show_timezone', 1) === 1)"),
+                $path
+            );
+        }
+
+        foreach (array(
+            '/site/views/editevent/tmpl/edit.php',
+            '/site/views/editevent/tmpl/responsive/edit.php',
+        ) as $path) {
+            self::assertStringContainsString("getInput('event_show_timezone', 'attribs')", $this->read($path), $path);
+        }
+
+        foreach (array('/admin/language/en-GB/com_jem.ini', '/site/language/en-GB/com_jem.ini') as $path) {
+            $language = $this->read($path);
+            self::assertStringContainsString('COM_JEM_EVENT_FIELD_SHOW_TIMEZONE_LABEL=', $language, $path);
+            self::assertStringContainsString('COM_JEM_EVENT_FIELD_SHOW_TIMEZONE_DESC=', $language, $path);
+        }
+
+        self::assertStringContainsString(
+            '"event_details_layout":"details","event_show_timezone":"1"',
+            $this->read('/admin/sql/install.mysql.utf8.sql')
+        );
+    }
+
     private function read(string $relativePath): string
     {
         $path = JEM_TEST_ROOT . $relativePath;
         self::assertFileExists($path);
 
-        return (string) file_get_contents($path);
+        return str_replace("\r\n", "\n", (string) file_get_contents($path));
     }
 }

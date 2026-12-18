@@ -8,6 +8,10 @@
 
 defined('_JEXEC') or die;
 
+require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+
+require_once __DIR__ . '/../classes/listlimit.class.php';
+
 use Joomla\CMS\Factory;
 use Joomla\CMS\Pagination\Pagination;
 use Joomla\CMS\Filter\InputFilter;
@@ -88,15 +92,7 @@ class JemModelAttendees extends BaseDatabaseModel
 
         $this->_reguser = $settings->get('global_regname', '1');
 
-        /* Preserve limitstart when it is missing from the request. */
-        if ($app->input->getInt('limitstart', null) === null) {
-            $app->setUserState('com_jem.attendees.limitstart', 0);
-        }
-
-        $limit      = $app->getUserStateFromRequest( 'com_jem.attendees.limit', 'limit', $jemsettings->display_num, 'int');
-        $limitstart = $app->getUserStateFromRequest( 'com_jem.attendees.limitstart', 'limitstart', 0, 'int' );
-        // correct start value if required
-        $limitstart = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
+        [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.attendees', $jemsettings->display_num);
 
         $this->setState('limit', $limit);
         $this->setState('limitstart', $limitstart);
@@ -158,6 +154,19 @@ class JemModelAttendees extends BaseDatabaseModel
         }
 
         return $this->_data;
+    }
+
+    /**
+     * Read all filtered attendees for CSV or print, preserving event access checks.
+     * Do not reuse or replace the cached page, or change session pagination.
+     *
+     * @return  array  All matching attendees; empty when access is denied.
+     *
+     * @throws  \RuntimeException  When the database query fails.
+     */
+    public function getAllItems()
+    {
+        return $this->_getList($this->_buildQuery(), 0, 0);
     }
 
     /**
@@ -232,8 +241,8 @@ class JemModelAttendees extends BaseDatabaseModel
     {
         $app = Factory::getApplication();
 
-        $filter_order     = $app->getUserStateFromRequest('com_jem.attendees.filter_order',     'filter_order',     'r.uregdate', 'cmd' );
-        $filter_order_Dir = $app->getUserStateFromRequest('com_jem.attendees.filter_order_Dir', 'filter_order_Dir', 'ASC',        'word' );
+        $filter_order     = JemFilterInput::state($app, 'com_jem.attendees.filter_order',     'filter_order',     'r.uregdate', 'cmd' );
+        $filter_order_Dir = JemFilterInput::state($app, 'com_jem.attendees.filter_order_Dir', 'filter_order_Dir', 'ASC',        'word' );
 
         if ($this->_reguser && ($filter_order == 'u.username')) {
             $filter_order = 'u.name';
@@ -272,9 +281,9 @@ class JemModelAttendees extends BaseDatabaseModel
         $levels = $user->getAuthorisedViewLevels();
         $canManage = $this->canManageAttendees($user);
 
-        $filter         = $app->getUserStateFromRequest('com_jem.attendees.filter',        'filter',         0, 'int');
-        $filter_status  = $app->getUserStateFromRequest('com_jem.attendees.filter_status', 'filter_status', -2, 'int');
-        $search         = $app->getUserStateFromRequest('com_jem.attendees.filter_search', 'filter_search', '', 'string');
+        $filter         = JemFilterInput::state($app, 'com_jem.attendees.filter',        'filter',         0, 'int');
+        $filter_status  = JemFilterInput::state($app, 'com_jem.attendees.filter_status', 'filter_status', -2, 'int');
+        $search         = JemFilterInput::state($app, 'com_jem.attendees.filter_search', 'filter_search', '', 'string');
         $search         = $this->_db->escape(trim(StringHelper::strtolower($search)));
 
         $where = array();
@@ -283,7 +292,8 @@ class JemModelAttendees extends BaseDatabaseModel
             if ($filter_status >= 1) {
                 $waiting = $filter_status == 2 ? 1 : 0;
                 $filter_status = 1;
-                $where[] = '(a.waitinglist = 0 OR r.waiting = '.$waiting.')';
+                // The event setting must not reclassify existing registrations.
+                $where[] = 'r.waiting = ' . $waiting;
             }
             $where[] = 'r.status = '.$filter_status;
         }
@@ -323,7 +333,7 @@ class JemModelAttendees extends BaseDatabaseModel
     public function getEvent()
     {
         if (empty($this->_event)) {
-            $query = 'SELECT a.id, a.alias, a.title, a.article_id, a.dates, a.enddates, a.times, a.endtimes, a.maxplaces, a.maxbookeduser, a.minbookeduser, a.reservedplaces, a.waitinglist, a.requestanswer, a.seriesbooking, a.singlebooking,'
+            $query = 'SELECT a.id, a.alias, a.title, a.event_status, a.article_id, a.dates, a.enddates, a.times, a.endtimes, a.maxplaces, a.maxbookeduser, a.minbookeduser, a.reservedplaces, a.waitinglist, a.requestanswer, a.seriesbooking, a.singlebooking,'
                    . ' a.published, a.created, a.created_by, a.created_by_alias, a.locid, a.registra, a.unregistra,'
                    . ' a.recurrence_type, a.recurrence_first_id, a.series_id, a.series_order, a.recurrence_byday, a.recurrence_counter, a.recurrence_limit, a.recurrence_limit_date, a.recurrence_number,'
                    . ' a.access, a.attribs, a.checked_out, a.checked_out_time, a.contactid, a.datimage, a.featured, a.hits, a.version,'
@@ -465,10 +475,7 @@ class JemModelAttendees extends BaseDatabaseModel
     {
         $jemsettings = JemHelper::config();
         $app         = Factory::getApplication();
-        $limit       = $app->getUserStateFromRequest('com_jem.addusers.limit', 'limit', $jemsettings->display_num, 'int');
-        $limitstart  = $app->input->getInt('limitstart', 0);
-        // correct start value if required
-        $limitstart  = $limit ? (int)(floor($limitstart / $limit) * $limit) : 0;
+        [$limit, $limitstart] = \JemListLimit::resolve($app, 'com_jem.addusers', $jemsettings->display_num);
 
         $query = $this->_buildQueryUsers();
         $total = $this->_getListCount($query);
@@ -490,7 +497,7 @@ class JemModelAttendees extends BaseDatabaseModel
         $filter_order     = 'usr.name';
         $filter_order_Dir = '';
         $filter_type      = '1';
-        $search           = $app->getUserStateFromRequest('com_jem.selectusers.filter_search', 'filter_search', '', 'string');
+        $search           = JemFilterInput::state($app, 'com_jem.selectusers.filter_search', 'filter_search', '', 'string');
         $search           = $this->_db->escape(trim(StringHelper::strtolower($search)));
 
         // Query

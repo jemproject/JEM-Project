@@ -64,8 +64,7 @@ abstract class ModJemBannerHelper
         #  4: featured               - ? (same as upcoming yet)
         #  5: open date              - no limit
         $type = (int)$params->get('type');
-        $offset_days    = (int)($params->get('offset_hours', 0) / 24); // hours given must be multiple of 24, truncate to full days
-        $offset_minutes = (int)($params->get('offset_hours', 0) * 60);
+        $offset_minutes = JemHelper::normaliseHourOffsetMinutes($params->get('offset_hours', 0));
         $max_days       = (int) $params->get('max_days', 0); // empty = unlimited
         $max_minutes    = $max_days ? ($max_days * 24 * 60 + $offset_minutes) : false;
         $max_title_length = (int)$params->get('cuttitle', '25');
@@ -107,7 +106,7 @@ abstract class ModJemBannerHelper
                 break;
 
             case 3: # running events (one day)
-                $target_date = $db->quote(JemHelper::getJoomlaDate($offset_days));
+                $target_date = $db->quote(JemHelper::getJoomlaDateWithHourOffset($params->get('offset_hours', 0)));
                 $cal_from = " (a.dates <= $target_date AND IFNULL(a.enddates, a.dates) >= $target_date) ";
                 $cal_to = "";
                 break;
@@ -247,8 +246,12 @@ abstract class ModJemBannerHelper
 
             # cut title
             $fulltitle = htmlspecialchars($row->title, ENT_COMPAT, 'UTF-8');
-            if (mb_strlen($fulltitle) > $max_title_length) {
-                $title = mb_substr($fulltitle, 0, $max_title_length) . '&hellip;';
+            if (mb_strlen($row->title, 'UTF-8') > $max_title_length) {
+                $title = htmlspecialchars(
+                    mb_substr($row->title, 0, $max_title_length, 'UTF-8'),
+                    ENT_COMPAT,
+                    'UTF-8'
+                ) . '&hellip;';
             } else {
                 $title = $fulltitle;
             }
@@ -261,7 +264,7 @@ abstract class ModJemBannerHelper
             $lists[$i]->fulltitle   = $fulltitle;
             $lists[$i]->venue       = htmlspecialchars($row->venue ?? '', ENT_COMPAT, 'UTF-8');
             $lists[$i]->catname     = implode(", ", JemOutput::getCategoryList($row->categories, $params->get('linkcategory', 1)));
-            $lists[$i]->typename    = htmlspecialchars($row->type_name ?? '', ENT_COMPAT, 'UTF-8');
+            $lists[$i]->typename    = htmlspecialchars(JemOutput::getTypeTranslationValue($row, 'type_', 'name'), ENT_COMPAT, 'UTF-8');
             $lists[$i]->state       = htmlspecialchars($row->state ?? '', ENT_COMPAT, 'UTF-8');
             $lists[$i]->street      = htmlspecialchars($row->street ?? '', ENT_COMPAT, 'UTF-8');
             $lists[$i]->postalCode  = htmlspecialchars($row->postalCode ?? '', ENT_COMPAT, 'UTF-8');
@@ -316,6 +319,13 @@ abstract class ModJemBannerHelper
                 $lists[$i]->eventimagestyle = $dimage['display_style'];
                 $lists[$i]->eventimagecontainerstyle = $dimage['display_container_style'];
             }
+
+            // Image navigation is independent of the title-link setting.
+            $lists[$i]->flyerlink = match ((int) $params->get('flyer_link_type', 0)) {
+                0, 1 => $lists[$i]->eventimageorig,
+                2 => $hasEventAccess ? $lists[$i]->link : '',
+                default => '',
+            };
 
             if ($limage == null) {
                 $lists[$i]->venueimage     = '';
@@ -445,78 +455,6 @@ abstract class ModJemBannerHelper
     }
 
     /**
-     * format days
-     *
-     * @deprecated since version 2.1.3
-     */
-    protected static function _format_day($row, &$params)
-    {
-        //Get needed timestamps and format
-        //setlocale (LC_TIME, 'de_DE.UTF8');
-        $yesterday_stamp = mktime(0, 0, 0, date("m"), date("d")-1, date("Y"));
-        $yesterday       = date("Y-m-d", $yesterday_stamp);
-        $today_stamp     = mktime(0, 0, 0, date("m"), date("d"), date("Y"));
-        $today           = date('Y-m-d');
-        $tomorrow_stamp  = mktime(0, 0, 0, date("m"), date("d")+1, date("Y"));
-        $tomorrow        = date("Y-m-d", $tomorrow_stamp);
-
-        $dates_stamp     = $row->dates ? strtotime($row->dates) : null;
-        $enddates_stamp  = $row->enddates ? strtotime($row->enddates) : null;
-
-        //check if today or tomorrow or yesterday and no current running multiday event
-        if (($row->dates == $today) && empty($enddates_stamp)) {
-            $result = Text::_('MOD_JEM_BANNER_TODAY');
-        } elseif ($row->dates == $tomorrow) {
-            $result = Text::_('MOD_JEM_BANNER_TOMORROW');
-        } elseif ($row->dates == $yesterday) {
-            $result = Text::_('MOD_JEM_BANNER_YESTERDAY');
-        } else {
-            //if daymethod show day
-            if ($params->get('daymethod', 1) == 1) {
-                $date = $row->dates ? date('l', strtotime($row->dates)) : null;
-                $result = Text::sprintf('MOD_JEM_BANNER_ON_DATE', $date);
-
-                //Upcoming multidayevent (From 16.10.2010 Until 18.10.2010)
-                if (($dates_stamp > $tomorrow_stamp) && $enddates_stamp) {
-                    $startdate = $row->dates ? date('l', strtotime($row->dates)) : null;
-                    $result = Text::sprintf('MOD_JEM_BANNER_FROM', $startdate);
-                }
-
-                //current multidayevent (Until 18.08.2008)
-                if ($row->enddates && ($enddates_stamp > $today_stamp) && ($dates_stamp <= $today_stamp)) {
-                    //format date
-                    $enddate = $row->enddates ? strtotime($row->enddates) : null;
-                    $result = Text::sprintf('MOD_JEM_BANNER_UNTIL', $enddate);
-                }
-            } else { // show day difference
-                //the event has an enddate and it's earlier than yesterday
-                if ($row->enddates && ($enddates_stamp < $yesterday_stamp)) {
-                    $days = round( ($today_stamp - $enddates_stamp) / 86400 );
-                    $result = Text::sprintf('MOD_JEM_BANNER_ENDED_DAYS_AGO', $days);
-
-                    //the event has an enddate and it's later than today but the startdate is today or earlier than today
-                    //means a currently running event with startdate = today
-                } elseif ($row->enddates && ($enddates_stamp > $today_stamp) && ($dates_stamp <= $today_stamp)) {
-                    $days = round( ($enddates_stamp - $today_stamp) / 86400 );
-                    $result = Text::sprintf('MOD_JEM_BANNER_DAYS_LEFT', $days);
-
-                    //the events date is earlier than yesterday
-                } elseif ($dates_stamp < $yesterday_stamp) {
-                    $days = round( ($today_stamp - $dates_stamp) / 86400 );
-                    $result = Text::sprintf('MOD_JEM_BANNER_DAYS_AGO', $days );
-
-                    //the events date is later than tomorrow
-                } elseif ($dates_stamp > $tomorrow_stamp) {
-                    $days = round( ($dates_stamp - $today_stamp) / 86400 );
-                    $result = Text::sprintf('MOD_JEM_BANNER_DAYS_AHEAD', $days);
-                }
-            }
-        }
-
-        return $result;
-    }
-
-    /**
      * Method to format date and time information
      *
      * @access protected
@@ -615,7 +553,7 @@ abstract class ModJemBannerHelper
                     $startdate = JEMOutput::formatdate($row->dates, $dateFormat);
                     $date = Text::sprintf('MOD_JEM_BANNER_ON_DATE', $startdate);
                     # additionally show endtime, but on single day events only to prevent user confusion
-                    if (empty($row->enddates)) {
+                    if (empty($row->enddates) || $row->enddates === $row->dates) {
                         $endtimes = $row->endtimes;
                     }
                 }

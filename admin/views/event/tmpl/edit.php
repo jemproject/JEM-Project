@@ -516,6 +516,7 @@ $this->document->addStyleDeclaration('
                     <?php else : ?>
                         <?php echo $this->form->getInput('contactid'); ?>
                     <?php endif; ?>
+                    <li><div class="label-form"><?php echo $this->form->renderfield('published'); ?></div></li>
                     <li><div class="label-form"><?php echo $this->form->renderfield('featured'); ?></div></li>
                 </ul>
             </fieldset>
@@ -561,7 +562,6 @@ $this->document->addStyleDeclaration('
             <fieldset class="adminform">
                 <ul class="adminformlist">
                     <li><div class="label-form"><?php echo $this->form->renderfield('access'); ?></div></li>
-                    <li><div class="label-form"><?php echo $this->form->renderfield('published'); ?></div></li>
                     <li><div class="label-form"><?php echo $this->form->renderfield('event_status'); ?></div></li>
                     <li><div class="label-form"><?php echo $this->form->renderfield('ticket_availability'); ?></div></li>
                     <li><div class="label-form"><?php echo $this->form->renderfield('online_meeting_url'); ?></div></li>
@@ -888,6 +888,10 @@ $this->document->addStyleDeclaration('
                                         $recurr_info = str_ireplace('[placeholder]',
                                             $this->item->recurr_bak->recurrence_number,
                                             Text::_('COM_JEM_OUTPUT_WEEK'));
+                                        $weeklyDays = JemHelper::weeklyRecurrenceDayNames($this->item->recurr_bak->recurrence_byday ?? null);
+                                        if ($weeklyDays) {
+                                            $recurr_info .= ' (' . $this->escape($weeklyDays) . ')';
+                                        }
                                         break;
                                     case 3:
                                         $recurr_type = Text::_('COM_JEM_MONTHLY');
@@ -1043,6 +1047,7 @@ $this->document->addStyleDeclaration('
             <!--  END RIGHT DIV -->
         </div>
         <div class="clr"></div>
+<?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/recurrence_change.php'; ?>
 </form>
 <script>
     output_recurrencescript();

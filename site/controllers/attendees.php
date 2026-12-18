@@ -451,7 +451,7 @@ class JemControllerAttendees extends BaseController
         $comments          = $jemconfig->get('regallowcomments', 0);
 
         $model = $this->getModel('attendees');
-        $datas = $model->getData();
+        $datas = $model->getAllItems();
         $event = $model->getEvent();
         $waitinglist = isset($event->waitinglist) ? $event->waitinglist : false;
 
@@ -482,7 +482,7 @@ class JemControllerAttendees extends BaseController
             $cols[] = Text::_('COM_JEM_COMMENT');
         }
 
-        JemCsv::putRow($export, $cols, $separator, $delimiter, '\\');
+        JemCsv::putRow($export, $cols, $separator, $delimiter, '');
 
         $i = 0;
         foreach ($datas as $data) {
@@ -511,7 +511,7 @@ class JemControllerAttendees extends BaseController
                 $cols[] = $comment;
             }
 
-            JemCsv::putRow($export, $cols, $separator, $delimiter, '\\');
+            JemCsv::putRow($export, $cols, $separator, $delimiter, '');
         }
 
         fclose($export);

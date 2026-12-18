@@ -61,7 +61,7 @@ abstract class ModJemTeaserHelper
         #  4: featured               - ? (same as upcoming yet)
         #  5: open date              - no limit
         $type = (int)$params->get('type');
-        $offset_hours = (int)$params->get('offset_hours', 0);
+        $offset_hours = $params->get('offset_hours', 0);
         $max_title_length = (int)$params->get('cuttitle', '25');
         $max_desc_length  = (int)$params->get('descriptionlength', 300);
 
@@ -79,7 +79,7 @@ abstract class ModJemTeaserHelper
 
         # all upcoming or unfinished events
         if (($type == 0) || ($type == 1)) {
-            $offset_minutes = $offset_hours * 60;
+            $offset_minutes = JemHelper::normaliseHourOffsetMinutes($offset_hours);
 
             $model->setState('filter.published', 1);
             $model->setState('filter.orderby', array('a.start_utc ASC', 'a.dates ASC', 'a.times ASC', 'a.created ASC'));
@@ -97,20 +97,18 @@ abstract class ModJemTeaserHelper
             $cal_from = "";
         }
 
-        # currently running events only (today + offset is inbetween start and end date of event)
+        # Events occurring on the Joomla-local date reached by the hour offset.
         elseif ($type == 3) {
-            $offset_days = (int)round($offset_hours / 24);
-
             $model->setState('filter.published', 1);
             $model->setState('filter.orderby', array('a.start_utc ASC', 'a.dates ASC', 'a.times ASC', 'a.created ASC'));
 
-            $targetDate = $db->quote(JemHelper::getJoomlaDate($offset_days));
+            $targetDate = $db->quote(JemHelper::getJoomlaDateWithHourOffset($offset_hours));
             $cal_from = ' (a.dates <= ' . $targetDate . ' AND IFNULL(a.enddates,a.dates) >= ' . $targetDate . ')';
         }
 
         # featured
         elseif ($type == 4) {
-            $offset_minutes = $offset_hours * 60;
+            $offset_minutes = JemHelper::normaliseHourOffsetMinutes($offset_hours);
 
             $model->setState('filter.featured', 1);
             $model->setState('filter.orderby', array('a.start_utc ASC', 'a.dates ASC', 'a.times ASC', 'a.created ASC'));
@@ -177,6 +175,10 @@ abstract class ModJemTeaserHelper
         $module_venuecolorMode = $params->get('venuecolor', 'none'); // none, text, background
         $moduleStatusRibbonScale = JemOutput::moduleStatusRibbonScale($params);
 
+        # Read More must open the full event in one action, even when the title uses Compact.
+        $readMoreParams = clone $params;
+        $readMoreParams->set('event_link_event_layout', 'details');
+
         # Loop through the result rows and prepare data
         $lists = array();
         $i     = -1; // it's easier to increment first
@@ -199,7 +201,7 @@ abstract class ModJemTeaserHelper
             # check view access
             if ($hasEventAccess) {
                 # We know that user has the privilege to view the event
-                $lists[$i]->link = Route::_(JemHelper::applyEventRouteLayout(JemHelperRoute::getEventRoute($row->slug), $params));
+                $lists[$i]->link = Route::_(JemHelper::applyEventRouteLayout(JemHelperRoute::getEventRoute($row->slug), $readMoreParams));
                 $lists[$i]->linkText = Text::_('MOD_JEM_TEASER_READMORE');
             } else {
                 $lists[$i]->link = Route::_('index.php?option=com_users&view=login');
@@ -208,8 +210,12 @@ abstract class ModJemTeaserHelper
 
             # cut title
             $fulltitle = htmlspecialchars($row->title, ENT_COMPAT, 'UTF-8');
-            if (mb_strlen($fulltitle) > $max_title_length) {
-                $title = mb_substr($fulltitle, 0, $max_title_length) . '&hellip;';
+            if (mb_strlen($row->title, 'UTF-8') > $max_title_length) {
+                $title = htmlspecialchars(
+                    mb_substr($row->title, 0, $max_title_length, 'UTF-8'),
+                    ENT_COMPAT,
+                    'UTF-8'
+                ) . '&hellip;';
             } else {
                 $title = $fulltitle;
             }
@@ -242,7 +248,7 @@ abstract class ModJemTeaserHelper
                     $hasCategoryAccess = !isset($cat->user_has_access_category) || (bool) $cat->user_has_access_category;
 
                     if ($linkcategory && $hasCategoryAccess) {
-                        $link = Route::_( Uri::root() . 'index.php?option=com_jem&view=category&id=' . $catId . ':' . $catAlias);
+                        $link = Route::_('index.php?option=com_jem&view=category&id=' . $catId . ':' . $catAlias, false);
                         $link = htmlspecialchars($link, ENT_QUOTES, 'UTF-8');
                     } else {
                         $link = null;
@@ -459,7 +465,7 @@ abstract class ModJemTeaserHelper
 
             // --- generate link ---
             if ($linkvenue && $hasVenueAccess) {
-                $link = Route::_(Uri::root() . 'index.php?option=com_jem&view=venue&id=' . $row->locid . ':' . $row->l_alias);
+                $link = Route::_('index.php?option=com_jem&view=venue&id=' . $row->locid . ':' . $row->l_alias, false);
                 $link = htmlspecialchars($link, ENT_QUOTES, 'UTF-8');
             } else {
                 $link = null;
@@ -720,7 +726,7 @@ abstract class ModJemTeaserHelper
                     $startdate = JEMOutput::formatdate($row->dates, $dateFormat);
                     $date = Text::sprintf('MOD_JEM_TEASER_ON_DATE', $startdate);
                     # additionally show endtime, but on single day events only to prevent user confusion
-                    if (empty($row->enddates)) {
+                    if (empty($row->enddates) || $row->enddates === $row->dates) {
                         $endtimes = $row->endtimes;
                     }
                 }
