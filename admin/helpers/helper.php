@@ -232,10 +232,12 @@ class JemHelperBackend
             ? (int) $record->parent_id
             : (int) $parentId;
 
-        if ($operation === 'create') {
+        // A new category has no asset yet. Use its destination for the initial state.
+        $newCategory = isset($record->id, $record->parent_id) && $categoryId === 0 && $parentId > 0;
+        if ($operation === 'create' || ($operation === 'edit.state' && $newCategory)) {
             $asset = $parentId > 1 ? self::$extension . '.category.' . $parentId : self::$extension;
 
-            return $user->authorise('core.create', $asset);
+            return $user->authorise($operation === 'create' ? 'core.create' : 'core.edit.state', $asset);
         }
 
         if ($categoryId < 1) {

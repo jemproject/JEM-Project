@@ -59,7 +59,7 @@
             <option value="2">JARCHIVED</option>
             <option value="-2">JTRASHED</option>
         </field>
-        <field name="parent_id" type="categoryedit"
+        <field name="parent_id" type="categoryedit" parent="true"
             label="COM_JEM_CATEGORY_FIELD_PARENT_LABEL"
             description="COM_JEM_CATEGORY_FIELD_PARENT_DESC"
             class="inputbox"
