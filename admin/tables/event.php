@@ -16,12 +16,15 @@ use Joomla\Registry\Registry;
 use Joomla\Filesystem\File;
 use Joomla\Utilities\ArrayHelper;
 require_once JPATH_SITE . '/components/com_jem/classes/imagefilenamepolicy.class.php';
+require_once __DIR__ . '/../classes/frontendpublication.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/deletedobjectcleanup.class.php';
 /**
  * JEM Event Table
  */
 class JemTableEvent extends Table
 {
+    use JemFrontendPublication;
+
     public function __construct(&$db)
     {
         parent::__construct('#__jem_events', 'id', $db);
@@ -434,7 +437,7 @@ class JemTableEvent extends Table
         JemHelper::setEventUtcDates($this);
 
         // item must be stored BEFORE image deletion
-        $ret = parent::store($updateNulls);
+        $ret = $this->storeWithPublicationAccess($updateNulls, $app, $user, 'event');
         JemImageFilenamePolicy::finish($uploadedImages, $replacedImages, (bool) $ret);
         if ($ret && $images_to_delete) {
             foreach (array_filter(array_unique($images_to_delete)) as $image_to_delete) {

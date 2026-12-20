@@ -66,6 +66,23 @@ final class FrontendVenueMapTest extends TestCase
         self::assertSame(!$editable && $id > 0 ? [7] : [], $model->loaded);
     }
 
+    public function testVenueStateUsesStoredOwnerWithOrWithoutTheMap(): void
+    {
+        foreach ([0, 1] as $service) {
+            JemHelper::$service = $service;
+            foreach ([false, true] as $canPublish) {
+                $model = new JemModelEditvenue();
+                JemFactory::$canPublish = $canPublish;
+                $data = ['id' => 7, 'access' => 1, 'venue' => 'Edited', 'published' => 1];
+                self::assertTrue($model->save($data));
+                self::assertSame([7], $model->loaded);
+                self::assertSame(['publish', 'venue', 7, 42], JemFactory::$permission);
+                self::assertSame('Edited', $model->saved['venue']);
+                self::assertSame($canPublish ? 1 : null, $model->saved['published'] ?? null);
+            }
+        }
+    }
+
     /** Missing records must fail rather than silently become new records. */
     public function testMissingStoredVenueFails(): void
     {
@@ -151,6 +168,7 @@ class JemModelVenue
     {
         return new class ($this) {
             public int $map = 0;
+            public int $created_by = 42;
             /** @param JemModelVenue $model Fixture state. */
             public function __construct(private JemModelVenue $model)
             {
@@ -190,10 +208,19 @@ final class JemHelper
 
 final class JemFactory
 {
+    public static bool $canPublish = false;
+    public static array $permission = [];
+
     /** @return object Identity fixture. */
     public static function getUser(): object
     {
-        return new \stdClass();
+        return new class {
+            public function can(...$permission): bool
+            {
+                JemFactory::$permission = $permission;
+                return JemFactory::$canPublish;
+            }
+        };
     }
 }
 

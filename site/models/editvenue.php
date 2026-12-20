@@ -24,35 +24,39 @@ require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
 class JemModelEditvenue extends JemModelVenue
 {
     /**
-     * Save a frontend venue without overwriting a map preference hidden by global settings.
+     * Keep the stored publication state and map preference when the editor cannot change them.
      *
      * @param array $data Validated form data; the controller checks create/edit permission.
      * @return bool True on success, false on access, loading or validation failure.
      */
     public function save($data)
     {
-        if (!JemFrontendAccess::canAssignViewLevel(JemFactory::getUser(), $data['access'] ?? null)) {
+        $user = JemFactory::getUser();
+        if (!JemFrontendAccess::canAssignViewLevel($user, $data['access'] ?? null)) {
             $this->setError(Text::_('COM_JEM_FRONTEND_ACCESS_INVALID'));
 
             return false;
         }
 
         $mapService = (int) JemHelper::globalattribs()->get('global_show_mapserv', 0);
-        if (!in_array($mapService, [1, 2, 3, 4, 5], true)) {
-            // A hidden/forged form value must not control an unavailable preference.
-            // Copies have a new record ID and follow the same default as new venues.
-            $data['map'] = 0;
-            $venueId = (int) ($data['id'] ?? 0);
-            if ($venueId > 0) {
-                $table = $this->getTable();
-                if (!$table->load($venueId)) {
-                    $this->setError(Text::_('COM_JEM_VENUE_ERROR_VENUE_NOT_FOUND'));
+        $mapHidden = !in_array($mapService, [1, 2, 3, 4, 5], true);
+        $venueId = (int) ($data['id'] ?? 0);
+        if ($venueId > 0 && ($mapHidden || array_key_exists('published', $data))) {
+            $table = $this->getTable();
+            if (!$table->load($venueId)) {
+                $this->setError(Text::_('COM_JEM_VENUE_ERROR_VENUE_NOT_FOUND'));
 
-                    return false;
-                }
-
-                $data['map'] = (int) $table->map;
+                return false;
             }
+
+            if (array_key_exists('published', $data) && !$user->can('publish', 'venue', $venueId, (int) $table->created_by)) {
+                unset($data['published']);
+            }
+        }
+
+        if ($mapHidden) {
+            // Copies have a new record ID and follow the same default as new venues.
+            $data['map'] = $venueId > 0 ? (int) $table->map : 0;
         }
 
         return parent::save($data);

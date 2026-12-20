@@ -562,7 +562,7 @@ class JemModelEvent extends JemModelAdmin
     }
 
     /**
-     * Enforce frontend publication permission before saving Featured changes.
+     * Enforce frontend publication permission for both status and Featured.
      *
      * Existing records use their stored owner and categories. Removing a denied
      * field preserves each occurrence's own value and excludes it from series
@@ -577,7 +577,8 @@ class JemModelEvent extends JemModelAdmin
     protected function protectFrontendFeaturedData(array &$data, array $categories, $task = '')
     {
         $eventId = $task === 'save2copy' ? 0 : (int) ($data['id'] ?? 0);
-        if ($eventId > 0 && !array_key_exists('featured', $data)) {
+        $publication = ['featured', 'published', 'publish_up', 'publish_down'];
+        if ($eventId > 0 && !array_intersect_key($data, array_flip($publication))) {
             return true;
         }
 
@@ -592,7 +593,9 @@ class JemModelEvent extends JemModelAdmin
 
             $categories = $this->getEventCategoryIds($eventId);
             if (!$user->can('publish', 'event', $eventId, (int) $stored->created_by, $categories)) {
-                unset($data['featured']);
+                foreach ($publication as $field) {
+                    unset($data[$field]);
+                }
             }
         } else {
             // Match the new-event publication selector: every category must allow it.
@@ -1146,8 +1149,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             }
         }
 
-        // Set publish_down to null if they are empty (publish_up must have a datetime)
-        if (empty($data['publish_down'])) {
+        // An omitted field on a frontend update must not clear the moderator's end date.
+        if (($backend || $new || array_key_exists('publish_down', $data)) && empty($data['publish_down'])) {
             $data['publish_down'] = null;
         }
 
