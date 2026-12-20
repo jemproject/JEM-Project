@@ -51,7 +51,8 @@ class JemModelType extends JemModelAdmin
     public function save($data)
     {
         if (!JemHelperBackend::can('type', 'edit.state')) {
-            $id = (int) ($data['id'] ?? 0);
+            unset($data['ordering']);
+            $id = (int) ($data['id'] ?? $this->getState('type.id'));
 
             if ($id > 0) {
                 $stored = $this->getTable();

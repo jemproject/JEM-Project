@@ -36,10 +36,16 @@ final class TypeLanguagePolicyTest extends TestCase
         $this->db->connect();
         $container = new \Joomla\DI\Container();
         $container->set('DatabaseDriver', $this->db, true);
+        $container->alias(\Joomla\Database\DatabaseInterface::class, 'DatabaseDriver');
         (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
         Factory::$config = new Registry(['unicodeslugs' => 1, 'access' => 1]);
         Factory::$application = new Policy\Application();
         Factory::$language = new class {
+            public function getTag(): string
+            {
+                return 'en-GB';
+            }
+
             /** @param string $text ASCII fixture. @return string Transliteration input. */
             public function transliterate(string $text): string
             {
@@ -92,6 +98,98 @@ final class TypeLanguagePolicyTest extends TestCase
                 self::assertSame(7, $row->id);
             }
         }
+    }
+
+    /** Edit a Type through Joomla's AdminModel and verify the stored row, including non-binary states. */
+    public function testTypeEditsPreserveModerationAndOrder(): void
+    {
+        require_once JEM_TEST_ROOT . '/admin/tables/jem_types.php';
+        require_once JEM_TEST_ROOT . '/admin/models/type.php';
+        (new ReflectionProperty(\Joomla\CMS\Plugin\PluginHelper::class, 'plugins'))->setValue(null, []);
+
+        $identity = new class {
+            public static bool $publisher = false;
+
+            public static function getUser(): self
+            {
+                return new self();
+            }
+
+            public function get(string $key): int
+            {
+                return 7;
+            }
+
+            public function authorise(string $action, string $asset): bool
+            {
+                return self::$publisher && $action === 'core.edit.state' && $asset === 'com_jem';
+            }
+
+            public static function can(string $resource, string $operation): bool
+            {
+                return self::$publisher && $resource === 'type' && $operation === 'edit.state';
+            }
+        };
+        class_alias($identity::class, 'JemFactory');
+        class_alias($identity::class, 'JemHelperBackend');
+
+        $model = new class ($this->db) extends JemModelType {
+            public function __construct(Policy\Database $db)
+            {
+                $this->name = 'type';
+                $this->option = 'com_jem';
+                $this->state = new Registry();
+                $this->events_map = ['save' => 'content'];
+                $this->event_before_save = 'onContentBeforeSave';
+                $this->event_after_save = 'onContentAfterSave';
+                $this->setDatabase($db);
+                $this->setDispatcher(new \Joomla\Event\Dispatcher());
+            }
+
+            public function getTable($name = 'jem_types', $prefix = '', $options = [])
+            {
+                $db = $this->getDatabase();
+                return new jem_types($db);
+            }
+
+            protected function loadForm($name, $source = null, $options = [], $clear = false, $xpath = null)
+            {
+                $form = new \Joomla\CMS\Form\Form($name);
+                $form->load(file_get_contents(JEM_TEST_ROOT . '/admin/models/forms/type.xml'));
+                return $form;
+            }
+
+            protected function cleanCache($group = null)
+            {
+            }
+        };
+
+        $stored = [];
+        foreach ([0, 1, 2, -2] as $i => $state) {
+            $id = $i + 1;
+            $this->insert($id, ['entity' => $id, 'published' => $state, 'ordering' => 17]);
+            self::assertTrue($model->save(['id' => $id, 'name' => 'Revised', 'ordering' => 0]), (string) $model->getError());
+            $row = $this->db->setQuery('SELECT * FROM #__jem_types WHERE id = ' . $id)->loadObject();
+            self::assertSame('Revised', $row->name);
+            $stored[] = [(int) $row->published, (int) $row->ordering];
+        }
+
+        self::assertSame([[0, 17], [1, 17], [2, 17], [-2, 17]], $stored);
+        $status = '//field[@name="published"]';
+        self::assertSame([], $model->getForm()->getXml()->xpath($status));
+        // A form opened before moderation should still save the editor's text only.
+        self::assertTrue($model->save(['id' => 3, 'name' => 'Updated', 'published' => 1]));
+        self::assertSame(2, (int) $this->db->setQuery('SELECT published FROM #__jem_types WHERE id = 3')->loadResult());
+        self::assertTrue($model->save(['id' => 0, 'name' => 'New', 'base_language' => 'en-GB']));
+        $new = $this->db->setQuery("SELECT * FROM #__jem_types WHERE name = 'New'")->loadObject();
+        self::assertNotNull($new);
+        self::assertSame(0, (int) $new->published);
+
+        $identity::$publisher = true;
+        $options = $model->getForm()->getXml()->xpath($status . '/option/@value');
+        self::assertEqualsCanonicalizing(['1', '0', '2', '-2'], array_map('strval', $options));
+        self::assertTrue($model->save(['id' => 1, 'published' => 1]));
+        self::assertSame(1, (int) $this->db->setQuery('SELECT published FROM #__jem_types WHERE id = 1')->loadResult());
     }
 
     /** @return void Saves and import-style binds normalize without replacing the base language. */
