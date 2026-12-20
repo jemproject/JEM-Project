@@ -38,6 +38,16 @@ final class Application
 {
     public string $tag = 'es-ES';
 
+    public function getConfig(): Registry
+    {
+        return Factory::$config;
+    }
+
+    public function getInput(): \Joomla\Input\Input
+    {
+        return new \Joomla\Input\Input();
+    }
+
     /** @return object Minimal current-language service. */
     public function getLanguage(): object
     {

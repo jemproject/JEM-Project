@@ -87,7 +87,9 @@ class jem_types extends Table
             $this->entity = 1;
         }
 
-        $this->published = (int) (bool) $this->published;
+        // Archived and trashed Types must keep their state on an ordinary edit.
+        $state = (int) $this->published;
+        $this->published = in_array($state, [-2, 0, 1, 2], true) ? $state : 0;
         $this->ordering  = (int) $this->ordering;
         $this->access    = max(1, (int) $this->access);
         $this->created_by = (int) $this->created_by;
