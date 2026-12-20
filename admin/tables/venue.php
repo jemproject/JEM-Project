@@ -31,7 +31,36 @@ class JemTableVenue extends Table
 {
     use JemFrontendPublication;
 
+    private array $preservedEditFields = [];
+
     protected $ageLevelSubmitted = false;
+
+    /** Called only by the backend editor. Imports and direct table operations keep their own policy. */
+    public function prepareBackendEdit(bool $canEditState, bool $canEditAuthor): void
+    {
+        $this->preservedEditFields = [];
+        if (!$this->id) {
+            if (!$canEditState) {
+                $this->published = 0;
+                $this->ordering = 0;
+                $this->publish_up = null;
+                $this->publish_down = null;
+            }
+            if (!$canEditAuthor) {
+                // The regular insert path assigns the current user.
+                $this->created_by = 0;
+            }
+
+            return;
+        }
+
+        if (!$canEditState) {
+            $this->preservedEditFields = ['published', 'ordering', 'publish_up', 'publish_down'];
+        }
+        if (!$canEditAuthor) {
+            $this->preservedEditFields[] = 'created_by';
+        }
+    }
 
     public function __construct(&$db)
     {
@@ -481,7 +510,12 @@ class JemTableVenue extends Table
         require_once JPATH_SITE . '/components/com_jem/classes/imagemetadata.class.php';
         JemImageMetadata::prepareStore($this, 'venue');
 
-        $ret = $this->storeWithPublicationAccess($updateNulls, $app, $user, 'venue');
+        $ret = $backend && $this->id && $this->preservedEditFields
+            ? $this->storePreservingFields($updateNulls, $this->preservedEditFields)
+            : $this->storeWithPublicationAccess($updateNulls, $app, $user, 'venue');
+        if ($ret) {
+            $this->preservedEditFields = [];
+        }
         if ($ret && $this->ageLevelSubmitted) {
             $db = $this->getDatabase();
             $ageLevel = $this->age_level_id === null
