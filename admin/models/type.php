@@ -9,6 +9,7 @@ defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 
 require_once __DIR__ . '/admin.php';
@@ -23,6 +24,13 @@ class JemModelType extends JemModelAdmin
         return false;
     }
 
+    protected function canEditState($record = null)
+    {
+        $user = JemFactory::getUser();
+
+        return $user->authorise('core.edit.state', 'com_jem') || $user->authorise('core.admin', 'com_jem');
+    }
+
     public function getTable($name = 'jem_types', $prefix = '', $options = array())
     {
         return Table::getInstance($name, '', $options);
@@ -34,7 +42,36 @@ class JemModelType extends JemModelAdmin
         if (empty($form)) {
             return false;
         }
+
+        if (!$this->canEditState()) {
+            $form->removeField('published');
+        }
+
         return $form;
+    }
+
+    public function save($data)
+    {
+        if (!$this->canEditState()) {
+            unset($data['ordering']);
+            $id = (int) ($data['id'] ?? $this->getState('type.id'));
+
+            if ($id > 0) {
+                $stored = $this->getTable();
+
+                if (!$stored->load($id)) {
+                    $this->setError($stored->getError() ?: Text::_('JERROR_ALERTNOAUTHOR'));
+
+                    return false;
+                }
+
+                $data['published'] = (int) $stored->published;
+            } else {
+                $data['published'] = 0;
+            }
+        }
+
+        return parent::save($data);
     }
 
     protected function loadFormData()
