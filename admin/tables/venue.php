@@ -21,6 +21,7 @@ use Joomla\Utilities\ArrayHelper;
 require_once JPATH_SITE . '/components/com_jem/classes/venueimagepath.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/imagepublicationpolicy.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/imagefilenamepolicy.class.php';
+require_once __DIR__ . '/../classes/frontendpublication.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/deletedobjectcleanup.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/ageaccess.class.php';
 /**
@@ -28,6 +29,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/ageaccess.class.php';
  */
 class JemTableVenue extends Table
 {
+    use JemFrontendPublication;
+
     protected $ageLevelSubmitted = false;
 
     public function __construct(&$db)
@@ -478,7 +481,7 @@ class JemTableVenue extends Table
         require_once JPATH_SITE . '/components/com_jem/classes/imagemetadata.class.php';
         JemImageMetadata::prepareStore($this, 'venue');
 
-        $ret = parent::store($updateNulls);
+        $ret = $this->storeWithPublicationAccess($updateNulls, $app, $user, 'venue');
         if ($ret && $this->ageLevelSubmitted) {
             $db = $this->getDatabase();
             $ageLevel = $this->age_level_id === null

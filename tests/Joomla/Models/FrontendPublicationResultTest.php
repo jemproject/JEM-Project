@@ -64,6 +64,49 @@ final class FrontendPublicationResultTest extends TestCase
         $this->db = new PublicationDatabase(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 't_']);
     }
 
+    /** A moderator saves after the editor loaded the record, before Joomla writes it. */
+    public function testEditorialSavePreservesCurrentPublicationFields(): void
+    {
+        require_once JEM_TEST_ROOT . '/admin/classes/frontendpublication.class.php';
+
+        $site = new class {
+            public function isClient(string $client): bool
+            {
+                return $client === 'site';
+            }
+        };
+
+        foreach (['event' => 'featured', 'venue' => 'ordering'] as $type => $extra) {
+            $name = '#__jem_' . $type . 's';
+            $this->db->setQuery("CREATE TABLE $name (id INTEGER PRIMARY KEY, created_by INTEGER,
+                title TEXT, published INTEGER, publish_up TEXT, publish_down TEXT, $extra INTEGER)")->execute();
+            $this->db->setQuery("INSERT INTO $name VALUES (2, 7, 'Draft', 1, NULL, NULL, 0)")->execute();
+            $table = new class ($name, 'id', $this->db, new \Joomla\Event\Dispatcher()) extends \Joomla\CMS\Table\Table {
+                use JemFrontendPublication;
+
+                public function saveEdit(object $site, string $type): bool
+                {
+                    return $this->storeWithPublicationAccess(true, $site, JemFactory::getUser(), $type);
+                }
+            };
+            self::assertTrue($table->load(2));
+            $table->title = 'Revised';
+
+            $this->db->setQuery("UPDATE $name SET published = 0, publish_up = '2027-01-01 09:00:00',
+                publish_down = '2027-01-31 18:00:00', $extra = 1 WHERE id = 2")->execute();
+            self::assertTrue($table->saveEdit($site, $type));
+            $row = $this->db->setQuery("SELECT * FROM $name WHERE id = 2")->loadObject();
+            self::assertSame('Revised', $row->title);
+            self::assertSame(0, (int) $row->published);
+            self::assertSame(1, (int) $row->$extra);
+            self::assertSame('2027-01-01 09:00:00', $row->publish_up);
+            self::assertSame('2027-01-31 18:00:00', $row->publish_down);
+            foreach (['published', 'publish_up', 'publish_down', $extra] as $field) {
+                self::assertSame($row->$field, $table->$field);
+            }
+        }
+    }
+
     private function prepare(string $entity, string $task): object
     {
         $target = ['publish' => 1, 'unpublish' => 0, 'trash' => -2][$task];

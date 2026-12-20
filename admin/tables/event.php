@@ -18,6 +18,7 @@ use Joomla\Utilities\ArrayHelper;
 require_once JPATH_SITE . '/components/com_jem/classes/eventimagepath.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/imagepublicationpolicy.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/imagefilenamepolicy.class.php';
+require_once __DIR__ . '/../classes/frontendpublication.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/deletedobjectcleanup.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/ageaccess.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/eventschedule.class.php';
@@ -26,6 +27,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/eventschedule.class.php';
  */
 class JemTableEvent extends Table
 {
+    use JemFrontendPublication;
+
     public function __construct(&$db)
     {
         parent::__construct('#__jem_events', 'id', $db);
@@ -754,7 +757,7 @@ class JemTableEvent extends Table
                     throw new DomainException(Text::_('COM_JEM_INV_POOL_IN_USE'));
                 }
             }
-            $ret = parent::store($updateNulls);
+            $ret = $this->storeWithPublicationAccess($updateNulls, $app, $user, 'event');
             $ret ? $db->transactionCommit(true) : $db->transactionRollback(true);
         } catch (Throwable $error) {
             $db->transactionRollback(true);

@@ -282,6 +282,8 @@ class JemViewEditevent extends JemView
 
             if (!empty($item->id)) {
                 $this->form->setFieldAttribute('published', 'readonly', 'true');
+                $this->form->setFieldAttribute('publish_up', 'disabled', 'true');
+                $this->form->setFieldAttribute('publish_down', 'disabled', 'true');
             }
         }
 
