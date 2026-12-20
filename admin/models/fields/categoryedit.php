@@ -242,8 +242,24 @@ class JFormFieldCategoryEdit extends ListField
         // Get the current user object.
         $user = JemFactory::getUser();
 
+        // Always retain a category's current parent, even for an editor who cannot move it.
+        if ($this->element['parent']) {
+            $isAdmin = $user->authorise('core.admin', 'com_jem');
+            $canMove = !$oldCat || $isAdmin || $user->authorise('core.edit.state', 'com_jem.category.' . (int) $oldCat);
+            foreach ($options as $i => $option) {
+                $id = (int) $option->value;
+                if ($id === (int) ($row->parent_id ?? 0)) {
+                    continue;
+                }
+
+                $asset = $id > 1 ? 'com_jem.category.' . $id : 'com_jem';
+                if (!$canMove || (!$isAdmin && !$user->authorise('core.create', $asset))) {
+                    unset($options[$i]);
+                }
+            }
+        }
         // For new items we want a list of categories you are allowed to create in.
-        if ($oldCat == 0)
+        elseif ($oldCat == 0)
         {
             foreach ($options as $i => $option)
             {

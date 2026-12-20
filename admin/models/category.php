@@ -64,12 +64,16 @@ class JemModelCategory extends AdminModel
     {
         $user = JemFactory::getUser();
 
+        if ($user->authorise('core.admin', 'com_jem')) {
+            return true;
+        }
+
         // Check for existing category.
         if (!empty($record->id)) {
             return $user->authorise('core.edit.state', 'com_jem' . '.category.' . (int) $record->id);
         }
         // New category, so check against the parent.
-        elseif (!empty($record->parent_id)) {
+        elseif ((int) ($record->parent_id ?? 1) > 1) {
             return $user->authorise('core.edit.state', 'com_jem' . '.category.' . (int) $record->parent_id);
         }
         // Default to component settings if neither category nor parent known.
@@ -180,6 +184,24 @@ class JemModelCategory extends AdminModel
             return false;
         }
 
+        $parentId = $data['parent_id'] ?? $form->getValue('parent_id', null, $this->getState('category.parent_id'));
+        $record = (object) [
+            'id' => (int) ($data['id'] ?? $this->getState('category.id')),
+            'parent_id' => max(1, (int) $parentId),
+        ];
+        if (!$this->canEditState($record)) {
+            $form->setFieldAttribute('published', 'disabled', 'true');
+            $form->setFieldAttribute('published', 'filter', 'unset');
+            if (!$record->id) {
+                $form->setValue('published', null, 0);
+            }
+        }
+
+        if (!JemFactory::getUser()->authorise('core.admin', 'com_jem')) {
+            $form->setFieldAttribute('created_user_id', 'disabled', 'true');
+            $form->setFieldAttribute('created_user_id', 'filter', 'unset');
+        }
+
         return $form;
     }
 
@@ -201,6 +223,48 @@ class JemModelCategory extends AdminModel
     }
 
     /**
+     * Keep the stored owner and moderation decision on ordinary backend edits.
+     * Moving a category requires edit state on the source and create on the destination.
+     */
+    private function prepareBackendCategory(array &$data, ?object $stored): bool
+    {
+        $user = JemFactory::getUser();
+        $isAdmin = $user->authorise('core.admin', 'com_jem');
+        if (!$isAdmin) {
+            unset($data['rules'], $data['created_user_id']);
+        }
+
+        $parentId = (int) ($data['parent_id'] ?? $stored->parent_id ?? 1);
+        $data['parent_id'] = $parentId;
+        $canChangeState = $this->canEditState($stored ?? (object) ['id' => 0, 'parent_id' => $parentId]);
+        if (!$canChangeState || !isset($data['published'])) {
+            $data['published'] = (int) ($stored->published ?? 0);
+        }
+
+        if ($stored && $parentId === (int) $stored->parent_id) {
+            return true;
+        }
+
+        $asset = $parentId > 1 ? 'com_jem.category.' . $parentId : 'com_jem';
+        $canCreate = $isAdmin || $user->authorise('core.create', $asset);
+        if (!$canCreate || ($stored && !$canChangeState)) {
+            $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
+
+            return false;
+        }
+
+        $parent = $this->getTable();
+        if ($parentId < 1 || !$parent->load($parentId)
+            || ($stored && $parent->lft >= $stored->lft && $parent->rgt <= $stored->rgt)) {
+            $this->setError(Text::_('JLIB_DATABASE_ERROR_INVALID_PARENT_ID'));
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
      * Method to save the form data.
      *
      * @param  array $data The form data.
@@ -216,16 +280,24 @@ class JemModelCategory extends AdminModel
         $table = $this->getTable();
         $jinput = Factory::getApplication()->input;
 
-        $pk = (!empty($data['id'])) ? $data['id'] : (int) $this->getState($this->getName() . '.id');
-        $isNew = true;
+        // Save as Copy explicitly passes zero even when the source is still in model state.
+        $pk = (int) ($data['id'] ?? $this->getState($this->getName() . '.id'));
+        $data['id'] = $pk;
+        $isNew = $pk === 0;
 
         // Include the content plugins for the on save events.
         PluginHelper::importPlugin('content');
 
         // Load the row if saving an existing category.
-        if ($pk > 0) {
-            $table->load($pk);
-            $isNew = false;
+        if ($pk < 0 || (!$isNew && !$table->load($pk))) {
+            $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
+
+            return false;
+        }
+
+        if (Factory::getApplication()->isClient('administrator')
+            && !$this->prepareBackendCategory($data, $isNew ? null : $table)) {
+            return false;
         }
 
 
