@@ -53,6 +53,37 @@ final class FrontendFeaturedPermissionTest extends TestCase
         self::assertSame($submitted, $data['featured']);
     }
 
+    #[DataProvider('changes')]
+    public function testPublicationIsProtectedIndependentlyOfFeatured(int $stored, int $submitted): void
+    {
+        $model = new Model();
+        $data = ['id' => 10, 'title' => 'Edited title', 'published' => $submitted];
+        self::assertTrue($model->protect($data, [99]));
+        self::assertArrayNotHasKey('published', $data);
+        self::assertSame($stored, array_replace(['published' => $stored], $data)['published']);
+        self::assertSame('Edited title', $data['title']);
+        self::assertSame(['publish', 'event', 10, 7, [2, 3]], JemFactory::$user->calls[0]);
+
+        JemFactory::$user->allowedRecords = [10];
+        $data = ['id' => 10, 'published' => $submitted];
+        self::assertTrue($model->protect($data, [99]));
+        self::assertSame($submitted, $data['published']);
+    }
+
+    public function testPublicationDatesFollowTheSamePolicyEvenWithoutStatus(): void
+    {
+        $model = new Model();
+        $dates = ['publish_up' => '2027-01-02 12:00:00', 'publish_down' => null];
+        $data = ['id' => 10] + $dates;
+        self::assertTrue($model->protect($data, [2]));
+        self::assertSame(['id' => 10], $data);
+
+        JemFactory::$user->allowedRecords = [10];
+        $data += $dates;
+        self::assertTrue($model->protect($data, [2]));
+        self::assertSame(['id' => 10] + $dates, $data);
+    }
+
     public function testOmittedFeaturedIsNotIntroducedForAnExistingEvent(): void
     {
         $data = ['id' => 10, 'title' => 'Unrelated edit'];
@@ -131,8 +162,9 @@ final class FrontendFeaturedPermissionTest extends TestCase
         $model = new Model();
         JemFactory::$user->allowedRecords = [10];
         foreach ([10 => 1, 11 => 0] as $id => $expected) {
-            $event = array_replace($model->rows[$id], ['featured' => 1]);
+            $event = array_replace($model->rows[$id], ['featured' => 1, 'published' => 1]);
             self::assertTrue($model->protect($event, [2]));
+            self::assertSame($expected, $event['published'] ?? 0);
             self::assertSame($expected, array_replace($model->rows[$id], $event)['featured']);
         }
         self::assertSame(['publish', 'event', 11, 8, [4]], JemFactory::$user->calls[1]);
@@ -171,6 +203,9 @@ final class FrontendFeaturedPermissionTest extends TestCase
             $item = (object) ['id' => $id, 'params' => new ParamsBoundary($publish)];
             $render->call($view, $item);
             self::assertSame($disabled, isset($view->form->attributes['featured']['disabled']));
+            foreach (['publish_up', 'publish_down'] as $date) {
+                self::assertSame($id > 0 && !$publish, isset($view->form->attributes[$date]['disabled']));
+            }
         }
     }
 }
