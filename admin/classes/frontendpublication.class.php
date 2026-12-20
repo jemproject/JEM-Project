@@ -6,7 +6,7 @@
 
 defined('_JEXEC') or die;
 
-/** Protect moderation decisions made while an existing frontend edit is being saved. */
+/** Protect moderation decisions made while an existing record is being edited. */
 trait JemFrontendPublication
 {
     private function storeWithPublicationAccess($updateNulls, $app, $user, string $type)
@@ -17,10 +17,15 @@ trait JemFrontendPublication
             return parent::store($updateNulls);
         }
 
-        // Joomla updates all public table properties, even those omitted by the model.
-        // Omit moderation columns from the UPDATE even if a concurrent publisher
-        // changes them between loading the row and writing the ordinary edits.
         $fields = ['published', 'publish_up', 'publish_down', $type === 'event' ? 'featured' : 'ordering'];
+
+        return $this->storePreservingFields($updateNulls, $fields);
+    }
+
+    private function storePreservingFields($updateNulls, array $fields)
+    {
+        // Joomla writes all public properties, including stale values loaded before
+        // a moderator's edit. Omit those columns from the UPDATE and refresh them.
         $values = [];
         foreach ($fields as $field) {
             $values[$field] = $this->$field;

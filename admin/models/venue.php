@@ -16,6 +16,7 @@ use Joomla\Registry\Registry;
 use Joomla\String\StringHelper;
 
 require_once __DIR__ . '/admin.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_jem/helpers/helper.php';
 require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
 
 /**
@@ -264,7 +265,13 @@ class JemModelVenue extends JemModelAdmin
      */
     protected function _prepareTable($table)
     {
-        $db = Factory::getContainer()->get('DatabaseDriver');
+        if (Factory::getApplication()->isClient('administrator')) {
+            $table->prepareBackendEdit(
+                JemHelperBackend::can('venue', 'edit.state'),
+                JemHelperBackend::can('venue', 'edit.created')
+            );
+        }
+
         $table->venue = htmlspecialchars_decode($table->venue, ENT_QUOTES);
         list($table->latitude, $table->longitude) = $this->normaliseCoordinates(
             $table->latitude ?? null,
@@ -305,9 +312,11 @@ class JemModelVenue extends JemModelAdmin
         }
 
         $data['modified'] = (isset($data['modified']) && !empty($data['modified'])) ? $data['modified'] : null;
-        $data['publish_up'] = (isset($data['publish_up']) && !empty($data['publish_up'])) ? $data['publish_up'] : null;
-        $data['publish_down'] = (isset($data['publish_down']) && !empty($data['publish_down'])) ? $data['publish_down'] : null;
-        $data['publish_down'] = (isset($data['publish_down']) && !empty($data['publish_down'])) ? $data['publish_down'] : null;
+        foreach (['publish_up', 'publish_down'] as $field) {
+            if (!$backend || $new || array_key_exists($field, $data)) {
+                $data[$field] = !empty($data[$field]) ? $data[$field] : null;
+            }
+        }
         $data['attribs'] = (isset($data['attribs'])) ? $data['attribs'] : '';
         $data['language'] = (isset($data['language'])) ? $data['language'] : '';
         list($data['latitude'], $data['longitude']) = $this->normaliseCoordinates(

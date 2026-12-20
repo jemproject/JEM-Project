@@ -26,6 +26,35 @@ class JemTableVenue extends Table
 {
     use JemFrontendPublication;
 
+    private array $preservedEditFields = [];
+
+    /** Called only by the backend editor. Imports and direct table operations keep their own policy. */
+    public function prepareBackendEdit(bool $canEditState, bool $canEditAuthor): void
+    {
+        $this->preservedEditFields = [];
+        if (!$this->id) {
+            if (!$canEditState) {
+                $this->published = 0;
+                $this->ordering = 0;
+                $this->publish_up = null;
+                $this->publish_down = null;
+            }
+            if (!$canEditAuthor) {
+                // The regular insert path assigns the current user.
+                $this->created_by = 0;
+            }
+
+            return;
+        }
+
+        if (!$canEditState) {
+            $this->preservedEditFields = ['published', 'ordering', 'publish_up', 'publish_down'];
+        }
+        if (!$canEditAuthor) {
+            $this->preservedEditFields[] = 'created_by';
+        }
+    }
+
     public function __construct(&$db)
     {
         parent::__construct('#__jem_venues', 'id', $db);
@@ -324,7 +353,12 @@ class JemTableVenue extends Table
         }
 
         // item must be stored BEFORE image deletion
-        $ret = $this->storeWithPublicationAccess($updateNulls, $app, $user, 'venue');
+        $ret = $backend && $this->id && $this->preservedEditFields
+            ? $this->storePreservingFields($updateNulls, $this->preservedEditFields)
+            : $this->storeWithPublicationAccess($updateNulls, $app, $user, 'venue');
+        if ($ret) {
+            $this->preservedEditFields = [];
+        }
         JemImageFilenamePolicy::finish($uploadedImages, $replacedImages, (bool) $ret);
         if ($ret) {
             JemHelper::refreshVenueEventUtcDates($this->id, $this->timezone);
