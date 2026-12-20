@@ -25,6 +25,37 @@ class JemTableEvent extends Table
 {
     use JemFrontendPublication;
 
+    private array $preservedEditFields = [];
+
+    /** Called only by the backend editor. Imports and direct table operations keep their own policy. */
+    public function prepareBackendEdit(bool $canEditState, bool $canEditAuthor): void
+    {
+        $this->preservedEditFields = [];
+        if (!$this->id) {
+            if (!$canEditState) {
+                $this->published = 0;
+                $this->featured = 0;
+                $this->publish_up = null;
+                $this->publish_down = null;
+            }
+            if (!$canEditAuthor) {
+                // The regular insert path assigns the current user.
+                $this->created_by = 0;
+                $this->created = null;
+            }
+
+            return;
+        }
+
+        if (!$canEditState) {
+            $this->preservedEditFields = ['published', 'featured', 'publish_up', 'publish_down'];
+        }
+        if (!$canEditAuthor) {
+            $this->preservedEditFields[] = 'created_by';
+            $this->preservedEditFields[] = 'created';
+        }
+    }
+
     public function __construct(&$db)
     {
         parent::__construct('#__jem_events', 'id', $db);
@@ -437,8 +468,13 @@ class JemTableEvent extends Table
         JemHelper::setEventUtcDates($this);
 
         // item must be stored BEFORE image deletion
-        $ret = $this->storeWithPublicationAccess($updateNulls, $app, $user, 'event');
+        $ret = $backend && $this->id && $this->preservedEditFields
+            ? $this->storePreservingFields($updateNulls, $this->preservedEditFields)
+            : $this->storeWithPublicationAccess($updateNulls, $app, $user, 'event');
         JemImageFilenamePolicy::finish($uploadedImages, $replacedImages, (bool) $ret);
+        if ($ret) {
+            $this->preservedEditFields = [];
+        }
         if ($ret && $images_to_delete) {
             foreach (array_filter(array_unique($images_to_delete)) as $image_to_delete) {
                 JemHelper::delete_unused_image_files('event', $image_to_delete);
