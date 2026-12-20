@@ -514,6 +514,40 @@ class JemModelEvent extends JemModelAdmin
         return $data;
     }
 
+    protected function prepareTable($table)
+    {
+        parent::prepareTable($table);
+        // New events and copies already use the target categories in protectBackendEventAclData().
+        if ($table->id) {
+            $this->prepareBackendEventEdit($table);
+        }
+    }
+
+    private function prepareBackendEventEdit($table, array $newCategories = []): void
+    {
+        if (!Factory::getApplication()->isClient('administrator')) {
+            return;
+        }
+
+        // Resolve each existing occurrence from its own stored categories, independently of the parent.
+        $canEditState = $table->id
+            ? JemHelperBackend::can('event', 'edit.state', (object) ['id' => (int) $table->id])
+            : JemHelperBackend::canEventCategories('edit.state', $newCategories);
+        $table->prepareBackendEdit($canEditState, JemHelperBackend::can('event', 'edit.created'));
+    }
+
+    /** Custom series keep their scheduled times and bypass Joomla's normal prepareTable() call. */
+    private function storeCustomSeriesEvent($table, array $data, array $categories): bool
+    {
+        if (!$table->bind($data)) {
+            return false;
+        }
+
+        $this->prepareBackendEventEdit($table, $categories);
+
+        return (bool) $table->store();
+    }
+
     /**
      * Prepare and sanitise the table data prior to saving.
      *
@@ -1670,8 +1704,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             }
         }
 
-        // An omitted field on a frontend update must not clear the moderator's end date.
-        if (($backend || $new || array_key_exists('publish_down', $data)) && empty($data['publish_down'])) {
+        // An omitted field must not clear the moderator's end date.
+        if (($new || array_key_exists('publish_down', $data)) && empty($data['publish_down'])) {
             $data['publish_down'] = null;
         }
 
@@ -1849,7 +1883,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 // At this point we do have an id.
                 $pk = $this->getState($this->getName() . '.id');
 
-                if (isset($data['featured'])) {
+                // Backend saves already handle featured on the table. Do not replay an older value.
+                if (!$backend && isset($data['featured'])) {
                     $this->featured($pk, $data['featured']);
                 }
 
@@ -2420,7 +2455,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $rootData['series_order'] = 1;
             $rootData['recurrence_type'] = 0;
             $rootData['recurrence_number'] = 0;
-            if (!$this->normaliseEventDates($rootData) || !$root->bind($rootData) || !$root->store()) {
+            if (!$this->normaliseEventDates($rootData) || !$this->storeCustomSeriesEvent($root, $rootData, $categories)) {
                 throw new RuntimeException($root->getError() ?: $this->getError());
             }
 
@@ -2449,7 +2484,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 }
 
                 $copy = $this->getTable();
-                if (!$copy->bind($copyData) || !$copy->store()) {
+                if (!$this->storeCustomSeriesEvent($copy, $copyData, $categories)) {
                     throw new RuntimeException($copy->getError());
                 }
                 if (!$this->_storeCategoriesSelected((int) $copy->id, $categories, !$backend, true)) {
@@ -2547,7 +2582,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 if (!$backend && !$this->protectFrontendFeaturedData($eventData, $categories)) {
                     throw new RuntimeException($this->getError());
                 }
-                if (!$this->normaliseEventDates($eventData) || !$event->bind($eventData) || !$event->store()) {
+                if (!$this->normaliseEventDates($eventData) || !$this->storeCustomSeriesEvent($event, $eventData, $categories)) {
                     throw new RuntimeException($event->getError() ?: $this->getError());
                 }
                 if (!$eventId && !$this->_storeCategoriesSelected((int) $event->id, $categories, !$backend, true)) {
@@ -2615,7 +2650,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 || (!$backend && !$this->protectFrontendFeaturedData($eventData, $eventCategories))) {
                 return false;
             }
-            if (!$this->normaliseEventDates($eventData) || !$event->bind($eventData) || !$event->store()) {
+            if (!$this->normaliseEventDates($eventData) || !$this->storeCustomSeriesEvent($event, $eventData, $categories)) {
                 $this->setError($event->getError() ?: $this->getError());
                 return false;
             }
