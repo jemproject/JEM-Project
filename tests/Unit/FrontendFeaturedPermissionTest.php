@@ -123,6 +123,34 @@ final class FrontendFeaturedPermissionTest extends TestCase
         self::assertSame($expected, $data['featured']);
     }
 
+    public static function publicationWindows(): iterable
+    {
+        yield 'new without category' => [0, 'save', [], [], false];
+        yield 'new as author' => [0, 'save', [2], [], false];
+        yield 'new as publisher' => [0, 'apply', [2, 3], [2, 3], true];
+        yield 'copy form with mixed permissions' => [0, 'save', [2, 3], [2], false];
+        yield 'copy of a publishable source' => [10, 'save2copy', [3], [2], false];
+        yield 'copy to permitted categories' => [10, 'save2copy', [2, 3], [2, 3], true];
+    }
+
+    #[DataProvider('publicationWindows')]
+    public function testNewPublicationWindowDependsOnTargetCategories(
+        int $id,
+        string $task,
+        array $categories,
+        array $allowed,
+        bool $permitted
+    ): void {
+        JemFactory::$user->allowedRecords = [10];
+        JemFactory::$user->allowedCategories = $allowed;
+        $window = ['publish_up' => '2027-01-01 10:00:00', 'publish_down' => '2027-01-31 18:00:00'];
+        $data = ['id' => $id, 'dates' => '2027-01-20'] + $window;
+
+        self::assertTrue((new Model())->protect($data, $categories, $task));
+        self::assertSame($permitted ? $window : [], array_intersect_key($data, $window));
+        self::assertSame('2027-01-20', $data['dates']);
+    }
+
     public function testCopiesUseNewRecordPermissionsEvenWhenSourceIsFeatured(): void
     {
         foreach ([0, 10] as $sourceId) {

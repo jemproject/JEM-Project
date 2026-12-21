@@ -635,6 +635,8 @@ class JemModelEvent extends JemModelAdmin
                 }
             }
             if (!$canPublish) {
+                // New events and copies use server defaults for the publication window.
+                unset($data['publish_up'], $data['publish_down']);
                 $data['featured'] = 0;
             }
         }
@@ -1455,7 +1457,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                     }
                     $event = $occurrence->getProperties();
                     if (!$this->canReplaceRecurrenceChild('edit', $event)) {
-                        throw new RuntimeException(Text::_('COM_JEM_CUSTOM_SERIES_ACCESS_ERROR'));
+                        throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_PERMISSION'));
                     }
                     $event['cats'] = $this->getEventCategoryIds((int) $row->id);
                     $event = JemSeriesInheritance::propagate($event, $changes);
@@ -1467,12 +1469,20 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             }
             $saved = false;
             foreach ($events as $event) {
+                // The frontend strips ownership from the form. Authorise the edited row
+                // against its stored identity and view level, without writing them back.
+                $editRecord = $event;
+                if (!$backend && (int) $event['id'] === (int) $data['id']) {
+                    $editRecord = isset($existingEvent->id) && (int) $existingEvent->id === (int) $event['id']
+                        ? $existingEvent->getProperties()
+                        : [];
+                }
                 $eventCats = $this->normaliseEventCategoryIds($event['cats'] ?? $cats);
                 if (($backend && !$this->protectBackendEventAclData($event))
-                    || (!$backend && !$this->canReplaceRecurrenceChild('edit', $event))
+                    || (!$backend && !$this->canReplaceRecurrenceChild('edit', $editRecord))
                     || !$this->validateEventCategoryIds($eventCats, $backend, false, (int) $event['id'])
                     || (!$backend && !$this->protectFrontendFeaturedData($event, $eventCats))) {
-                    throw new RuntimeException(Text::_('COM_JEM_CUSTOM_SERIES_ACCESS_ERROR'));
+                    throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_PERMISSION'));
                 }
                 if (!$this->validateSpecialDayEventDates($event)) {
                     throw new RuntimeException((string) $this->getError());
@@ -1619,7 +1629,9 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             }
             $seriesDb->transactionRollback();
             $seriesTransactionActive = false;
-            $this->setError(Text::sprintf('COM_JEM_CUSTOM_SERIES_SAVE_FAILED', $error->getMessage()));
+            $this->setError($customSeriesCreate || $existingSeriesId > 0
+                ? Text::sprintf('COM_JEM_CUSTOM_SERIES_SAVE_FAILED', $error->getMessage())
+                : $error->getMessage());
             return false;
         } finally {
             try {
@@ -1839,7 +1851,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 if ($eventId) {
                     $event->load($eventId);
                     if (!$this->canEditCustomSeriesOccurrence($event, $backend)) {
-                        throw new RuntimeException(Text::_('COM_JEM_CUSTOM_SERIES_ACCESS_ERROR'));
+                        throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_PERMISSION'));
                     }
                     $eventData = $event->getProperties(1);
                 } else {
@@ -1916,7 +1928,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 continue;
             }
             if (!$this->canEditCustomSeriesOccurrence($event, $backend)) {
-                $this->setError(Text::_('COM_JEM_CUSTOM_SERIES_ACCESS_ERROR'));
+                $this->setError(Text::_('COM_JEM_RECURRENCE_CHANGE_PERMISSION'));
                 return false;
             }
             $eventData = array_merge($event->getProperties(1), $shared);
