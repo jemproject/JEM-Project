@@ -3,10 +3,15 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
+// Set up Joomla paths and language inside each isolated test process.
+#[RunTestsInSeparateProcesses]
+#[PreserveGlobalState(false)]
 final class RecurrenceChangeTest extends TestCase
 {
-    public static function setUpBeforeClass(): void
+    protected function setUp(): void
     {
         $root = getenv('JEM_TEST_JOOMLA_ROOT');
         require_once $root . '/libraries/vendor/autoload.php';
