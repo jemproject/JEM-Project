@@ -44,7 +44,7 @@ class JemModelEditevent extends JemModelEvent
 
     protected function canEditCustomSeriesOccurrence($event, $backend)
     {
-        return JemFactory::getUser()->can('edit', 'event', (int) $event->id, (int) $event->created_by);
+        return JemFrontendAccess::canEdit(JemFactory::getUser(), 'event', $event);
     }
 
     /**
