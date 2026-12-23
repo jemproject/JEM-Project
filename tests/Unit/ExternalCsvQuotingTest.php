@@ -191,7 +191,8 @@ final class ExternalCsvQuotingTest extends TestCase
     {
         $source = file_get_contents(JEM_TEST_ROOT . '/' . $client . '/controllers/specialdays.php');
         $start = strpos($source, '        while (($row = fgetcsv(');
-        $persist = strpos($source, '            $data = $this->normaliseSpecialDayCsvRow($data);', $start);
+        $persist = strpos($source, '            $result[JemSpecialDayImport::importRow(', $start);
+        self::assertNotFalse($persist);
         $loop = substr($source, $start, $persist - $start) . '$captured[] = $data;' . "\n}\n";
         $loop = str_replace(['Text::', 'Log::'], ['\\Joomla\\CMS\\Language\\Text::', '\\Joomla\\CMS\\Log\\Log::'], $loop);
         $runner = eval('return function ($handle, $app) { $header = $fields = ["title", "description"]; $separator = ";"; $delimiter = chr(34); $rowNumber = 1; $totalValueBytes = 0; $result = ["error" => 0]; $captured = []; ' . $loop . 'return [$captured, $result]; };');

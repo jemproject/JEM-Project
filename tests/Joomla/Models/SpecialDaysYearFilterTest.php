@@ -34,9 +34,6 @@ final class SpecialDaysYearFilterTest extends TestCase
             }
         });
         require_once JEM_TEST_ROOT . '/tests/Support/admin_search_environment.php';
-        require_once JEM_TEST_ROOT . '/tests/Support/recurrence_source_stream.php';
-        stream_wrapper_register('jemrecurrence', RecurrenceSourceStream::class);
-        define('JPATH_SITE', 'jemrecurrence://site');
 
         $this->db = new AdminSearchDatabase(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 't_']);
         $container = new \Joomla\DI\Container();

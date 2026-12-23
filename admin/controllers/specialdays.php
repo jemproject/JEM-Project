@@ -12,11 +12,11 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\AdminController;
 use Joomla\CMS\Session\Session;
-use Joomla\CMS\Table\Table;
 use Joomla\Utilities\ArrayHelper;
 
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importencoding.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importbudget.php';
+require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importspecialdays.php';
 require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
 require_once JPATH_SITE . '/components/com_jem/classes/specialdaydate.class.php';
 
@@ -184,7 +184,7 @@ class JemControllerSpecialdays extends AdminController
             return;
         }
 
-        $fields = $this->normaliseSpecialDayCsvHeader($header);
+        $fields = JemSpecialDayImport::header($header);
 
         if (!$fields) {
             fclose($handle);
@@ -233,44 +233,7 @@ class JemControllerSpecialdays extends AdminController
                 $data[$field] = $row[$index] ?? '';
             }
 
-            $data = $this->normaliseSpecialDayCsvRow($data);
-
-            if (empty($data['title']) || empty($data['day_type'])) {
-                $result['ignored']++;
-                continue;
-            }
-
-            $table = Table::getInstance('jem_special_days', '');
-            $id = (int) ($data['id'] ?? 0);
-            $exists = false;
-
-            if ($replace && $id > 0) {
-                $exists = $table->load($id);
-            }
-
-            if (!$replace || !$exists) {
-                $data['id'] = 0;
-                $data['created'] = $now;
-                $data['created_by'] = $userId;
-            } else {
-                if (empty($table->created_by)) {
-                    $data['created_by'] = $userId;
-                }
-
-                $data['modified'] = $now;
-                $data['modified_by'] = $userId;
-            }
-
-            if (!$table->bind($data) || !$table->check() || !$table->store()) {
-                $result['error']++;
-                continue;
-            }
-
-            if ($replace && $exists) {
-                $result['updated']++;
-            } else {
-                $result['added']++;
-            }
+            $result[JemSpecialDayImport::importRow($data, (bool) $replace, $rowNumber, $userId, $now)]++;
         }
 
         fclose($handle);
@@ -308,137 +271,5 @@ class JemControllerSpecialdays extends AdminController
         }
 
         Log::add($message, $priority, 'JEM_IMPORT_SPECIAL_DAYS');
-    }
-
-    private function normaliseSpecialDayCsvHeader(array $header)
-    {
-        $aliases = array(
-            'type' => 'day_type',
-            'typeid' => 'day_type_id',
-            'type_id' => 'day_type_id',
-            'daytypeid' => 'day_type_id',
-            'day_type_id' => 'day_type_id',
-            'daytype' => 'day_type',
-            'day_type' => 'day_type',
-            'start' => 'start_date',
-            'startdate' => 'start_date',
-            'start_date' => 'start_date',
-            'end' => 'end_date',
-            'enddate' => 'end_date',
-            'end_date' => 'end_date',
-            'weekday' => 'weekdays',
-            'weekdays' => 'weekdays',
-            'showdays' => 'show_dates',
-            'show_days' => 'show_dates',
-            'showdates' => 'show_dates',
-            'show_dates' => 'show_dates',
-            'listdays' => 'show_dates',
-            'list_days' => 'show_dates',
-            'listdates' => 'show_dates',
-            'list_dates' => 'show_dates',
-            'accesslevel' => 'access',
-            'access_level' => 'access',
-            'viewlevel' => 'access',
-            'view_level' => 'access',
-        );
-        $allowed = array('id', 'title', 'alias', 'day_type_id', 'day_type', 'start_date', 'end_date', 'weekdays', 'country', 'region', 'city', 'description', 'article_id', 'url', 'show_dates', 'published', 'access', 'ordering');
-        $fields = array();
-
-        foreach ($header as $column) {
-            $key = strtolower(trim((string) $column));
-            $key = preg_replace('/[^a-z0-9_]+/', '_', $key);
-            $key = trim($key, '_');
-            $key = $aliases[$key] ?? $key;
-            $fields[] = in_array($key, $allowed, true) ? $key : null;
-        }
-
-        return array_filter($fields, static function ($field) {
-            return $field !== null;
-        }) ? $fields : array();
-    }
-
-    private function normaliseSpecialDayCsvRow(array $data)
-    {
-        $data['id'] = isset($data['id']) ? (int) $data['id'] : 0;
-        $data['title'] = trim((string) ($data['title'] ?? ''));
-        $data['day_type_id'] = isset($data['day_type_id']) ? (int) $data['day_type_id'] : 0;
-        $data['day_type'] = trim((string) ($data['day_type'] ?? ''));
-
-        if ($data['day_type_id'] > 0 && $data['day_type'] === '') {
-            $type = JemHelper::resolveCalendarSpecialDayType($data['day_type_id']);
-            $data['day_type'] = (string) ($type['name'] ?? '');
-        } elseif ($data['day_type_id'] <= 0 && $data['day_type'] !== '') {
-            $type = JemHelper::resolveCalendarSpecialDayType($data['day_type']);
-            $data['day_type_id'] = (int) ($type['id'] ?? 0);
-            $data['day_type'] = (string) ($type['name'] ?? $data['day_type']);
-        }
-
-        $data['start_date'] = $this->normaliseSpecialDayCsvDate($data['start_date'] ?? '');
-        $data['end_date'] = $this->normaliseSpecialDayCsvDate($data['end_date'] ?? '');
-        $data['weekdays'] = $this->normaliseSpecialDayCsvWeekdays($data['weekdays'] ?? '');
-        $data['article_id'] = isset($data['article_id']) ? max(0, (int) $data['article_id']) : 0;
-        $data['url'] = trim((string) ($data['url'] ?? ''));
-        $data['show_dates'] = $this->normaliseSpecialDayCsvBoolean($data['show_dates'] ?? 1, 1);
-        $data['published'] = isset($data['published']) && trim((string) $data['published']) !== '' ? (int) $data['published'] : 1;
-        $data['access'] = isset($data['access']) && trim((string) $data['access']) !== '' ? max(1, (int) $data['access']) : 1;
-        $data['ordering'] = isset($data['ordering']) ? (int) $data['ordering'] : 0;
-
-        return $data;
-    }
-
-    private function normaliseSpecialDayCsvDate($date)
-    {
-        return JemSpecialDayDate::fromCsv($date);
-    }
-
-    private function normaliseSpecialDayCsvWeekdays($weekdays)
-    {
-        $map = array(
-            'sun' => 0, 'sunday' => 0,
-            'mon' => 1, 'monday' => 1,
-            'tue' => 2, 'tues' => 2, 'tuesday' => 2,
-            'wed' => 3, 'wednesday' => 3,
-            'thu' => 4, 'thur' => 4, 'thurs' => 4, 'thursday' => 4,
-            'fri' => 5, 'friday' => 5,
-            'sat' => 6, 'saturday' => 6,
-        );
-        $values = preg_split('/[,\|; ]+/', strtolower((string) $weekdays));
-        $result = array();
-
-        foreach ($values as $value) {
-            $value = trim($value);
-            if ($value === '') {
-                continue;
-            }
-            if (is_numeric($value)) {
-                $weekday = (int) $value;
-            } else {
-                $weekday = $map[$value] ?? null;
-            }
-            if ($weekday !== null && $weekday >= 0 && $weekday <= 6) {
-                $result[] = $weekday;
-            }
-        }
-
-        return implode(',', array_values(array_unique($result)));
-    }
-
-    private function normaliseSpecialDayCsvBoolean($value, $default = 1)
-    {
-        $value = strtolower(trim((string) $value));
-
-        if ($value === '') {
-            return (int) $default;
-        }
-
-        if (in_array($value, array('1', 'yes', 'y', 'true', 'on', 'si', 'sí'), true)) {
-            return 1;
-        }
-
-        if (in_array($value, array('0', 'no', 'n', 'false', 'off'), true)) {
-            return 0;
-        }
-
-        return (int) $default;
     }
 }
