@@ -137,18 +137,15 @@ final class SpecialDayDateValidationTest extends TestCase
     public function testAllCsvEntryPointsUseSameStrictParser(string $date, ?string $expected): void
     {
         self::assertSame($expected, JemSpecialDayDate::fromCsv($date));
-        foreach (['admin/controllers/specialdays.php', 'site/controllers/specialdays.php'] as $source) {
-            // Separate anonymous class avoids the identical BE/FE controller class names.
-            $code = file_get_contents(JEM_TEST_ROOT . '/' . $source);
-            preg_match('/private function normaliseSpecialDayCsvDate\(\$date\)\s*\{([^}]+)\}/', $code, $matches);
-            self::assertNotEmpty($matches);
-            $normalizer = eval('return new class { public function parse($date) {' . $matches[1] . '} };');
-            self::assertSame($expected, $normalizer->parse($date), $source);
-        }
         require_once JEM_TEST_ROOT . '/admin/controllers/import.php';
-        $controller = (new ReflectionClass(JemControllerImport::class))->newInstanceWithoutConstructor();
-        $method = new ReflectionMethod($controller, 'normaliseSpecialDaysDate');
-        self::assertSame($expected, $method->invoke($controller, $date));
+        $row = JemSpecialDayImport::prepare(
+            ['title' => 'Holiday', 'start_date' => $date, 'end_date' => $date],
+            ['day_type' => 'Holiday', 'day_type_id' => 1],
+            2
+        );
+        self::assertSame($expected, $row['record']['start_date']);
+        self::assertSame($expected, $row['record']['end_date']);
+        self::assertSame($expected !== null, $row['valid']);
     }
 
     public function testPreviewRejectsInvalidEndButAllowsOmittedEnd(): void
@@ -156,17 +153,22 @@ final class SpecialDayDateValidationTest extends TestCase
         require_once JEM_TEST_ROOT . '/admin/controllers/import.php';
         $controller = (new ReflectionClass(JemControllerImport::class))->newInstanceWithoutConstructor();
         $method = new ReflectionMethod($controller, 'normaliseSpecialDaysCsvRow');
-        $data = ['title' => 'Holiday', 'day_type_id' => 1, 'day_type' => 'Holiday', 'start_date' => '2027-02-28'];
+        $options = ['day_type_id' => 1, 'day_type' => 'Holiday'];
+        $data = ['title' => 'Holiday', 'start_date' => '2027-02-28'];
         foreach (['2027-02-30', '2027-02-29', 'NULL', '0000-00-00', 'nonsense'] as $end) {
-            $result = $method->invoke($controller, $data + ['end_date' => $end], [], 2);
+            $result = $method->invoke($controller, $data + ['end_date' => $end], $options, 2);
             self::assertFalse($result['valid'], $end);
             self::assertNotSame('2027-02-28', $result['record']['end_date']);
         }
-        $result = $method->invoke($controller, $data, [], 2);
+        $empty = $method->invoke($controller, $data + ['end_date' => ''], $options, 2);
+        self::assertTrue($empty['valid']);
+        self::assertSame('2027-02-28', $empty['record']['end_date']);
+
+        $result = $method->invoke($controller, $data, $options, 2);
         self::assertTrue($result['valid']);
         self::assertSame('2027-02-28', $result['record']['end_date']);
 
-        $result = $method->invoke($controller, $data + ['end_date' => '2027-02-27'], [], 2);
+        $result = $method->invoke($controller, $data + ['end_date' => '2027-02-27'], $options, 2);
         self::assertTrue($result['valid']);
         self::assertSame('2027-02-27', $result['record']['start_date']);
         self::assertSame('2027-02-28', $result['record']['end_date']);

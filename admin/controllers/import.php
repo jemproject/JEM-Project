@@ -26,6 +26,7 @@ require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importbudget.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/remotesource.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importcatalog.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importsecurity.php';
+require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importspecialdays.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importjournal.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importxlsx.php';
 require_once JPATH_COMPONENT_ADMINISTRATOR . '/helpers/importvenue.php';
@@ -1808,6 +1809,10 @@ class JemControllerImport extends BaseController
 
         $result = array('added' => 0, 'updated' => 0, 'ignored' => 0, 'error' => 0);
 
+        if ($remapOptions === null) {
+            $result['error'] = (int) ($preview['error_count'] ?? 0);
+        }
+
         try {
             $payloadKey = $remapOptions === null ? 'records' : 'source_records';
             $sourceOffset = 0;
@@ -1821,6 +1826,7 @@ class JemControllerImport extends BaseController
                         $batchOptions,
                         (array) ($preview['source_fields'] ?? array())
                     );
+                    $result['error'] += (int) ($batchPreview['error_count'] ?? 0);
                     $batch = (array) ($batchPreview['records'] ?? array());
                     $sourceOffset += count((array) ($batchPreview['source_records'] ?? array()));
                 }
@@ -3562,6 +3568,7 @@ class JemControllerImport extends BaseController
                     continue;
                 }
 
+                $data[$field] ??= '';
                 $this->addExternalMappedValue($data, $field, $raw[$index] ?? '', $line);
             }
             $this->applyImportStaticValues($data, $staticValues);
@@ -3612,7 +3619,15 @@ class JemControllerImport extends BaseController
         }
 
         if (!$sourceFields) {
-            $sourceFields = array_keys(reset($records) ?: array());
+            // JSON and XML records can omit fields that appear in later rows.
+            $columns = [];
+            foreach ($records as $record) {
+                $columns += $record;
+                if (count($columns) > JemImportBudgetHelper::MAX_FIELDS) {
+                    throw new RuntimeException(Text::sprintf('COM_JEM_IMPORT_LIMIT_FIELDS', JemImportBudgetHelper::MAX_FIELDS));
+                }
+            }
+            $sourceFields = array_keys($columns);
         }
 
         $effectiveMapping = $this->getEffectiveSpecialDaysMapping($sourceFields, $options['mapping'] ?? array());
@@ -3636,11 +3651,12 @@ class JemControllerImport extends BaseController
             foreach ($sourceFields as $index => $sourceField) {
                 $field = $fields[$index] ?? null;
 
-                if ($field === null) {
+                if ($field === null || !array_key_exists($sourceField, $record)) {
                     continue;
                 }
 
-                $this->addExternalMappedValue($data, $field, $record[$sourceField] ?? '', $line);
+                $data[$field] ??= '';
+                $this->addExternalMappedValue($data, $field, $record[$sourceField], $line);
             }
             $this->applyImportStaticValues($data, $staticValues);
 
@@ -5631,45 +5647,7 @@ class JemControllerImport extends BaseController
 
     protected function normaliseSpecialDaysCsvHeader(array $header, array $mapping = array())
     {
-        $aliases = array(
-            'name' => 'title',
-            'summary' => 'title',
-            'type' => 'day_type',
-            'typeid' => 'day_type_id',
-            'type_id' => 'day_type_id',
-            'daytypeid' => 'day_type_id',
-            'day_type_id' => 'day_type_id',
-            'daytype' => 'day_type',
-            'day_type' => 'day_type',
-            'start' => 'start_date',
-            'startdate' => 'start_date',
-            'start_date' => 'start_date',
-            'date' => 'start_date',
-            'dtstart' => 'start_date',
-            'end' => 'end_date',
-            'enddate' => 'end_date',
-            'end_date' => 'end_date',
-            'dtend' => 'end_date',
-            'weekday' => 'weekdays',
-            'weekdays' => 'weekdays',
-            'desc' => 'description',
-            'text' => 'description',
-            'description' => 'description',
-            'showdays' => 'show_dates',
-            'show_days' => 'show_dates',
-            'showdates' => 'show_dates',
-            'show_dates' => 'show_dates',
-            'listdays' => 'show_dates',
-            'list_days' => 'show_dates',
-            'listdates' => 'show_dates',
-            'list_dates' => 'show_dates',
-            'accesslevel' => 'access',
-            'access_level' => 'access',
-            'viewlevel' => 'access',
-            'view_level' => 'access',
-        );
-        $allowed = $this->getSpecialDaysAllowedFields();
-        $fields = array();
+        $allowed = JemSpecialDayImport::FIELDS;
         $mappingByKey = array();
 
         foreach ($mapping as $source => $target) {
@@ -5683,157 +5661,26 @@ class JemControllerImport extends BaseController
             $mappingByKey[$sourceKey] = $target !== '' && in_array($target, $allowed, true) ? $target : '';
         }
 
+        $overrides = [];
         foreach ($header as $column) {
-            $key = strtolower(trim((string) $column));
-            $key = preg_replace('/[^a-z0-9_]+/', '_', $key);
-            $key = trim($key, '_');
             $sourceKey = $this->normaliseExternalSourceKey($column);
-
             if (array_key_exists($sourceKey, $mappingByKey)) {
-                $key = $mappingByKey[$sourceKey];
-            } else {
-                $key = $aliases[$key] ?? $key;
+                $overrides[$column] = $mappingByKey[$sourceKey];
             }
-            $fields[] = in_array($key, $allowed, true) ? $key : null;
         }
 
-        return array_filter($fields, static function ($field) {
-            return $field !== null;
-        }) ? $fields : array();
+        return JemSpecialDayImport::header($header, $overrides);
     }
 
     protected function normaliseSpecialDaysCsvRow(array $data, array $options, $line)
     {
-        $notes = array();
-        $title = trim((string) ($data['title'] ?? ''));
-        $rawDayTypeId = isset($data['day_type_id']) ? trim((string) $data['day_type_id']) : '';
-        $rawDayType = trim((string) ($data['day_type'] ?? ''));
-        $dayTypeId = $rawDayTypeId !== '' ? (int) $rawDayTypeId : 0;
-        $dayType = $rawDayType;
-        $fallbackType = trim((string) ($options['day_type'] ?? ''));
-        $fallbackTypeId = (int) ($options['day_type_id'] ?? 0);
-        $hasFileDayType = $rawDayTypeId !== '' || $rawDayType !== '';
-        $dayTypeStatus = array(
-            'state' => $hasFileDayType ? 'missing' : 'fallback',
-            'source' => $rawDayType !== '' ? $rawDayType : $rawDayTypeId,
-            'resolved' => '',
-            'fallback' => $fallbackType,
-        );
-
-        if ($dayTypeId > 0 && $dayType === '') {
-            $resolvedType = $this->resolveSpecialDaysImportType($dayTypeId);
-            if ((int) ($resolvedType['id'] ?? 0) > 0) {
-                $dayType = (string) ($resolvedType['name'] ?? '');
-            }
-        }
-
-        if ($dayTypeId <= 0 && $dayType !== '') {
-            $resolvedType = $this->resolveSpecialDaysImportType($dayType);
-            $dayTypeId = (int) ($resolvedType['id'] ?? 0);
-            if ($dayTypeId > 0) {
-                $dayType = (string) ($resolvedType['name'] ?? $dayType);
-            }
-        }
-
-        if ($hasFileDayType && $dayTypeId > 0 && $dayType !== '') {
-            $dayTypeStatus['state'] = 'ok';
-            $dayTypeStatus['resolved'] = $dayType;
-        } elseif ($hasFileDayType) {
-            $notes[] = Text::sprintf('COM_JEM_IMPORT_SPECIAL_DAYS_NOTE_TYPE_FALLBACK_USED', $dayTypeStatus['source'], $fallbackType);
-            $dayType = $fallbackType;
-            $dayTypeId = $fallbackTypeId;
-            $dayTypeStatus['state'] = 'error';
-            $dayTypeStatus['resolved'] = $dayType;
-        }
-
-        if ($dayType === '') {
-            $dayType = $fallbackType;
-            $dayTypeId = $fallbackTypeId;
-            $dayTypeStatus['resolved'] = $dayType;
-        }
-
-        $startDate = $this->normaliseSpecialDaysDate($data['start_date'] ?? '');
-        $endDate = $this->normaliseSpecialDaysDate($data['end_date'] ?? '');
-
-        if ($startDate && trim((string) ($data['end_date'] ?? '')) === '') {
-            $endDate = $startDate;
-        }
-
-        $weekdays = $this->normaliseSpecialDaysWeekdays($data['weekdays'] ?? '');
-        $valid = true;
-
-        if ($title === '') {
-            $valid = false;
-            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_MISSING_TITLE');
-        }
-
-        if ($dayType === '') {
-            $valid = false;
-            $notes[] = Text::_('COM_JEM_SPECIAL_DAY_ERROR_TYPE_REQUIRED');
-        }
-
-        if (!$startDate || !$endDate) {
-            $valid = false;
-            $notes[] = Text::_('COM_JEM_IMPORT_SPECIAL_DAYS_DATE_FORMAT_ERROR');
-        }
-
-        if ($startDate && $endDate && $endDate < $startDate) {
-            $tmp = $startDate;
-            $startDate = $endDate;
-            $endDate = $tmp;
-            $notes[] = Text::_('COM_JEM_IMPORT_SPECIAL_DAYS_NOTE_DATE_RANGE_SWAPPED');
-        }
-
-        $record = array(
-            'id' => isset($data['id']) ? (int) $data['id'] : 0,
-            'title' => $title,
-            'alias' => trim((string) ($data['alias'] ?? '')),
-            'day_type_id' => $dayTypeId,
-            'day_type' => $dayType,
-            'start_date' => $startDate,
-            'end_date' => $endDate,
-            'weekdays' => $weekdays,
-            'country' => trim((string) ($data['country'] ?? '')),
-            'region' => trim((string) ($data['region'] ?? '')),
-            'city' => trim((string) ($data['city'] ?? '')),
-            'description' => trim((string) ($data['description'] ?? '')),
-            'article_id' => isset($data['article_id']) ? max(0, (int) $data['article_id']) : 0,
-            'url' => trim((string) ($data['url'] ?? '')),
-            'show_dates' => $this->normaliseSpecialDaysBoolean($data['show_dates'] ?? ($options['show_dates'] ?? 1), $options['show_dates'] ?? 1),
-            'published' => isset($data['published']) && trim((string) $data['published']) !== '' ? (int) $data['published'] : 1,
-            'access' => isset($data['access']) && trim((string) $data['access']) !== '' ? max(1, (int) $data['access']) : 1,
-            'ordering' => isset($data['ordering']) ? (int) $data['ordering'] : 0,
-        );
-        $record = JemImportSecurityHelper::sanitiseRecord($record, 'specialdays', $line);
-
-        return array(
-            'valid' => $valid,
-            'record' => $record,
-            'preview' => array(
-                'status' => $valid ? Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_OK') : Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_ERROR'),
-                'title' => $title !== '' ? $title : Text::sprintf('COM_JEM_IMPORT_EXTERNAL_UNTITLED_ROW', $line),
-                'date_label' => trim(($startDate ?: '-') . ($endDate && $endDate !== $startDate ? ' - ' . $endDate : '')),
-                'day_type' => $dayType,
-                'description' => $record['description'],
-                'notes' => $notes,
-                'import_data' => $record,
-                'field_status' => array(
-                    'day_type' => $dayTypeStatus,
-                    'day_type_id' => $dayTypeStatus,
-                ),
-            ),
-        );
-    }
-
-    protected function getSpecialDaysAllowedFields()
-    {
-        return array('id', 'title', 'alias', 'day_type_id', 'day_type', 'start_date', 'end_date', 'weekdays', 'country', 'region', 'city', 'description', 'article_id', 'url', 'show_dates', 'published', 'access', 'ordering');
+        return JemSpecialDayImport::prepare($data, $options, (int) $line);
     }
 
     protected function getSpecialDaysRecordFields(array $mapping = array())
     {
         $required = array('title', 'day_type_id', 'day_type', 'start_date', 'end_date', 'weekdays', 'country', 'region', 'city', 'description', 'article_id', 'url', 'show_dates', 'published', 'access', 'ordering');
-        $mapped = $this->getMappedExternalFields($mapping, $this->getSpecialDaysAllowedFields());
+        $mapped = $this->getMappedExternalFields($mapping, JemSpecialDayImport::FIELDS);
 
         return array_values(array_unique(array_merge($required, $mapped)));
     }
@@ -5924,7 +5771,7 @@ class JemControllerImport extends BaseController
             'region' => '',
             'city' => '',
             'description' => $description,
-            'show_dates' => $this->normaliseSpecialDaysBoolean($options['show_dates'] ?? 1, 1),
+            'show_dates' => JemSpecialDayImport::boolean($options['show_dates'] ?? 1, 1),
             'published' => 1,
             'access' => 1,
             'ordering' => 0,
@@ -5959,58 +5806,6 @@ class JemControllerImport extends BaseController
         );
     }
 
-    protected function normaliseSpecialDaysDate($date)
-    {
-        return JemSpecialDayDate::fromCsv($date);
-    }
-
-    protected function normaliseSpecialDaysWeekdays($weekdays)
-    {
-        $map = array(
-            'sun' => 0, 'sunday' => 0,
-            'mon' => 1, 'monday' => 1,
-            'tue' => 2, 'tues' => 2, 'tuesday' => 2,
-            'wed' => 3, 'wednesday' => 3,
-            'thu' => 4, 'thur' => 4, 'thurs' => 4, 'thursday' => 4,
-            'fri' => 5, 'friday' => 5,
-            'sat' => 6, 'saturday' => 6,
-        );
-        $values = preg_split('/[,\|; ]+/', strtolower((string) $weekdays));
-        $result = array();
-
-        foreach ($values as $value) {
-            $value = trim($value);
-            if ($value === '') {
-                continue;
-            }
-            $weekday = is_numeric($value) ? (int) $value : ($map[$value] ?? null);
-            if ($weekday !== null && $weekday >= 0 && $weekday <= 6) {
-                $result[] = $weekday;
-            }
-        }
-
-        return implode(',', array_values(array_unique($result)));
-    }
-
-    protected function normaliseSpecialDaysBoolean($value, $default = 1)
-    {
-        $value = strtolower(trim((string) $value));
-
-        if ($value === '') {
-            return (int) $default;
-        }
-
-        if (in_array($value, array('1', 'yes', 'y', 'true', 'on', 'si', 'sí'), true)) {
-            return 1;
-        }
-
-        if (in_array($value, array('0', 'no', 'n', 'false', 'off'), true)) {
-            return 0;
-        }
-
-        return (int) $default;
-    }
-
     protected function storeSpecialDaysRecords(array $records, $replace)
     {
         $result = array('added' => 0, 'updated' => 0, 'ignored' => 0, 'error' => 0);
@@ -6018,54 +5813,7 @@ class JemControllerImport extends BaseController
         $userId = (int) Factory::getApplication()->getIdentity()->id;
 
         foreach ($records as $record) {
-            $record = JemImportSecurityHelper::sanitiseRecord($record, 'specialdays');
-            $table = Table::getInstance('jem_special_days', '');
-            $id = (int) ($record['id'] ?? 0);
-            $exists = false;
-
-            if ($replace && $id > 0) {
-                $exists = $table->load($id);
-            }
-
-            if (!$exists) {
-                $db = Factory::getContainer()->get('DatabaseDriver');
-                $query = $db->getQuery(true)
-                    ->select($db->quoteName('id'))
-                    ->from($db->quoteName('#__jem_special_days'));
-
-                foreach (array('title', 'day_type', 'start_date', 'end_date', 'weekdays', 'country', 'region', 'city', 'description') as $field) {
-                    $query->where($db->quoteName($field) . ' = ' . $db->quote((string) ($record[$field] ?? '')));
-                }
-
-                foreach (array('day_type_id', 'show_dates', 'published', 'access') as $field) {
-                    $query->where($db->quoteName($field) . ' = ' . (int) ($record[$field] ?? 0));
-                }
-
-                if ($db->setQuery($query, 0, 1)->loadResult()) {
-                    $result['ignored']++;
-                    continue;
-                }
-            }
-
-            if (!$replace || !$exists) {
-                $record['id'] = 0;
-                $record['created'] = $now;
-                $record['created_by'] = $userId;
-            } else {
-                $record['modified'] = $now;
-                $record['modified_by'] = $userId;
-            }
-
-            if (!$table->bind($record) || !$table->check() || !$table->store()) {
-                $result['error']++;
-                continue;
-            }
-
-            if ($replace && $exists) {
-                $result['updated']++;
-            } else {
-                $result['added']++;
-            }
+            $result[JemSpecialDayImport::store($record, (bool) $replace, $userId, $now)]++;
         }
 
         return $result;
