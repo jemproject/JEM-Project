@@ -14,6 +14,7 @@ use Joomla\Component\Finder\Administrator\Indexer\Adapter;
 use Joomla\Component\Finder\Administrator\Indexer\Helper;
 use Joomla\Component\Finder\Administrator\Indexer\Indexer;
 use Joomla\Component\Finder\Administrator\Indexer\Result;
+use Joomla\Database\QueryInterface;
 use Joomla\Registry\Registry;
 
 /**
@@ -359,16 +360,16 @@ class plgFinderJEM extends Adapter
     /**
      * Method to get the SQL query used to retrieve the list of events.
      *
-     * @param   mixed  $sql  A JDatabaseQuery object or null.
+     * @param   QueryInterface|null  $sql  Optional query to extend.
      *
-     * @return  JDatabaseQuery  A database object.
+     * @return  QueryInterface  The event list query.
      *
      */
     protected function getListQuery($sql = null)
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         // Check if we can use the supplied SQL query.
-        $sql = $sql instanceof JDatabaseQuery ? $sql : $db->getQuery(true);
+        $sql = $sql instanceof QueryInterface ? $sql : $db->createQuery();
 
         $sql->select('a.id, a.access, a.title, a.alias, a.article_id, a.attribs, a.dates, a.enddates, a.times, a.endtimes, a.datimage');
         $sql->select('a.publish_up AS publish_start_date, a.publish_down AS publish_end_date, a.start_utc AS start_date, a.end_utc AS end_date');
