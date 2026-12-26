@@ -99,6 +99,39 @@ final class FinderCliContextTest extends TestCase
         }
     }
 
+    /** @return void Preserve caller filters without connecting to a database or writing the index. */
+    public function testListQueryPreservesSuppliedFiltersAndCreatesFreshDefaults(): void
+    {
+        $db = new class ([]) extends \Joomla\Database\Mysqli\MysqliDriver {
+            public function connect()
+            {
+                throw new LogicException('Finder query construction must stay offline.');
+            }
+
+            public function escape($text, $extra = false)
+            {
+                return addslashes($text);
+            }
+        };
+        $container = new \Joomla\DI\Container();
+        $container->set('DatabaseDriver', $db, true);
+        (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
+
+        $method = new ReflectionMethod($this->plugin, 'getListQuery');
+        $filtered = $db->createQuery()->where('a.id = 999');
+        $result = $method->invoke($this->plugin, $filtered);
+
+        self::assertSame($filtered, $result);
+        self::assertStringContainsString('a.id = 999', (string) $result);
+        self::assertStringContainsString('#__jem_events AS a', (string) $result);
+
+        $default = $method->invoke($this->plugin);
+        self::assertInstanceOf(\Joomla\Database\QueryInterface::class, $default);
+        self::assertNotSame($filtered, $default);
+        self::assertStringContainsString('#__jem_events AS a', (string) $default);
+        self::assertStringNotContainsString('a.id = 999', (string) $default);
+    }
+
     /** @return void Keep the early exit for disabled JEM, without consulting an application. */
     public function testDisabledComponentDoesNotIndex(): void
     {
