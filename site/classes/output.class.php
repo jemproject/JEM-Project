@@ -1306,6 +1306,49 @@ static public function lightbox() {
     }
 
     /**
+     * Resolve a structured Nominatim query, or let the caller offer a search link.
+     */
+    private static function lookupOsmCoordinates(string $address): ?array
+    {
+        if (!ini_get('allow_url_fopen')) {
+            return null;
+        }
+
+        $search_url = 'https://nominatim.openstreetmap.org/search?' . $address . '&format=jsonv2&limit=1';
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'header' => 'User-Agent: ' . self::nominatimUserAgent(),
+                'timeout' => 10,
+            ],
+        ]);
+
+        // A remote stream failure must not interrupt rendering the event or venue.
+        try {
+            $json = @file_get_contents($search_url, false, $context);
+        } catch (\ErrorException $e) {
+            return null;
+        }
+
+        if (!is_string($json) || $json === '') {
+            return null;
+        }
+
+        $results = json_decode($json);
+        if (!is_array($results) || !isset($results[0])) {
+            return null;
+        }
+
+        $lat = $results[0]->lat ?? null;
+        $lng = $results[0]->lon ?? null;
+        if (!is_numeric($lat) || !is_numeric($lng) || abs((float) $lat) > 90 || abs((float) $lng) > 180) {
+            return null;
+        }
+
+        return [trim((string) $lat), trim((string) $lng)];
+    }
+
+    /**
      * Render an OpenStreetMap canvas using JEM's local Leaflet assets.
      *
      * The map is initialised by osm-map.js when it is visible. This also supports
@@ -1512,8 +1555,6 @@ static public function lightbox() {
             $data->longitude = null;
         }
 
-        $url = 'https://nominatim.openstreetmap.org/ui/search.html?q=' . urlencode($data->street . ', ' . $data->postalCode . ' ' . $data->city);
-
         // maps
         switch ($mapserv)
         {
@@ -1570,70 +1611,38 @@ static public function lightbox() {
                 break;
 
             case 4:
-                // OpenStreetMap link
-                if ($hasCoordinates) {
-                    $lat = $data->latitude;
-                    $lng = $data->longitude;
-                } else {
-                $address = 'street=' . urlencode($data->street) . '&city=' . urlencode($data->city) . '&country=' . urlencode($data->country) . '&postalcode=' . urlencode($data->postalCode);
-                $search_url = "https://nominatim.openstreetmap.org/search?q=" . urlencode($address) . "&format=jsonv2";
-                $httpOptions = [
-                    "http" => [
-                        "method" => "GET",
-                        "header" => "User-Agent: " . self::nominatimUserAgent(),
-                        "timeout" => 10 // Timeout in Seconds
-                    ]
-                ];
-
-                $streamContext = stream_context_create($httpOptions);
-                $json = file_get_contents($search_url, false, $streamContext);
-
-                $decoded = json_decode($json, true);
-                $lat = $decoded[0]["lat"] ?? null;
-                $lng = $decoded[0]["lon"] ?? null;
-                }
-
-                if ($lat && $lng) {
-                    $url = 'https://www.openstreetmap.org/?mlat=' . htmlentities($lat) . '&mlon=' . htmlentities($lng) . '&zoom=15#map=15/' . htmlentities($lat) . '/' . htmlentities($lng);
-                } else {
-                    $url = 'https://nominatim.openstreetmap.org/ui/search.html?' . $address; // Handle the case when coordinates are not found
-                }
-
-                $label = Text::sprintf('COM_JEM_LINK_TO_OSM', $data->venue);
-                $output = $renderVenueMapLink($url, $label);
-                if ($output === null) {
-                    $message = Text::_('COM_JEM_MAP') . ':';
-                    $attributes = ' rel="{handler: \'iframe\', size: {x: 800, y: 500}}" latitude="" longitude=""';
-                    $output = '<dt class="venue_mapicon">' . $message . '</dt><dd class="venue_mapicon"><a class="flyermodal mapicon jem-map-button" title="' . Text::_('COM_JEM_MAP') . '" target="_blank" href="' . $url . '"' . $attributes . '>' . $mapimage . '&nbsp;' . $label . '</a></dd>';
-                }
-
-                break;
-
             case 5:
-                // embed OpenStreetMap
-                if ($hasCoordinates) {
-                    $lat = $data->latitude;
-                    $lng = $data->longitude;
+                // The OpenStreetMap link and embedded map share the same lookup.
+                $address = $hasCoordinates ? '' : http_build_query([
+                    'street' => trim($data->street),
+                    'city' => trim($data->city),
+                    'country' => trim($data->country),
+                    'postalcode' => trim($data->postalCode),
+                ], '', '&');
+                $coordinates = $hasCoordinates ? [$latitude, $longitude] : self::lookupOsmCoordinates($address);
+                $searchLink = 'https://nominatim.openstreetmap.org/ui/search.html?' . $address;
+
+                if ((int) $mapserv === 4) {
+                    $url = $searchLink;
+                    if ($coordinates !== null) {
+                        [$lat, $lng] = $coordinates;
+                        $url = 'https://www.openstreetmap.org/?mlat=' . $lat . '&mlon=' . $lng . '&zoom=15#map=15/' . $lat . '/' . $lng;
+                    }
+
+                    $label = Text::sprintf('COM_JEM_LINK_TO_OSM', $data->venue);
+                    $output = $renderVenueMapLink($url, $label);
+                    if ($output === null) {
+                        $message = self::escapeHtmlAttribute(Text::_('COM_JEM_MAP'));
+                        $attributes = ' rel="{handler: \'iframe\', size: {x: 800, y: 500}}" latitude="" longitude=""';
+                        $output = '<dt class="venue_mapicon">' . $message . ':</dt><dd class="venue_mapicon">'
+                            . '<a class="flyermodal mapicon jem-map-button" title="' . $message . '" target="_blank" href="'
+                            . self::escapeHtmlAttribute($url) . '"' . $attributes . '>' . $mapimage . '&nbsp;'
+                            . htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</a></dd>';
+                    }
+                } elseif ($coordinates === null) {
+                    $output = '<p>' . Text::sprintf('COM_JEM_OSM_NO_MAP', self::escapeHtmlAttribute($searchLink)) . '</p>';
                 } else {
-                $address = 'street=' . urlencode($data->street) . '&city=' . urlencode($data->city) . '&country=' . urlencode($data->country) . '&postalcode=' . urlencode($data->postalCode);
-                $search_url = "https://nominatim.openstreetmap.org/search?" . $address . "&format=jsonv2";
-                $httpOptions = [
-                    "http" => [
-                        "method" => "GET",
-                        "header" => "User-Agent: " . self::nominatimUserAgent(),
-                        "timeout" => 10 // Timeout in seconds
-                    ]
-                ];
-
-                $streamContext = stream_context_create($httpOptions);
-                $json = file_get_contents($search_url, false, $streamContext);
-
-                $decoded = json_decode($json, true);
-                $lat = $decoded[0]["lat"] ?? null;
-                $lng = $decoded[0]["lon"] ?? null;
-                }
-
-                if ($lat && $lng) {
+                    [$lat, $lng] = $coordinates;
                     $typeIcon = '';
                     $typeColor = '';
 
@@ -1662,11 +1671,8 @@ static public function lightbox() {
 
                     $marker = $paramGet($params, 'venue_markerfile', 'media/com_jem/images/marker-red.webp');
                     $output = self::osmMapCanvas($lat, $lng, '250px', 15, '', '', $marker, $typeIcon, $typeColor);
-                } else {
-                    $fallback_url = "https://nominatim.openstreetmap.org/ui/search.html?" . $address;
-                    $output = '<p>' . Text::sprintf('COM_JEM_OSM_NO_MAP', $fallback_url) . '</p>';
                 }
-            break;
+                break;
         }
         return $output;
     }
