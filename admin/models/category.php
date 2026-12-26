@@ -139,9 +139,9 @@ class JemModelCategory extends AdminModel
             $registry->loadString($result->metadata ?? '{}');
             $result->metadata = $registry->toArray();
 
-            // Convert the created and modified dates to local user time for
-            // display in the form.
-            $tz = new DateTimeZone(Factory::getApplication()->getCfg('offset'));
+            // Convert the created and modified dates to the site timezone
+            // for display in the form.
+            $tz = new DateTimeZone((string) Factory::getApplication()->get('offset', 'UTC'));
 
             if (intval($result->created_time)) {
                 $date = new Date($result->created_time);
