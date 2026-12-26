@@ -213,7 +213,7 @@ final class SiteCodeContractsTest extends TestCase
         $code = self::read(JEM_TEST_ROOT . '/site/classes/output.class.php');
 
         self::assertStringNotContainsString('JemHelper::config()->get(', $code);
-        self::assertSame(2, substr_count($code, '"header" => "User-Agent: " . self::nominatimUserAgent()'));
+        self::assertSame(1, substr_count($code, "'header' => 'User-Agent: ' . self::nominatimUserAgent()"));
         self::assertStringContainsString(
             "return 'JEM (+https://www.joomlaeventmanager.net; site=' . Uri::root() . ')';",
             $code
