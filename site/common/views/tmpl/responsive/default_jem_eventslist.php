@@ -84,8 +84,9 @@ $wa = $document->getWebAssetManager();
 $wa->registerAndUseScript(
     'com_jem.load-more',
     'media/com_jem/js/load-more.js',
-    array('jquery'),
-    array('defer' => true)
+    ['version' => 'auto'],
+    ['defer' => true],
+    ['jquery']
 );
 function jem_common_show_filter(&$obj)
 {
@@ -137,6 +138,9 @@ if (jem_common_show_filter($this) && !$filterBelow): ?>
     <?php echo $this->loadTemplate('event_filters'); ?>
 <?php endif; ?>
 
+<?php if (!empty($this->eventPresentation)) : ?>
+    <?php echo $this->loadTemplate('events_results'); ?>
+<?php else : ?>
 <?php $paramShowIconsOrder = $this->params->get('showiconsinorder',1); ?>
 <?php $showiconsineventtitle = $this->params->get('showiconsineventtitle',1); ?>
 <?php $showiconsineventdata = $this->params->get('showiconsineventdata',1); ?>
@@ -236,6 +240,7 @@ if (jem_common_show_filter($this) && !$filterBelow): ?>
         <?php endforeach; ?>
     <?php endif; ?>
 </ul>
+<?php endif; ?>
 <?php if (jem_common_show_filter($this) && $filterBelow) : ?>
     <div id="jem_filter" class="floattext jem-form jem-row jem-justify-start jem-events-filter">
         <div class="jem-row jem-justify-start jem-nowrap jem-events-filter-search">

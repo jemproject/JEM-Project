@@ -275,11 +275,25 @@ class JemController extends BaseController
                 throw new RuntimeException('Events list model is unavailable.');
             }
 
+            $presentation = [];
+            if ($request['layouts']) {
+                $params = $app->getParams();
+                $presentation = JemEventslistMenuPolicy::presentation($params, 'default');
+                if (!$presentation) {
+                    throw new InvalidArgumentException('No active event layouts.');
+                }
+                $display = JemEventslistMenuPolicy::prepareItemDisplay($params, JemHelper::config());
+                $model->setState('filter.show_contact_names', $display['contact']);
+                $model->setState('filter.contact_category_mode', $display['contact_category']);
+                $presentation['itemDisplay'] = $display;
+            }
+
             $result = $model->getEventsAjax($request['offset'], $request['limit']);
             $rendered = $this->renderLoadMoreItems(
                 (array) ($result['items'] ?? array()),
                 $request['lastDisplayedMonth'],
-                $request['offset']
+                $request['offset'],
+                $presentation
             );
             $hasMore = !empty($result['hasMore'])
                 && isset($result['nextOffset'])
@@ -306,7 +320,7 @@ class JemController extends BaseController
     /**
      * Render event items through the same partial used by the initial page.
      */
-    private function renderLoadMoreItems(array $items, string $previousYearMonth, int $offset): array
+    private function renderLoadMoreItems(array $items, string $previousYearMonth, int $offset, array $presentation = []): array
     {
         $app = Factory::getApplication();
         $params = $app->getParams();
@@ -323,6 +337,14 @@ class JemController extends BaseController
         ob_start();
 
         try {
+            if ($presentation) {
+                $itemDisplay = $presentation['itemDisplay'];
+                JemOutput::prepareViewEventStatuses($items, $params, 'eventslist');
+                require JPATH_COMPONENT_SITE . '/layouts/eventslist_results.php';
+
+                return ['html' => (string) ob_get_contents(), 'lastDisplayedMonth' => $previousYearMonth];
+            }
+
             foreach ($items as $row) {
                 $row->odd = $odd;
                 $odd = 1 - $odd;

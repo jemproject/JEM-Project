@@ -10,10 +10,135 @@ defined('_JEXEC') or die;
 require_once __DIR__ . '/eventrelationshipfilter.class.php';
 
 /**
- * Normalises the Events List menu date and ordering options.
+ * Normalises Events List menu layouts, metadata, dates and ordering.
  */
 final class JemEventslistMenuPolicy
 {
+    /**
+     * Only files in dedicated layout directories are eligible. Later overrides win.
+     */
+    public static function layoutFiles(array $templates): array
+    {
+        $base = __DIR__ . '/../layouts/eventslist';
+        $files = [];
+        foreach (['table', 'rows', 'cards', 'agenda'] as $name) {
+            $files[$name] = $base . '/' . $name . '.php';
+        }
+
+        $directories = [$base];
+        foreach ($templates as $template) {
+            $directories[] = $template . '/html/layouts/com_jem/eventslist';
+        }
+
+        foreach ($directories as $directory) {
+            foreach (glob($directory . '/*.php') ?: [] as $file) {
+                $name = basename($file, '.php');
+                if (preg_match('/^[a-z][a-z0-9_-]*$/D', $name) && is_file($file)) {
+                    $files[$name] = $file;
+                }
+            }
+        }
+
+        return $files;
+    }
+
+    public static function layoutLabel(string $mode): string
+    {
+        $key = 'COM_JEM_EVENTSLIST_' . strtoupper(str_replace('-', '_', $mode));
+        $label = \Joomla\CMS\Language\Text::_($key);
+
+        return $label === $key ? ucwords(str_replace(['-', '_'], ' ', $mode)) : $label;
+    }
+
+    /**
+     * Leave existing menus and alternative Joomla layouts untouched.
+     */
+    public static function presentation(object $params, string $layout, ?array $templates = null): array
+    {
+        $modes = $params->get('eventlist_modes', []);
+        if ($layout !== 'default' || !$modes) {
+            return [];
+        }
+
+        if ($templates === null) {
+            $style = \Joomla\CMS\Factory::getApplication()->getTemplate(true);
+            $templates = [];
+            foreach ([$style->parent ?? '', $style->template] as $name) {
+                if ($name !== '') {
+                    $templates[] = JPATH_SITE . '/templates/' . $name;
+                }
+            }
+        }
+
+        $modes = is_string($modes) ? explode(',', $modes) : (array) $modes;
+        $files = self::layoutFiles($templates);
+        $files = array_filter($files, static fn ($key) => in_array($key, $modes, true), ARRAY_FILTER_USE_KEY);
+        if (!$files) {
+            return [];
+        }
+
+        $allowed = array_keys($files);
+        $default = $params->get('eventlist_display', '');
+        if (!in_array($default, $allowed, true)) {
+            $default = $allowed[0];
+        }
+
+        $columns = $params->get('eventlist_columns', 'auto');
+        $ratio = $params->get('eventlist_ratio', 'wide');
+
+        return [
+            'default' => $default,
+            'modes' => $allowed,
+            'files' => $files,
+            'remember' => (bool) $params->get('eventlist_remember', 1),
+            'columns' => in_array($columns, [2, 3, 4, '2', '3', '4'], true) ? (int) $columns : 0,
+            'ratio' => in_array($ratio, ['original', 'wide', 'standard', 'square'], true) ? $ratio : 'wide',
+        ];
+    }
+
+    /**
+     * Resolve the metadata shown for every event row in this menu item.
+     *
+     * @param   object  $params       Active menu parameters.
+     * @param   object  $jemsettings  Global JEM settings.
+     *
+     * @return array<string, bool|int>
+     */
+    public static function prepareItemDisplay($params, $jemsettings): array
+    {
+        return array(
+            'venue' => self::resolveItemDisplayOption(
+                $params->get('eventlist_show_venue', -1),
+                (int) $jemsettings->showlocate === 1
+            ),
+            'city' => self::resolveItemDisplayOption(
+                $params->get('eventlist_show_city', -1),
+                (int) $jemsettings->showcity === 1
+            ),
+            'county' => self::resolveItemDisplayOption(
+                $params->get('eventlist_show_county', -1),
+                (int) $jemsettings->showstate === 1
+            ),
+            'type' => (int) $params->get('eventlist_show_type', 1) === 1,
+            'category' => self::resolveItemDisplayOption(
+                $params->get('eventlist_show_category', -1),
+                (int) $jemsettings->showcat === 1
+            ),
+            'contact' => (int) $params->get('eventlist_show_contact', 0) === 1,
+            'contact_category' => min(2, max(0, (int) $params->get('eventlist_contact_category_mode', 1))),
+        );
+    }
+
+    /**
+     * Resolve a Show/Hide/Use Global menu option.
+     */
+    private static function resolveItemDisplayOption($value, bool $global): bool
+    {
+        $value = (int) $value;
+
+        return $value === -1 ? $global : $value === 1;
+    }
+
     /**
      * Available programme/recurrence display modes for the Events List selector.
      *

@@ -7,14 +7,15 @@
 
 jQuery(document).ready(function($) {
     const $loadMoreBtn = $('#jem-load-more-btn');
-    const $eventList = $('.eventlist');
+    const display = $loadMoreBtn.closest('[data-jem-display]')[0];
+    const $eventList = display ? $(display).find('[data-jem-results]') : $('.eventlist');
     let nextOffset = Number.parseInt($loadMoreBtn.attr('data-next-offset') || '0', 10);
     const limit = Number.parseInt($loadMoreBtn.attr('data-limit') || '10', 10);
     const endpoint = $loadMoreBtn.attr('data-endpoint') || '';
     const context = $loadMoreBtn.attr('data-context') || '';
     const textLoading = $loadMoreBtn.attr('data-text-loading') || 'Loading...';
     const textLoadMore = $loadMoreBtn.attr('data-text-loadmore') || 'Load More';
-    let lastDisplayedMonth = $('.eventlist .row-month').last().text().trim();
+    let lastDisplayedMonth = $eventList.find('.row-month').last().text().trim();
     let isLoading = false;
 
     $(document).on('click', '[data-jem-event-url]', function(event) {
@@ -33,6 +34,28 @@ jQuery(document).ready(function($) {
             // Ignore invalid navigation targets.
         }
     });
+
+    function appendLayouts(html) {
+        const response = document.createElement('template');
+        response.innerHTML = html;
+        const alternatives = Array.from(display.querySelectorAll('template[data-jem-layout]'));
+        response.content.querySelectorAll('template[data-jem-batch]').forEach(batch => {
+            const mode = batch.dataset.jemBatch;
+            const target = mode === display.dataset.jemDisplay
+                ? display.querySelector('[data-jem-active]')
+                : alternatives.find(layout => layout.dataset.jemLayout === mode)?.content;
+            const results = target?.querySelector('[data-jem-results]');
+            if (!results) return;
+
+            // A day may span two consecutive pages in Agenda.
+            const days = results.querySelectorAll('[data-jem-day]');
+            const first = batch.content.firstElementChild;
+            if (days.length && first?.dataset.jemDay === days[days.length - 1].dataset.jemDay) {
+                first.remove();
+            }
+            results.append(batch.content);
+        });
+    }
 
     function animateEvents($events) {
         $events.each(function(index) {
@@ -73,6 +96,9 @@ jQuery(document).ready(function($) {
             requestUrl = new URL(endpoint, window.location.href);
             requestUrl.searchParams.set('offset', String(nextOffset));
             requestUrl.searchParams.set('limit', String(limit));
+            if (display) {
+                requestUrl.searchParams.set('eventlist_layouts', '1');
+            }
 
             if (lastDisplayedMonth) {
                 requestUrl.searchParams.set('lastDisplayedMonth', lastDisplayedMonth);
@@ -103,7 +129,9 @@ jQuery(document).ready(function($) {
                     return;
                 }
 
-                if (typeof payload.html === 'string' && payload.html.trim()) {
+                if (display && typeof payload.html === 'string') {
+                    appendLayouts(payload.html);
+                } else if (typeof payload.html === 'string' && payload.html.trim()) {
                     const $newEvents = $(payload.html);
                     $eventList.append($newEvents);
                     animateEvents($newEvents);

@@ -207,6 +207,37 @@
             />
         </fieldset>
 
+        <fieldset name="eventslist_display" label="COM_JEM_EVENTSLIST_DISPLAY" addfieldpath="/administrator/components/com_jem/models/fields">
+            <field name="eventlist_modes" type="EventlistLayouts" multiple="true"
+                layout="joomla.form.field.list-fancy-select"
+                label="COM_JEM_EVENTSLIST_MODES" description="COM_JEM_EVENTSLIST_MODES_DESC"/>
+            <field name="eventlist_display" type="EventlistLayouts" default=""
+                label="COM_JEM_EVENTSLIST_DISPLAY_DEFAULT" description="COM_JEM_EVENTSLIST_DISPLAY_DEFAULT_DESC"
+                showon="eventlist_modes!:">
+                <option value="">COM_JEM_EVENTSLIST_AUTO</option>
+            </field>
+            <field name="eventlist_remember" type="radio" default="1" layout="joomla.form.field.radio.switcher"
+                label="COM_JEM_EVENTSLIST_REMEMBER" description="COM_JEM_EVENTSLIST_REMEMBER_DESC"
+                showon="eventlist_modes!:">
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
+            <field name="eventlist_columns" type="list" default="auto" label="COM_JEM_EVENTSLIST_COLUMNS"
+                description="COM_JEM_EVENTSLIST_COLUMNS_DESC" showon="eventlist_modes:cards">
+                <option value="auto">COM_JEM_EVENTSLIST_AUTO</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+            </field>
+            <field name="eventlist_ratio" type="list" default="wide" label="COM_JEM_EVENTSLIST_RATIO"
+                showon="eventlist_modes:cards">
+                <option value="original">COM_JEM_EVENTSLIST_ORIGINAL</option>
+                <option value="wide">16:9</option>
+                <option value="standard">4:3</option>
+                <option value="square">1:1</option>
+            </field>
+        </fieldset>
+
         <fieldset name="filters" label="COM_JEM_EVENT_FILTERS_TAB" addfieldpath="/administrator/components/com_jem/models/fields">
             <field type="spacer" name="filter_scope_spacer"
                 label="COM_JEM_EVENT_FILTERS_SCOPE"

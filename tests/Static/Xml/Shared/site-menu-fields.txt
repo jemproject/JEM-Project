@@ -282,7 +282,12 @@ site/views/eventslist/tmpl/default.xml|categoryswitch
 site/views/eventslist/tmpl/default.xml|categoryswitchcats
 site/views/eventslist/tmpl/default.xml|event_filters
 site/views/eventslist/tmpl/default.xml|event_tree_mode
+site/views/eventslist/tmpl/default.xml|eventlist_columns
 site/views/eventslist/tmpl/default.xml|eventlist_contact_category_mode
+site/views/eventslist/tmpl/default.xml|eventlist_display
+site/views/eventslist/tmpl/default.xml|eventlist_modes
+site/views/eventslist/tmpl/default.xml|eventlist_ratio
+site/views/eventslist/tmpl/default.xml|eventlist_remember
 site/views/eventslist/tmpl/default.xml|eventlist_show_category
 site/views/eventslist/tmpl/default.xml|eventlist_show_city
 site/views/eventslist/tmpl/default.xml|eventlist_show_contact

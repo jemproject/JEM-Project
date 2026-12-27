@@ -47,6 +47,7 @@ final class LoadMoreRequestPolicyTest extends TestCase
             'limit' => '25',
             'lastDisplayedMonth' => 'August 2026',
             'loadmore_context' => 'archive',
+            'eventlist_layouts' => '1',
             'lang' => 'en-GB',
         ));
 
@@ -54,6 +55,8 @@ final class LoadMoreRequestPolicyTest extends TestCase
         self::assertSame(25, $request['limit']);
         self::assertSame('August 2026', $request['lastDisplayedMonth']);
         self::assertSame('archive', $request['context']);
+        self::assertTrue($request['layouts']);
+        self::assertFalse(JemLoadMoreRequestPolicy::normaliseParameters($this->validRequest())['layouts']);
     }
 
     /** @return iterable Zero is routing metadata, not an event selector. */
@@ -109,6 +112,8 @@ final class LoadMoreRequestPolicyTest extends TestCase
             'oversized month' => array(array('lastDisplayedMonth' => str_repeat('m', 65))),
             'month control character' => array(array('lastDisplayedMonth' => "August\n2026")),
             'unknown context' => array(array('loadmore_context' => 'featured')),
+            'layout name instead of flag' => array(array('eventlist_layouts' => 'agenda')),
+            'layout array' => array(array('eventlist_layouts' => ['1'])),
             'invalid language' => array(array('lang' => '../en-GB')),
         );
     }

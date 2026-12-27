@@ -44,7 +44,7 @@ use Joomla\CMS\HTML\HTMLHelper;
     <form action="<?php
     echo htmlspecialchars($this->action); ?>" method="post" name="adminForm" id="adminForm">
         <?php
-        echo $this->loadTemplate('events_table'); ?>
+        echo $this->loadTemplate(empty($this->eventPresentation) ? 'events_table' : 'events_display'); ?>
 
         <input type="hidden" name="filter_order" value="<?php
         echo $this->lists['order']; ?>"/>
@@ -56,10 +56,20 @@ use Joomla\CMS\HTML\HTMLHelper;
         <?php echo HTMLHelper::_('form.token'); ?>
     </form>
 
-    <div class="pagination">
-        <?php
-        echo $this->pagination->getPagesLinks(); ?>
-    </div>
+    <?php $showMoreButton = !empty($this->eventPresentation) && ((int) $this->params->get('show_more_button', 0) === 1); ?>
+    <?php if ($showMoreButton) : ?>
+        <noscript>
+            <div class="pagination">
+                <?php
+                echo $this->pagination->getPagesLinks(); ?>
+            </div>
+        </noscript>
+    <?php else : ?>
+        <div class="pagination">
+            <?php
+            echo $this->pagination->getPagesLinks(); ?>
+        </div>
+    <?php endif; ?>
 
     <?php
     if ($this->params->get('showfootertext')) : ?>

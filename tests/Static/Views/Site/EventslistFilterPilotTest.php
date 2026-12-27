@@ -199,15 +199,16 @@ final class EventslistFilterPilotTest extends TestCase
         $view = $this->read('site/views/eventslist/view.html.php');
         $model = $this->read('site/models/eventslist.php');
 
+        $policy = $this->read('site/classes/eventslistmenupolicy.class.php');
         self::assertStringContainsString('prepareItemDisplay($params, $jemsettings)', $view);
-        self::assertStringContainsString("'eventlist_show_venue'", $view);
-        self::assertStringContainsString("'eventlist_show_city'", $view);
-        self::assertStringContainsString("'eventlist_show_county'", $view);
-        self::assertStringContainsString("'eventlist_show_type'", $view);
-        self::assertStringContainsString("'eventlist_show_category'", $view);
-        self::assertStringContainsString("'eventlist_show_contact'", $view);
+        self::assertStringContainsString("'eventlist_show_venue'", $policy);
+        self::assertStringContainsString("'eventlist_show_city'", $policy);
+        self::assertStringContainsString("'eventlist_show_county'", $policy);
+        self::assertStringContainsString("'eventlist_show_type'", $policy);
+        self::assertStringContainsString("'eventlist_show_category'", $policy);
+        self::assertStringContainsString("'eventlist_show_contact'", $policy);
         self::assertStringContainsString("setState('filter.show_contact_names'", $view);
-        self::assertStringContainsString("'eventlist_contact_category_mode'", $view);
+        self::assertStringContainsString("'eventlist_contact_category_mode'", $policy);
         self::assertStringContainsString("setState('filter.contact_category_mode'", $view);
 
         self::assertStringContainsString('GROUP_CONCAT(DISTINCT ', $model);

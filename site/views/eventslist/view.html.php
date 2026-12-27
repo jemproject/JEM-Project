@@ -24,6 +24,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
  */
 class JemViewEventslist extends JemView
 {
+    public array $eventPresentation = [];
+
     public function __construct($config = [])
     {
         parent::__construct($config);
@@ -122,7 +124,7 @@ class JemViewEventslist extends JemView
         }
 
         // Resolve menu-level item presentation before the model builds its query.
-        $itemDisplay = $this->prepareItemDisplay($params, $jemsettings);
+        $itemDisplay = JemEventslistMenuPolicy::prepareItemDisplay($params, $jemsettings);
         $model->setState('filter.show_contact_names', $itemDisplay['contact']);
         $model->setState('filter.contact_category_mode', $itemDisplay['contact_category']);
 
@@ -320,6 +322,7 @@ class JemViewEventslist extends JemView
         $this->permissions   = $permissions;
         $this->eventFilters  = $eventFilters;
         $this->itemDisplay   = $itemDisplay;
+        $this->eventPresentation = JemEventslistMenuPolicy::presentation($params, $jinput->getCmd('layout', 'default'));
         $this->pagetitle     = $pagetitle;
         $this->pageclass_sfx = $pageclass_sfx
             ? htmlspecialchars($pageclass_sfx)
@@ -456,49 +459,6 @@ class JemViewEventslist extends JemView
         }
 
         return $fields;
-    }
-
-    /**
-     * Resolve the metadata shown for every event row in this menu item.
-     *
-     * @param   object  $params       Active menu parameters.
-     * @param   object  $jemsettings  Global JEM settings.
-     *
-     * @return array<string, bool|int>
-     */
-    private function prepareItemDisplay($params, $jemsettings): array
-    {
-        return array(
-            'venue' => $this->resolveItemDisplayOption(
-                $params->get('eventlist_show_venue', -1),
-                (int) $jemsettings->showlocate === 1
-            ),
-            'city' => $this->resolveItemDisplayOption(
-                $params->get('eventlist_show_city', -1),
-                (int) $jemsettings->showcity === 1
-            ),
-            'county' => $this->resolveItemDisplayOption(
-                $params->get('eventlist_show_county', -1),
-                (int) $jemsettings->showstate === 1
-            ),
-            'type' => (int) $params->get('eventlist_show_type', 1) === 1,
-            'category' => $this->resolveItemDisplayOption(
-                $params->get('eventlist_show_category', -1),
-                (int) $jemsettings->showcat === 1
-            ),
-            'contact' => (int) $params->get('eventlist_show_contact', 0) === 1,
-            'contact_category' => min(2, max(0, (int) $params->get('eventlist_contact_category_mode', 1))),
-        );
-    }
-
-    /**
-     * Resolve a Show/Hide/Use Global menu option.
-     */
-    private function resolveItemDisplayOption($value, bool $global): bool
-    {
-        $value = (int) $value;
-
-        return $value === -1 ? $global : $value === 1;
     }
 
     /**

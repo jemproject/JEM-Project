@@ -30,6 +30,7 @@ final class JemLoadMoreRequestPolicy
         'limit',
         'lastDisplayedMonth',
         'loadmore_context',
+        'eventlist_layouts',
         'lang',
         'language',
     );
@@ -62,6 +63,9 @@ final class JemLoadMoreRequestPolicy
         }
 
         $context = self::normaliseScalar($parameters['loadmore_context'] ?? '', 'context');
+        if (isset($parameters['eventlist_layouts'])) {
+            self::requireValue($parameters['eventlist_layouts'], '1', 'eventlist_layouts');
+        }
 
         if (!in_array($context, array('', 'archive'), true)) {
             throw new InvalidArgumentException('Invalid context parameter.');
@@ -94,6 +98,7 @@ final class JemLoadMoreRequestPolicy
             ),
             'lastDisplayedMonth' => self::normaliseMonth($parameters['lastDisplayedMonth'] ?? ''),
             'context' => $context,
+            'layouts' => isset($parameters['eventlist_layouts']),
         );
     }
 

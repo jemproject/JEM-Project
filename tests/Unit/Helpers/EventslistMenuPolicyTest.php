@@ -9,6 +9,65 @@ require_once JEM_TEST_ROOT . '/site/classes/eventslistmenupolicy.class.php';
 
 final class EventslistMenuPolicyTest extends TestCase
 {
+    public function testLayoutGroupsKeepOnlyAvailableSelections(): void
+    {
+        $params = new class {
+            public array $values = [];
+
+            public function get(string $key, $fallback = null)
+            {
+                return $this->values[$key] ?? $fallback;
+            }
+        };
+        self::assertSame([], JemEventslistMenuPolicy::presentation($params, 'default', []));
+        $params->values = [
+            'eventlist_modes' => ['cards', 'missing', 'cards', ['rows']],
+            'eventlist_display' => 'table',
+            'eventlist_columns' => '4',
+            'eventlist_ratio' => 'square',
+        ];
+        self::assertSame([], JemEventslistMenuPolicy::presentation($params, 'other', []));
+        $single = JemEventslistMenuPolicy::presentation($params, 'default', []);
+        self::assertSame(['cards'], $single['modes']);
+        self::assertSame('cards', $single['default']);
+        self::assertSame(4, $single['columns']);
+        self::assertSame('square', $single['ratio']);
+
+        $params->values['eventlist_modes'] = ['rows', 'agenda'];
+        $params->values['eventlist_display'] = 'agenda';
+        $params->values['eventlist_remember'] = 0;
+        $pair = JemEventslistMenuPolicy::presentation($params, 'default', []);
+        self::assertSame(['rows', 'agenda'], $pair['modes']);
+        self::assertSame('agenda', $pair['default']);
+        self::assertFalse($pair['remember']);
+
+        $params->values['eventlist_modes'] = ['missing'];
+        self::assertSame([], JemEventslistMenuPolicy::presentation($params, 'default', []));
+    }
+
+    public function testTemplateCanExtendTheGroupAndOverrideOneLayout(): void
+    {
+        $template = str_replace('\\', '/', sys_get_temp_dir()) . '/jem-layouts-' . uniqid();
+        $path = $template . '/html/layouts/com_jem/eventslist';
+        mkdir($path, 0700, true);
+        try {
+            touch($path . '/calendar.php');
+            touch($path . '/cards.php');
+            touch($path . '/_helper.php');
+            $files = JemEventslistMenuPolicy::layoutFiles([$template]);
+            self::assertSame(['table', 'rows', 'cards', 'agenda', 'calendar'], array_keys($files));
+            self::assertSame($path . '/cards.php', str_replace('\\', '/', $files['cards']));
+            self::assertSame($path . '/calendar.php', str_replace('\\', '/', $files['calendar']));
+        } finally {
+            unlink($path . '/calendar.php');
+            unlink($path . '/cards.php');
+            unlink($path . '/_helper.php');
+            foreach (['/html/layouts/com_jem/eventslist', '/html/layouts/com_jem', '/html/layouts', '/html', ''] as $suffix) {
+                rmdir($template . $suffix);
+            }
+        }
+    }
+
     #[DataProvider('dayLimitProvider')]
     public function testDayLimitsPreserveOnlySupportedStates($input, $expected): void
     {

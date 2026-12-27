@@ -49,7 +49,7 @@ use Joomla\CMS\HTML\HTMLHelper;
     <form action="<?php
     echo htmlspecialchars($this->action); ?>" method="post" name="adminForm" id="adminForm">
         <?php
-        echo $this->loadTemplate('events_table'); ?>
+        echo $this->loadTemplate(empty($this->eventPresentation) ? 'events_table' : 'events_display'); ?>
 
         <input type="hidden" name="filter_order" value="<?php
         echo $this->lists['order']; ?>"/>
