@@ -165,6 +165,22 @@ final class DayPdfLayoutContextTest extends TestCase
         self::assertSame($expected, JemPdfView::$calls[0][0]);
     }
 
+    public function testEmptySelectionClosesWithoutRenderingEitherPdfLayout(): void
+    {
+        foreach (['default', 'timeline'] as $layout) {
+            Factory::$app = new Application(['layout' => 'pdf', 'day_pdf_layout' => $layout], null);
+            JemPdfView::$calls = [];
+            $view = new RawViewFixture();
+            $view->model->empty = true;
+            $view->display();
+
+            self::assertSame(204, Factory::$app->status);
+            self::assertContains('Cache-Control: private, no-store', Factory::$app->headers);
+            self::assertTrue(Factory::$app->closed);
+            self::assertSame([], JemPdfView::$calls);
+        }
+    }
+
     /** @return void Other views must not acquire the Day-only source marker. */
     public function testOtherViewLinkIsUnchanged(): void
     {
@@ -266,6 +282,8 @@ final class Application
     public Bag $input;
     public Bag $params;
     public bool $closed = false;
+    public int $status = 200;
+    public array $headers = [];
 
     /** @param array $input Request. @param ?MenuItem $menu Active menu. */
     public function __construct(array $input, public ?MenuItem $menu)
@@ -374,11 +392,34 @@ final class JemPdfView
     }
 }
 
+function http_response_code(int $status): void
+{
+    Factory::$app->status = $status;
+}
+
+function header(string $header): void
+{
+    Factory::$app->headers[] = $header;
+}
+
 /** Model spy: tests dispatch/data transport, not database querying or ACL implementation. */
 final class Model
 {
     public array $state = [];
     public string $date = '';
+    public bool $empty = false;
+    private bool $initialised = false;
+
+    /** Joomla restores the saved page on first state access. */
+    public function getState(): array
+    {
+        if (!$this->initialised) {
+            $this->state = ['list.start' => 20, 'list.limit' => 10];
+            $this->initialised = true;
+        }
+
+        return $this->state;
+    }
 
     /** @param string $date Requested day. @return void */
     public function setDate(string $date): void
@@ -395,7 +436,9 @@ final class Model
     /** @return array Event fixtures. */
     public function getItems(): array
     {
-        return [(object) ['id' => 7], (object) ['id' => 8]];
+        $state = $this->getState();
+
+        return $this->empty || $state['list.start'] > 0 ? [] : [(object) ['id' => 7], (object) ['id' => 8]];
     }
 }
 

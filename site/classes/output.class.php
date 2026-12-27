@@ -76,7 +76,7 @@ static public function lightbox() {
      *                              'editevent', 'editvenue', 'event', 'eventslist', 'myattendances', 'myevents', 'myvenues',
      *                              'search', 'venue', 'venue-cal', 'venues', 'weekcal')
      * @param  object $permissions Object holding relevant permissions
-     *                             (canAddEvent, canAddVenue, canPublishEvent, canPublishVenue)
+     *                             (canAddEvent, canAddVenue, canPublishEvent, canPublishVenue, canExportPdf)
      * @param  object $params      Object containing other relevant parameters
      *                             (id: for '&id=', for Archive and Export button,
      *                              slug: for '&id=', for Mail and iCal button,
@@ -145,11 +145,12 @@ static public function lightbox() {
         if (in_array('print', $btns_show) || (!in_array('print', $btns_hide) && in_array($view, array('annualcalendar', 'attendees', 'calendar', 'categories', 'category', 'category-cal', 'day', 'event', 'eventslist', 'myattendances', 'myevents', 'myvenues', 'venue', 'venue-cal', 'venues', 'venueslist', 'weekcal')))) {
             $buttons[$idx][] = JemOutput::printbutton($print_link, null);
         }
-        if (empty($pdf_link) && JemOutput::isPdfViewEnabled($view)) {
-            $pdf_link = JemOutput::buildCurrentPdfLink();
-        }
-
-        if (!empty($pdf_link) && JemOutput::isPdfViewEnabled($view) && (in_array('pdf', $btns_show) || !in_array('pdf', $btns_hide))) {
+        if (
+            ($permissions->canExportPdf ?? true)
+            && (in_array('pdf', $btns_show) || !in_array('pdf', $btns_hide))
+            && JemOutput::isPdfViewEnabled($view)
+        ) {
+            $pdf_link = !empty($pdf_link) ? $pdf_link : JemOutput::buildCurrentPdfLink();
             $buttons[$idx][] = JemOutput::pdfbutton($pdf_link);
         }
         if (in_array('ical', $btns_show) || (!in_array('ical', $btns_hide) && in_array($view, array('event', 'eventslist', 'calendar', 'annualcalendar', 'venue', 'venue-cal', 'weekcal', 'category', 'category-cal')))) {
@@ -455,6 +456,8 @@ static public function lightbox() {
             $values['task'] = 'archive';
         }
         unset($values['filter_reset'], $values['search_reset']);
+        // The Calendar module's independent navigation does not change the export.
+        unset($values['modjemcal_id'], $values['modjemcal_month'], $values['modjemcal_year']);
 
         return $path . ($queryOnly ? '&' : '?')
             . http_build_query($values, '', '&', PHP_QUERY_RFC3986) . $fragment;
@@ -482,6 +485,7 @@ static public function lightbox() {
         $path = $queryOnly ? '' : $parts[0];
         $query = $queryOnly ? substr($link, 1) : ($parts[1] ?? '');
         parse_str(str_replace('&amp;', '&', $query), $values);
+        unset($values['modjemcal_id'], $values['modjemcal_month'], $values['modjemcal_year']);
         $values['print'] = 1;
         $values['tmpl'] = 'component';
         if ($archive) {
@@ -821,7 +825,7 @@ static public function lightbox() {
                 $overlib = Text::_('COM_JEM_PRINT_DESC');
                 $text = Text::_('COM_JEM_PRINT');
                 $print_link = self::buildPrintLink((string) $print_link);
-                $output = '<a href="' . self::escapeLinkAttribute($print_link) . '" ' . self::tooltip($text, $overlib, 'editlinktip', 'bottom')
+                $output = '<a rel="nofollow" href="' . self::escapeLinkAttribute($print_link) . '" ' . self::tooltip($text, $overlib, 'editlinktip', 'bottom')
                         . ' onclick="window.open(this.href,\'win2\',\'' . $status . '\'); return false;">' . $image . '</a>';
             }
             return $output;
@@ -855,7 +859,14 @@ static public function lightbox() {
             $image = Text::_('COM_JEM_ANNUALCALENDAR_PDF');
         }
 
-        return HTMLHelper::_('link', self::escapeLinkAttribute($pdf_link), $image, self::tooltip(Text::_('COM_JEM_ANNUALCALENDAR_PDF'), Text::_('COM_JEM_ANNUALCALENDAR_DOWNLOAD_PDF'), '', 'bottom'));
+        $attributes = 'rel="nofollow" ' . self::tooltip(
+            Text::_('COM_JEM_ANNUALCALENDAR_PDF'),
+            Text::_('COM_JEM_ANNUALCALENDAR_DOWNLOAD_PDF'),
+            '',
+            'bottom'
+        );
+
+        return HTMLHelper::_('link', self::escapeLinkAttribute($pdf_link), $image, $attributes);
     }
 
     /**

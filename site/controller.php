@@ -178,6 +178,11 @@ class JemController extends BaseController
 
             JemHelper::loadIconFont();
 
+            // TCPDF streams the download and closes the application before Joomla sends queued headers.
+            if ($viewFormat === 'raw' && $layoutName === 'pdf') {
+                header('X-Robots-Tag: noindex, nofollow');
+            }
+
             $view->display();
         }
     }

@@ -245,6 +245,26 @@ final class ExportFilterContextTest extends TestCase
         self::assertSame('component', $query['tmpl']);
     }
 
+    public function testCalendarModuleNavigationIsIndependentOfPrintAndPdf(): void
+    {
+        $url = 'index.php?modjemcal_month=3&modjemcal_id=19&modjemcal_year=2026'
+            . '&option=com_jem&view=day&id=20261011&jemcal=1&monthID=10&filter_search=A%26B';
+        Uri::$current = new Uri($url);
+        $before = Uri::$current->toString();
+
+        foreach ([JemOutput::prepareExportLink($url), JemOutput::buildPrintLink($url), JemOutput::buildCurrentPdfLink()] as $link) {
+            $query = self::query($link);
+            self::assertArrayNotHasKey('modjemcal_id', $query);
+            self::assertArrayNotHasKey('modjemcal_month', $query);
+            self::assertArrayNotHasKey('modjemcal_year', $query);
+            self::assertSame('20261011', $query['id']);
+            self::assertSame('1', $query['jemcal']);
+            self::assertSame('10', $query['monthID']);
+            self::assertSame('A&B', $query['filter_search']);
+        }
+        self::assertSame($before, Uri::$current->toString());
+    }
+
     /** @return void Generic PDFs keep POST filters and archive context without mutating the shared URI. */
     public function testFallbackPdfIncludesPostFilters(): void
     {
