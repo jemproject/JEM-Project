@@ -556,12 +556,14 @@ class PlgContentJemlistevents extends CMSPlugin
             if ($parameters[$param] !== 'off') {
                 $html .= '<th>' . Text::_($translation) . '</th>';
             }
-        }
 
-        if ($parameters['show_time'] !== 'off' &&
-            (($parameters['show_date'] === 'off' && $parameters['show_enddatetime'] !== 'off') ||
-                ($parameters['show_enddatetime'] === 'off'))) {
-            $html .= '<th>' . Text::_('COM_JEM_STARTTIME_SHORT') . '</th>';
+            // A separate time cell precedes the venue even when the date is hidden.
+            if (
+                $param === 'show_date' && $parameters['show_time'] !== 'off'
+                && ($parameters['show_date'] === 'off' || $parameters['show_enddatetime'] === 'off')
+            ) {
+                $html .= '<th>' . Text::_('COM_JEM_STARTTIME_SHORT') . '</th>';
+            }
         }
 
         $html .= '</tr></thead>';
@@ -678,7 +680,7 @@ class PlgContentJemlistevents extends CMSPlugin
                 'showDayLink' => $parameters['show_date'] === 'link',
             ];
 
-            $html .= '<td class="eventdatetime" data-label="' . Text::_('COM_JEM_STARTTIME_SHORT') . '">';
+            $html .= '<td class="eventdatetime" data-label="' . Text::_('COM_JEM_DATE') . '">';
             $html .= JemOutput::formatDateTime($params);
             $html .= '</td>';
         }
