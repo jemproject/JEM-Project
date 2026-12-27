@@ -147,6 +147,31 @@ final class ModuleEventTimeFormattingTest extends TestCase
         }
     }
 
+    public function testMultiDayRelativeLabelsIncludeTheFinalCalendarDate(): void
+    {
+        foreach (['wide', 'banner', 'teaser'] as $module) {
+            $prefix = 'MOD_JEM_' . strtoupper($module) . '_';
+            $row = (object) [
+                'dates' => '2026-12-29',
+                'enddates' => '2027-01-02',
+                'times' => '16:30:00',
+                'endtimes' => '22:00:00',
+            ];
+            foreach (['2027-01-01' => 3, '2027-01-02' => 4] as $today => $days) {
+                JemHelper::$joomlaDate = $today;
+                self::assertSame($prefix . 'STARTED_DAYS_AGO', $this->render($module, $row, 2)[0], $today);
+                self::assertSame($days, (int) Text::$lastArguments[0]);
+                self::assertSame($prefix . 'UNTIL', $this->render($module, $row, 1)[0]);
+            }
+
+            JemHelper::$joomlaDate = '2027-01-03';
+            self::assertNotSame($prefix . 'STARTED_DAYS_AGO', $this->render($module, $row, 2)[0]);
+            JemHelper::$joomlaDate = '2027-01-04';
+            self::assertSame($prefix . 'ENDED_DAYS_AGO', $this->render($module, $row, 2)[0]);
+            self::assertSame(2, (int) Text::$lastArguments[0]);
+        }
+    }
+
     public function testTeaserDayForOverridesUsesTheSiteDate(): void
     {
         require_once JEM_TEST_ROOT . '/modules/mod_jem_teaser/helper.php';
