@@ -9,6 +9,7 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Access\Rules;
 use Joomla\CMS\Table\Table;
 use Joomla\CMS\Language\Text;
@@ -701,282 +702,138 @@ class JemModelCategory extends AdminModel
      */
     protected function batchCopy($value, $pks, $contexts)
     {
-        // $value comes as {parent_id}.{extension}
-        $parts = explode('.', $value);
-        $parentId = (int) ArrayHelper::getValue($parts, 0, 1);
+        return $this->batchCategories((int) $value, $pks, true);
+    }
 
-        $table = $this->getTable();
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $user = JemFactory::getUser();
-        $extension = Factory::getApplication()->input->get('extension', '', 'word');
-        $i = 0;
-
-        // Check that the parent exists
-        if ($parentId) {
-            if (!$table->load($parentId)) {
-                if ($error = $table->getError()) {
-                    // Fatal error
-                    $this->setError($error);
-                    return false;
-                }
-                else {
-                    // Non-fatal error
-                    $this->setError(Text::_('JGLOBAL_BATCH_MOVE_PARENT_NOT_FOUND'));
-                    $parentId = 0;
-                }
-            }
-            // Check that user has create permission for parent category
-            $canCreate = ($parentId == $table->getRootId()) ? $user->authorise('core.create', $extension) : $user->authorise('core.create', $extension . '.category.' . $parentId);
-            if (!$canCreate) {
-                // Error since user cannot create in parent category
-                $this->setError(Text::_('COM_CATEGORIES_BATCH_CANNOT_CREATE'));
-                return false;
-            }
-        }
-
-        // If the parent is 0, set it to the ID of the root item in the tree
-        if (empty($parentId)) {
-            if (!$parentId = $table->getRootId()) {
-                $this->setError($parentId->getError());
-                return false;
-            }
-            // Make sure we can create in root
-            elseif (!$user->authorise('core.create', $extension)) {
-                $this->setError(Text::_('COM_CATEGORIES_BATCH_CANNOT_CREATE'));
-                return false;
-            }
-        }
-
-        // We need to log the parent ID
-        $parents = array();
-
-        // Calculate the emergency stop count as a precaution against a runaway
-        // loop bug
-        $query = $db->getQuery(true);
-        $query->select('COUNT(id)');
-        $query->from($db->quoteName('#__categories'));
-        $db->setQuery($query);
-        $count = $db->loadResult();
-
-        if ($error = $count->getError()) {
-            $this->setError($error);
-            return false;
-        }
-
-        // Parent exists so we let's proceed
-        while (!empty($pks) && $count > 0)
-        {
-            // Pop the first id off the stack
-            $pk = array_shift($pks);
-
-            $table->reset();
-
-            // Check that the row actually exists
-            if (!$table->load($pk)) {
-                if ($error = $table->getError()) {
-                    // Fatal error
-                    $this->setError($error);
-                    return false;
-                }
-                else {
-                    // Not fatal error
-                    $this->setError(Text::sprintf('JGLOBAL_BATCH_MOVE_ROW_NOT_FOUND', $pk));
-                    continue;
-                }
-            }
-
-            // Copy is a bit tricky, because we also need to copy the children
-            $query->clear();
-            $query->select('id');
-            $query->from($db->quoteName('#__categories'));
-            $query->where('lft > ' . (int) $table->lft);
-            $query->where('rgt < ' . (int) $table->rgt);
-            $db->setQuery($query);
-            $childIds = $db->loadColumn();
-
-            // Add child ID's to the array only if they aren't already there.
-            foreach ($childIds as $childId) {
-                if (!in_array($childId, $pks)) {
-                    array_push($pks, $childId);
-                }
-            }
-
-            // Make a copy of the old ID and Parent ID
-            $oldId = $table->id;
-            $oldParentId = $table->parent_id;
-
-            // Reset the id because we are making a copy.
-            $table->id = 0;
-
-            // If we a copying children, the Old ID will turn up in the parents
-            // list
-            // otherwise it's a new top level item
-            $table->parent_id = $parents[$oldParentId] ?? $parentId;
-
-            // Set the new location in the tree for the node.
-            $table->setLocation($table->parent_id, 'last-child');
-
-            // TODO: Deal with ordering?
-            // $table->ordering = 1;
-            $table->level = null;
-            $table->asset_id = null;
-            $table->lft = null;
-            $table->rgt = null;
-
-            // Alter the title & alias
-            list ($title, $alias) = $this->generateNewTitle($table->parent_id, $table->alias, $table->catname);
-            $table->title = $title;
-            $table->alias = $alias;
-
-            // Store the row.
-            if (!$table->store()) {
-                $this->setError($table->getError());
-                return false;
-            }
-
-            // Get the new item ID
-            $newId = $table->get('id');
-
-            // Add the new ID to the array
-            $newIds[$i] = $newId;
-            $i++;
-
-            // Now we log the old 'parent' to the new 'parent'
-            $parents[$oldId] = $table->id;
-            $count--;
-        }
-
-        // Rebuild the hierarchy.
-        if (!$table->rebuild()) {
-            $this->setError($table->getError());
-            return false;
-        }
-
-        // Rebuild the tree path.
-        if (!$table->rebuildPath($table->id)) {
-            $this->setError($table->getError());
-            return false;
-        }
-
-        return $newIds;
+    protected function batchMove($value, $pks, $contexts)
+    {
+        return $this->batchCategories((int) $value, $pks, false);
     }
 
     /**
-     * Batch move categories to a new category.
-     *
-     * @param  integer $value    The new category ID.
-     * @param  array   $pks      An array of row IDs.
-     * @param  array   $contexts An array of item contexts.
-     *
-     * @return boolean True on success.
+     * Read the JEM subtree once, before nested-set writes change its bounds.
+     * Joomla expects a source-to-copy ID map for the selected rows only.
      */
-    protected function batchMove($value, $pks, $contexts)
+    private function batchCategories(int $parentId, array $pks, bool $copy)
     {
-        $parentId = (int) $value;
+        $ids = array_unique(array_map('intval', $pks));
+        if (!$ids || min($ids) < 1) {
+            $this->setError(Text::_('COM_JEM_CATEGORIES_NO_ITEM_SELECTED'));
 
-        $table = $this->getTable();
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $query = $db->getQuery(true);
-        $user = JemFactory::getUser();
-        $extension = Factory::getApplication()->input->get('extension', '', 'word');
+            return false;
+        }
 
-        // Check that the parent exists.
-        if ($parentId) {
-            if (!$table->load($parentId)) {
-                if ($error = $table->getError()) {
-                    // Fatal error
-                    $this->setError($error);
-
-                    return false;
-                }
-                else {
-                    // Non-fatal error
-                    $this->setError(Text::_('JGLOBAL_BATCH_MOVE_PARENT_NOT_FOUND'));
-                    $parentId = 0;
-                }
+        try {
+            $parent = $this->getTable();
+            if (!$parentId) {
+                $parentId = (int) $parent->getRootId();
             }
-            // Check that user has create permission for parent category
-            $canCreate = ($parentId == $table->getRootId()) ? $user->authorise('core.create', $extension) : $user->authorise('core.create', $extension . '.category.' . $parentId);
-            if (!$canCreate) {
-                // Error since user cannot create in parent category
-                $this->setError(Text::_('COM_CATEGORIES_BATCH_CANNOT_CREATE'));
+            if ($parentId < 1 || !$parent->load($parentId)) {
+                $this->setError(Text::_('JLIB_APPLICATION_ERROR_BATCH_MOVE_CATEGORY_NOT_FOUND'));
+
                 return false;
             }
 
-            // Check that user has edit permission for every category being
-            // moved
-            // Note that the entire batch operation fails if any category lacks
-            // edit permission
-            foreach ($pks as $pk) {
-                if (!$user->authorise('core.edit', $extension . '.category.' . $pk)) {
-                    // Error since user cannot edit this category
-                    $this->setError(Text::_('COM_CATEGORIES_BATCH_CANNOT_EDIT'));
+            $db = $this->getDatabase();
+            $query = $db->getQuery(true)
+                ->select('DISTINCT c.id, c.parent_id, c.lft, c.rgt')
+                ->from('#__jem_categories AS c')
+                ->join('INNER', '#__jem_categories AS p ON c.lft >= p.lft AND c.rgt <= p.rgt')
+                ->where('p.id IN (' . implode(',', $ids) . ')')
+                ->order('c.lft ASC');
+            $rows = $db->setQuery($query)->loadObjectList('id');
+            if (!$rows || array_diff($ids, array_keys($rows))) {
+                $this->setError(Text::_('COM_JEM_CATEGORIES_NOT_FOUND'));
+
+                return false;
+            }
+
+            $user = JemFactory::getUser();
+            $destination = ['parent_id' => $parentId];
+            if (!$this->prepareBackendCategory($destination, null)) {
+                return false;
+            }
+
+            // Validate every selected source before moving any of them.
+            foreach ($ids as $id) {
+                $row = $rows[$id];
+                if (!$row->parent_id || (!$copy && isset($rows[$parentId]))) {
+                    $this->setError(Text::_('JLIB_DATABASE_ERROR_INVALID_PARENT_ID'));
+
+                    return false;
+                }
+
+                if (!$copy && !$user->authorise('core.admin', 'com_jem')
+                    && !$user->authorise('core.edit', 'com_jem.category.' . $id)) {
+                    $this->setError(Text::_('JLIB_APPLICATION_ERROR_BATCH_CANNOT_EDIT'));
+
+                    return false;
+                }
+
+                if (!$copy && !isset($rows[$row->parent_id]) && !$this->prepareBackendCategory($destination, $row)) {
                     return false;
                 }
             }
-        }
 
-        // We are going to store all the children and just move the category
-        $children = array();
-
-        // Parent exists so we let's proceed
-        foreach ($pks as $pk)
-        {
-            // Check that the row actually exists
-            if (!$table->load($pk)) {
-                if ($error = $table->getError()) {
-                    // Fatal error
-                    $this->setError($error);
-                    return false;
-                }
-                else {
-                    // Not fatal error
-                    $this->setError(Text::sprintf('JGLOBAL_BATCH_MOVE_ROW_NOT_FOUND', $pk));
+            $copies = [];
+            foreach ($rows as $id => $row) {
+                // A move already relocates descendants, including selected children.
+                if (!$copy && isset($rows[$row->parent_id])) {
                     continue;
                 }
+
+                $table = $this->getTable();
+                if (!$table->load($id)) {
+                    $this->setError(Text::_('COM_JEM_CATEGORIES_NOT_FOUND'));
+
+                    return false;
+                }
+
+                $target = $copies[$row->parent_id] ?? $parentId;
+                if ($copy) {
+                    $data = ['parent_id' => $target, 'published' => $table->published];
+                    if (!$this->prepareBackendCategory($data, null)) {
+                        return false;
+                    }
+
+                    $table->id = 0;
+                    if (property_exists($table, 'asset_id')) {
+                        $table->asset_id = 0;
+                    }
+                    $table->published = $data['published'];
+                    $table->level = $table->lft = $table->rgt = null;
+                    [$table->catname, $table->alias] = $this->generateNewTitle($target, $table->alias, $table->catname);
+                    $table->title = $table->catname;
+                }
+
+                $table->parent_id = $target;
+                $table->setLocation($target, 'last-child');
+                if (!$table->store()) {
+                    $this->setError($table->getError() ?: Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
+
+                    return false;
+                }
+
+                if ($copy) {
+                    $copies[$id] = (int) $table->id;
+                }
             }
 
-            // Set the new location in the tree for the node.
-            $table->setLocation($parentId, 'last-child');
+            foreach ($copy ? $copies : array_keys($rows) as $id) {
+                if (!$table->rebuildPath($id)) {
+                    $this->setError($table->getError() ?: Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
 
-            // Check if we are moving to a different parent
-            if ($parentId != $table->parent_id) {
-                // Add the child node ids to the children array.
-                $query->clear();
-                $query->select('id');
-                $query->from($db->quoteName('#__categories'));
-                $query->where($db->quoteName('lft') . ' BETWEEN ' . (int) $table->lft . ' AND ' . (int) $table->rgt);
-                $db->setQuery($query);
-                $children = array_merge($children, (array) $db->loadColumn());
+                    return false;
+                }
             }
 
-            // Store the row.
-            if (!$table->store()) {
-                $this->setError($table->getError());
-                return false;
-            }
+            return $copy ? array_intersect_key($copies, array_flip($ids)) : true;
+        } catch (RuntimeException $e) {
+            Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+            $this->setError(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
 
-            // Rebuild the tree path.
-            if (!$table->rebuildPath()) {
-                $this->setError($table->getError());
-                return false;
-            }
+            return false;
         }
-
-        // Process the child rows
-        if (!empty($children)) {
-            // Remove any duplicates and sanitize ids.
-            $children = array_unique($children);
-            ArrayHelper::toInteger($children);
-
-            // Check for a database error.
-            // if ($db->getErrorNum()) {
-            //     $this->setError($db->getErrorMsg());
-            //     return false;
-            // }
-        }
-
-        return true;
     }
 
     /**
@@ -1055,36 +912,31 @@ class JemModelCategory extends AdminModel
      */
     public function delete(&$cids)
     {
-        ArrayHelper::toInteger($cids);
-        $requestedIds = array_values(array_unique(array_filter($cids)));
+        try {
+            return $this->deleteCategories($cids);
+        } catch (RuntimeException $e) {
+            Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+            $this->setError(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
 
-        if (!$requestedIds) {
+            return false;
+        }
+    }
+
+    private function deleteCategories(array $cids)
+    {
+        $requestedIds = array_values(array_unique(array_filter(array_map('intval', $cids))));
+        if (!$requestedIds || min($requestedIds) < 1) {
+            $this->setError(Text::_('COM_JEM_CATEGORIES_NO_ITEM_SELECTED'));
+
             return false;
         }
 
-        // Add all children to the list
-        foreach ($requestedIds as $id) {
-            $this->_addCategories($id, $cids);
-        }
-
-        $cids = array_values(array_unique(array_filter(array_map('intval', $cids))));
-
-        foreach ($cids as $id) {
-            $record = $this->getItem($id);
-
-            if (!is_object($record) || !JemHelperBackend::canCategory('delete', $record)) {
-                $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
-
-                return false;
-            }
-        }
-
-        $cids = implode(',', $cids);
-
-        if (strlen($cids) == 0) {
-            Factory::getApplication()->enqueueMessage($this->_db->stderr(), 'error');
+        $ids = $this->getDeleteCategoryIds($requestedIds);
+        if (!$ids) {
             return false;
         }
+
+        $cids = implode(',', $ids);
 
         $query = 'SELECT c.id, c.catname, COUNT( e.catid ) AS numcat'
                . ' FROM #__jem_categories AS c'
@@ -1092,9 +944,21 @@ class JemModelCategory extends AdminModel
                . ' WHERE c.id IN (' . $cids .')' . ' GROUP BY c.id';
         $this->_db->setQuery($query);
 
-        if (!($rows = $this->_db->loadObjectList())) {
-            Factory::getApplication()->enqueueMessage($this->_db->stderr(), 'error');
+        $rows = $this->_db->loadObjectList();
+        if (!$rows || count($rows) !== count($ids)) {
+            $this->setError(Text::_('COM_JEM_CATEGORIES_NOT_FOUND'));
+
             return false;
+        }
+
+        foreach ($ids as $id) {
+            $record = $this->getItem($id);
+
+            if (!is_object($record) || !JemHelperBackend::canCategory('delete', $record)) {
+                $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
+
+                return false;
+            }
         }
 
         $err = array();
@@ -1146,75 +1010,24 @@ class JemModelCategory extends AdminModel
      */
     public function getDeleteCategoryIds(array $categoryIds)
     {
-        ArrayHelper::toInteger($categoryIds);
-        $categoryIds = array_values(array_unique(array_filter($categoryIds)));
+        $ids = array_values(array_unique(array_filter(array_map('intval', $categoryIds))));
+        $pending = $ids;
+        $db = $this->getDatabase();
 
-        foreach (array_values($categoryIds) as $categoryId) {
-            $this->_addCategories($categoryId, $categoryIds);
-        }
-
-        return array_values(array_unique(array_filter(array_map('intval', $categoryIds))));
-    }
-
-    /**
-     * Method to add children/parents to a specific category
-     *
-     * @param  int    $id
-     * @param  array  $list
-     * @param  string $type
-     * @return object
-     */
-    protected function _addCategories($id, &$list, $type = 'children')
-    {
-        // Initialize variables
-        $return = true;
-
-        if ($type == 'children') {
-            $get = 'id';
-            $source = 'parent_id';
-        } else {
-            $get = 'parent_id';
-            $source = 'id';
-        }
-
-        // Get all rows with parent of $id
-        $query = 'SELECT ' . $get
-               . ' FROM #__jem_categories'
-               . ' WHERE ' . $source . ' = ' . (int)$id;
-        $this->_db->setQuery( $query );
-
-
-        // Make sure there aren't any errors
-        // if ($this->_db->getErrorNum()) {
-        //     $this->setError($this->_db->getErrorMsg());
-        //     return false;
-        // }
-        try
-        {
-            $rows = $this->_db->loadObjectList();
-        }
-        catch (\InvalidArgumentException $e)
-        {
-            $this->setError($e->getMessage());
-            return false;
-        }
-
-        // Recursively iterate through all children
-        foreach ($rows as $row)
-        {
-            $found = false;
-            foreach ($list as $idx)
-            {
-                if ($idx == $row->$get) {
-                    $found = true;
-                    break;
-                }
+        try {
+            while ($pending) {
+                $query = 'SELECT id FROM #__jem_categories WHERE parent_id IN (' . implode(',', $pending) . ')';
+                $children = $db->setQuery($query)->loadColumn();
+                $pending = array_diff(array_map('intval', $children), $ids);
+                $ids = array_merge($ids, $pending);
             }
-            if (!$found) {
-                $list[] = $row->$get;
-            }
-            $return = $this->_addCategories($row->$get, $list, $type);
+        } catch (RuntimeException $e) {
+            Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+            $this->setError(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
+
+            return [];
         }
-        return $return;
+
+        return $ids;
     }
 }

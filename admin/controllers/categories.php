@@ -127,7 +127,13 @@ class JemControllerCategories extends AdminController
 
          $model = $this->getModel('category');
 
-         foreach ($model->getDeleteCategoryIds($cid) as $categoryId) {
+         $categoryIds = $model->getDeleteCategoryIds($cid);
+         if (!$categoryIds) {
+             $this->setRedirect('index.php?option=com_jem&view=categories', $model->getError(), 'error');
+             return;
+         }
+
+         foreach ($categoryIds as $categoryId) {
              $record = $model->getItem((int) $categoryId);
 
              if (!is_object($record) || !JemHelperBackend::canCategory('delete', $record)) {

@@ -220,6 +220,17 @@ final class Joomla6CompatibilityTest extends TestCase
     {
         return str_replace('\\', '/', substr($path, strlen(JEM_TEST_ROOT) + 1));
     }
+
+    public function testDatabaseErrorPathsUseSupportedJoomlaMethods(): void
+    {
+        foreach ([
+            'admin/models/attendee.php', 'admin/models/attendees.php', 'admin/models/category.php',
+            'admin/models/fields/categoryedit.php', 'admin/models/groups.php', 'admin/tables/category.php',
+            'site/models/attendee.php', 'site/models/attendees.php', 'site/models/event.php',
+        ] as $file) {
+            $code = php_strip_whitespace(JEM_TEST_ROOT . '/' . $file);
+            self::assertDoesNotMatchRegularExpression('/->\s*(stderr|getErrorMsg|getErrorNum)\s*\(/i', $code, $file);
+            self::assertDoesNotMatchRegularExpression('/\$(this->_db|db|parentId|count)->getError\s*\(/i', $code, $file);
+        }
+    }
 }
-
-
