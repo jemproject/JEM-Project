@@ -512,9 +512,8 @@ abstract class ModJemBannerHelper
                     $times = false;
                     $endtimes = $row->endtimes;
                 }
-                # The event has an enddate and it's later than today but the startdate is earlier than today
-                # means a currently running event
-                elseif ($row->dates && $row->enddates && ($enddates_stamp > $today_stamp) && ($dates_stamp < $today_stamp)) {
+                // Keep the relative start label through the final calendar day.
+                elseif ($row->dates && $row->enddates && ($enddates_stamp >= $today_stamp) && ($dates_stamp < $today_stamp)) {
                     $days = round(($today_stamp - $dates_stamp) / 86400);
                     $date = Text::sprintf('MOD_JEM_BANNER_STARTED_DAYS_AGO', $days);
                 }
