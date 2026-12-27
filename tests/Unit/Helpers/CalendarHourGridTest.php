@@ -37,7 +37,10 @@ namespace Joomla\CMS\Router {
 namespace Joomla\CMS\Uri {
     final class Uri
     {
-        private array $query = ['option' => 'com_jem', 'view' => 'weekcal', 'weekID' => '45'];
+        private array $query = [
+            'option' => 'com_jem', 'view' => 'weekcal', 'weekID' => '45',
+            'modjemcal_month' => 11, 'modjemcal_year' => 2026, 'modjemcal_id' => 17,
+        ];
 
         public static function getInstance(): self
         {
@@ -223,7 +226,15 @@ namespace {
             $input->mode = 'list';
             self::assertStringContainsString('mode=timetable', JemCalendarAgendaHelper::renderCycleToggle('day', $params));
             $input->mode = 'timetable';
+            $html = JemCalendarAgendaHelper::renderCycleToggle('day', $params);
+            self::assertStringNotContainsString('mode=', $html);
+            self::assertStringNotContainsString('modjemcal_', $html);
+            $params = new class {
+                public function get($name, $default) { return 'timetable'; }
+            };
             self::assertStringContainsString('mode=list', JemCalendarAgendaHelper::renderCycleToggle('day', $params));
+            $input->mode = 'list';
+            self::assertStringNotContainsString('mode=', JemCalendarAgendaHelper::renderCycleToggle('day', $params));
         }
 
         public function testWeekNavigationPreservesListMode(): void
@@ -309,7 +320,8 @@ namespace {
             self::assertStringContainsString('2026-11-06', $html);
             self::assertStringContainsString('/event/3:example', $html);
             self::assertStringContainsString('class="jem-hourgrid-day-link" href="index.php?option=com_jem&amp;view=day&amp;id=20261107&amp;mode=timetable&amp;topcat=9&amp;layout=default', $html);
-            self::assertStringContainsString('&amp;timeline_days_to_show=1&amp;limitstart=0', $html);
+            self::assertStringContainsString('&amp;timeline_days_to_show=1&amp;filter_search=', $html);
+            self::assertStringNotContainsString('limitstart=0', $html);
             self::assertStringContainsString('class="jem-hourgrid-day-short">Sat 7', $html);
             self::assertStringContainsString('class="jem-hourgrid-day-mobile">Sat 7 Nov', $html);
             self::assertStringContainsString('jem-hourgrid-weekend', $html);

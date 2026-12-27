@@ -180,6 +180,9 @@ final class JemCalendarNavigation
         // Preserve the active menu, archive, category/venue scope and layout.
         $target = new DateTimeImmutable($end < $range['start'] ? $range['start'] : $range['end']);
         $uri = clone Uri::getInstance();
+        foreach (['modjemcal_id', 'modjemcal_month', 'modjemcal_year'] as $name) {
+            $uri->delVar($name);
+        }
         if ($model === 'day') {
             $uri->setVar('id', $target->format('Ymd'));
         } elseif ($model === 'weekcal') {

@@ -142,6 +142,9 @@ final class DayPrintContextTest extends TestCase
             self::assertSame($value, $query[$key], $key);
         }
         self::assertArrayNotHasKey('limitstart', $query);
+        self::assertArrayNotHasKey('mode', $query);
+        self::assertArrayNotHasKey('timeline_days_to_show', $query);
+        self::assertArrayNotHasKey('show_archived_events', $query);
         self::assertArrayNotHasKey('print', $query);
         self::assertArrayNotHasKey('tmpl', $query);
         parse_str(parse_url(html_entity_decode($view->printLink($model, $app->params)), PHP_URL_QUERY), $print);

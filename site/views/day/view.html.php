@@ -46,7 +46,10 @@ class JemViewDay extends JemView
         $menuitem    = $menu->getActive();
         $document    = $app->getDocument();
         $params      = $app->getParams();
-        $uri         = Uri::getInstance();
+        $uri         = clone Uri::getInstance();
+        foreach (['modjemcal_id', 'modjemcal_month', 'modjemcal_year'] as $name) {
+            $uri->delVar($name);
+        }
         $jinput      = $app->input;
         $task        = $jinput->getCmd('task', '');
         $print       = $jinput->getBool('print', false);
@@ -197,9 +200,14 @@ class JemViewDay extends JemView
         $permissions->canExportPdf = !empty($rows) || (!empty($pagination->limitstart) && !empty($pagination->total));
         // Joomla builds page URLs from these explicit values, not the current URI.
         foreach ($this->buildDayLinkQuery($model, $params, (string) $day) as $key => $value) {
-            if ($key !== 'limitstart') {
-                $pagination->setAdditionalUrlParam($key, $value);
+            // Only omit menu defaults. Search, ordering and page size can override saved state.
+            if ($key === 'limitstart'
+                || ($key === 'mode' && $value === JemCalendarAgendaHelper::getDayMode($params, false))
+                || ($key === 'timeline_days_to_show' && $value === max(1, min(30, (int) $params->get($key, 1))))
+                || ($key === 'show_archived_events' && $value === (int) (bool) $params->get($key, 0))) {
+                continue;
             }
+            $pagination->setAdditionalUrlParam($key, $value);
         }
 
         $this->lists         = $lists;

@@ -74,6 +74,7 @@ final class DayViewPaginationTest extends TestCase
                 $view->stopAfterItems = false;
                 $view->display();
                 self::assertSame(!empty($rows), $view->permissions->canExportPdf, $layout);
+                self::assertSame('/day', $view->action, $layout);
             }
         }
     }

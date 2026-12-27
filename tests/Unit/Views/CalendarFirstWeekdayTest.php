@@ -107,6 +107,7 @@ final class CalendarFirstWeekdayTest extends TestCase
             self::assertSame($sunday ? '01' : '53', $result['redirect']['weekID']);
             self::assertSame('archive', $result['redirect']['task']);
             self::assertSame('17', $result['redirect']['Itemid']);
+            self::assertArrayNotHasKey('modjemcal_month', $result['redirect']);
         }
     }
 

@@ -142,24 +142,18 @@ $prev_year = $req_year - 1;
 $next_year = $req_year + 1;
 
 # Requested URL
-$uri   = Uri::getInstance();
-$myurl = $uri->toString(array('query'));
-
-//08/09/09 - Added Fix for sh404sef
-if (empty($myurl)) {
-    $request_link = $uri->toString(array('path')).'?';
-} else {
-    # Remove modjemcal params from url
-    $request_link = $uri->toString(array('path')).$myurl;
-    $request_link = preg_replace('/&modjemcal_(month|year|id)=\d+/i', '', $request_link);
+// Keep the component route and its filters. A module month is local to this
+// instance, even when it was the first parameter on a SEF URL.
+$uri = clone Uri::getInstance();
+foreach (['modjemcal_id', 'modjemcal_month', 'modjemcal_year'] as $name) {
+    $uri->delVar($name);
 }
 
-$ajax_link = Uri::base().'?option=com_ajax&module=jem_cal&format=raw'.'&Itemid='.$Itemid;
-
-# By default use links working on browsers with JavaScript disabled.
-# Then let a JavaScript change this to ajax links.
-$url_base_nojs = Route::_($request_link, false) . '&modjemcal_id='.$module->id;
-$url_base_ajax = Route::_($ajax_link, false) . '&modjemcal_id='.$module->id;
+// Keep the link bases available for template overrides.
+$request_link = $uri->toString(['path', 'query']);
+$url_base_nojs = $request_link . (str_contains($request_link, '?') ? '&' : '?') . 'modjemcal_id=' . (int) $module->id;
+$ajax_link = Uri::base() . '?option=com_ajax&module=jem_cal&format=raw&Itemid=' . $Itemid;
+$url_base_ajax = Route::_($ajax_link, false) . '&modjemcal_id=' . (int) $module->id;
 
 # Create link params - template must concatenate one of the url_bases above and one of the props below.
 $props_prev = '&modjemcal_month='.$prev_month.'&modjemcal_year='.$prev_month_year;

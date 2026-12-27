@@ -181,6 +181,29 @@ final class DayPdfLayoutContextTest extends TestCase
         }
     }
 
+    public function testDayPdfHasOneLinkAcrossModesAndPages(): void
+    {
+        $selection = [
+            'option' => 'com_jem', 'view' => 'day', 'id' => '20261223', 'Itemid' => 101,
+            'filter_search' => 'Concert', 'filter_order' => 'a.title', 'filter_order_Dir' => 'DESC',
+        ];
+        $links = [];
+        foreach (['list', 'timetable'] as $mode) {
+            foreach ([[5, 0], [5, 5], [10, 0]] as [$limit, $start]) {
+                $input = $selection + [
+                    'mode' => $mode, 'limit' => $limit, 'limitstart' => $start, 'start' => $start,
+                    'modjemcal_month' => 11, 'modjemcal_year' => 2026, 'modjemcal_id' => 7,
+                ];
+                Factory::$app = new Application($input, null);
+                Uri::$current = new Uri($mode === 'list' ? $input : array_reverse($input, true));
+                $links[] = OutputFixture::link();
+            }
+        }
+        self::assertCount(1, array_unique($links));
+        parse_str(parse_url($links[0], PHP_URL_QUERY), $result);
+        self::assertEquals($selection + ['day_pdf_layout' => 'default', 'format' => 'raw', 'layout' => 'pdf'], $result);
+    }
+
     /** @return void Other views must not acquire the Day-only source marker. */
     public function testOtherViewLinkIsUnchanged(): void
     {

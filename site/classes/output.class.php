@@ -459,6 +459,14 @@ static public function lightbox() {
         // The Calendar module's independent navigation does not change the export.
         unset($values['modjemcal_id'], $values['modjemcal_month'], $values['modjemcal_year']);
 
+        // A Day PDF exports the entire selection. List and hour grid share the
+        // same PDF, while day_pdf_layout and the selected date range still matter.
+        if ($currentRequest && ($values['layout'] ?? '') === 'pdf'
+            && $input->getCmd('option', '') === 'com_jem' && $input->getCmd('view', '') === 'day') {
+            unset($values['mode'], $values['limit'], $values['limitstart'], $values['start']);
+            ksort($values);
+        }
+
         return $path . ($queryOnly ? '&' : '?')
             . http_build_query($values, '', '&', PHP_QUERY_RFC3986) . $fragment;
     }
