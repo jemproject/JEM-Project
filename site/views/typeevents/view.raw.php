@@ -43,7 +43,7 @@ class JemViewTypeevents extends HtmlView
             : Text::_('COM_JEM_EVENTS');
 
         // Match the HTML view: an unresolved type must not become a general-list export.
-        $rows = $type ? (array) $model->getItems() : array();
+        $rows = $type ? $model->getPdfEvents() : array();
         JemPdfView::renderTypeEventList($typeName, $type, $rows, 'jem-type-events.pdf');
     }
 }

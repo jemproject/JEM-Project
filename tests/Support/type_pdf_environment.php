@@ -123,6 +123,11 @@ final class Model
     }
 
     /** @return array Synthetic rows, intentionally available even without a type to expose the regression. */
+    public function getPdfEvents(): array
+    {
+        return $this->getItems();
+    }
+
     public function getItems(): array
     {
         $this->itemCalls++;

@@ -33,6 +33,40 @@ class JemModelMytimeline extends BaseDatabaseModel
         }
 
         $this->_items = $this->_getList($this->_buildQuery());
+
+        return $this->prepareRows($user);
+    }
+
+    /** Page before applying the same per-event visibility checks as the HTML view. */
+    public function getPdfEvents(): Generator
+    {
+        require_once __DIR__ . '/../classes/pdfexportnotice.class.php';
+        $user = JemFactory::getUser();
+        if (!$user->get('id')) {
+            return;
+        }
+
+        $query = $this->_buildQuery() . ', a.id ASC';
+        $limit = JemPdfExportNotice::BATCH_SIZE;
+        for ($start = 0; ; $start += $limit) {
+            JemPdfExportNotice::checkMemory();
+            $batch = clone $this;
+            $batch->_items = $batch->_getList($query, $start, $limit);
+            $count = count($batch->_items);
+            if ($count > 0) {
+                foreach ($batch->prepareRows($user) as $row) {
+                    yield $row;
+                }
+            }
+            unset($batch);
+            if ($count < $limit) {
+                break;
+            }
+        }
+    }
+
+    private function prepareRows($user)
+    {
         $levels = $user->getAuthorisedViewLevels();
 
         foreach ($this->_items as $i => $item) {

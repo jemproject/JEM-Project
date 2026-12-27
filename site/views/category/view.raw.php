@@ -75,7 +75,7 @@ class JemViewCategory extends HtmlView
                 $categoryName,
                 $category,
                 (array) $model->getChildren(),
-                (array) $model->getItems(),
+                $model->getPdfEvents(),
                 $description,
                 'jem-category-' . $catid . '.pdf'
             );
