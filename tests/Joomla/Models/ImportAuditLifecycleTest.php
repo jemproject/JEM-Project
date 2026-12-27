@@ -78,7 +78,7 @@ final class ImportAuditLifecycleTest extends TestCase
         (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
         $this->db->setQuery("SET SESSION sql_mode='STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'")->execute();
         foreach (Joomla\Database\DatabaseDriver::splitSql(file_get_contents(JEM_TEST_ROOT . '/admin/sql/install.mysql.utf8.sql')) as $sql) {
-            if (preg_match('/CREATE TABLE IF NOT EXISTS .#__jem_(types|attachments)./', $sql)) {
+            if (preg_match('/CREATE TABLE IF NOT EXISTS .#__jem_(types|attachments|categories)./', $sql)) {
                 $this->db->setQuery($sql)->execute();
             }
         }
@@ -132,6 +132,28 @@ final class ImportAuditLifecycleTest extends TestCase
         $controller = (new ReflectionClass(JemControllerImport::class))->newInstanceWithoutConstructor();
         (new ReflectionMethod($controller, 'writeImportRows'))->invoke($controller, 'jem_types', $this->model, $rollback, $failure);
         return file_get_contents($this->logDirectory . '/jem-import-types.log.php');
+    }
+
+    public function testCategoryDescriptionKeepsHtmlOnCsvInsertAndReplace(): void
+    {
+        // Joomla 5 Date::toSql() reads the legacy database when assigning the import author.
+        if (property_exists(Factory::class, 'database')) {
+            Factory::$database = $this->db;
+        }
+
+        $this->db->setQuery("INSERT INTO #__jem_categories (id, parent_id, lft, rgt, level, catname, alias, title)
+            VALUES (1, 0, 0, 1, 0, 'root', 'root', 'root')")->execute();
+        $html = '<p>Questions? <a href="mailto:info@example.org">Mail us</a></p>';
+        $record = ['id' => 710, 'parent_id' => 1, 'catname' => 'Help', 'title' => 'Help', 'alias' => 'help',
+            'description' => $html];
+        $csv = JemProject\Tests\Support\CsvMigrationRoundtrip::record($record);
+        self::assertSame(1, $this->import('categories', [$csv])['added']);
+        self::assertSame($html, $this->row('categories', 710)->description);
+
+        $record['description'] = '<p><strong>Updated</strong></p>' . $html;
+        $csv = JemProject\Tests\Support\CsvMigrationRoundtrip::record($record);
+        self::assertSame(1, $this->import('categories', [$csv])['updated']);
+        self::assertSame($record['description'], $this->row('categories', 710)->description);
     }
 
     public function testCsvExportAndReimportPreserveLiteralApostrophesInStoredTypes(): void

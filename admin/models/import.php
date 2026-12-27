@@ -580,7 +580,7 @@ class JemModelImport extends BaseDatabaseModel
             $this->getImportJournal()->begin($kind, $sourceLine, (int) ($values['id'] ?? 0));
             // Preserve the original category IDs for validation, before text sanitisation.
             $rawCategories = $values['categories'] ?? null;
-            $values = JemImportSecurityHelper::sanitiseRecord($values, $tablename, $sourceLine);
+            $values = JemImportSecurityHelper::sanitiseRecord($values, $kind, $sourceLine);
 
             if (strcasecmp($objectname, 'JemTableCategory') == 0) {
                 if ((int) ($values['id'] ?? 0) === 1 || strtolower(trim($values['catname'] ?? '')) === 'root') {
