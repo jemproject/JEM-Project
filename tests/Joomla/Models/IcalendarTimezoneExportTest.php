@@ -358,6 +358,26 @@ final class IcalendarTimezoneExportTest extends TestCase
         }
     }
 
+    public function testCategoriesAreExportedSeparatelyAndRemainReadableInTheDescription(): void
+    {
+        $event = $this->event(['categories' => [
+            (object) ['catname' => 'Rock'],
+            (object) ['catname' => 'House'],
+            (object) ['catname' => 'Jazz, Blues'],
+        ]]);
+        $ics = $this->export([$event], 1);
+
+        preg_match_all('/^CATEGORIES:([^\r\n]*)/m', $ics, $matches);
+        self::assertSame(['Rock', 'House', 'Jazz\, Blues'], $matches[1]);
+        self::assertStringContainsString('COM_JEM_CATEGORY: Rock\, House\, Jazz\, Blues', $ics);
+    }
+
+    public function testNoCategoriesOmitsTheEmptyProperty(): void
+    {
+        $ics = $this->export([$this->event(['categories' => []])], 0);
+        self::assertDoesNotMatchRegularExpression('/^CATEGORIES[:;]/m', $ics);
+    }
+
     public function testAllDayDatesAndExclusiveEndSurviveBothModesAndRepeatExport(): void
     {
         foreach ([0, 1] as $mode) {
