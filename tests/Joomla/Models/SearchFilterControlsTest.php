@@ -79,7 +79,7 @@ final class SearchFilterControlsTest extends TestCase
         $this->model->setState('filter_order_Dir', 'ASC');
 
         foreach ([
-            'CREATE TABLE t_jem_events (id INTEGER, published INTEGER, locid INTEGER, type_id INTEGER, access INTEGER, publish_up TEXT, publish_down TEXT, parent_event_id INTEGER, show_in_calendar INTEGER, dates TEXT, title TEXT)',
+            'CREATE TABLE t_jem_events (id INTEGER, published INTEGER, locid INTEGER, type_id INTEGER, access INTEGER, publish_up TEXT, publish_down TEXT, parent_event_id INTEGER, show_in_calendar INTEGER, dates TEXT, title TEXT, times TEXT, created TEXT)',
             'CREATE TABLE t_jem_venues (id INTEGER, venue TEXT, city TEXT, state TEXT, country TEXT, published INTEGER)',
             'CREATE TABLE t_jem_countries (iso2 TEXT, name TEXT, continent TEXT, published INTEGER)',
             'CREATE TABLE t_jem_types (id INTEGER, name TEXT, entity INTEGER, published INTEGER, access INTEGER, ordering INTEGER)',
@@ -143,17 +143,69 @@ final class SearchFilterControlsTest extends TestCase
     }
 
     /** @return int[] Actual SQL result IDs, using the production Search WHERE clause. */
-    private function resultIds(): array
+    private function resultIds(?int $pageSize = null): array
     {
         $where = (new ReflectionMethod(JemModelSearch::class, '_buildWhere'))->invoke($this->model);
         $query = 'SELECT DISTINCT a.id FROM #__jem_events AS a'
             . ' INNER JOIN #__jem_cats_event_relations AS rel ON rel.itemid = a.id'
             . ' LEFT JOIN #__jem_venues AS l ON l.id = a.locid'
-            . ' LEFT JOIN #__jem_countries AS c ON c.iso2 = l.country' . $where . ' ORDER BY a.id';
+            . ' LEFT JOIN #__jem_countries AS c ON c.iso2 = l.country' . $where;
+        if ($pageSize === null) {
+            $query .= ' ORDER BY a.id';
+        } else {
+            $query .= (new ReflectionMethod(JemModelSearch::class, '_buildOrderBy'))->invoke($this->model);
+            $query .= ' LIMIT ' . $pageSize . ' OFFSET ' . $this->app->input->getInt('limitstart', 0);
+        }
 
         return array_map('intval', $this->db->setQuery($query)->loadColumn());
     }
 
+
+    public function testKeywordFieldAndOrderingSurvivePaginationAndReopening(): void
+    {
+        $load = new ReflectionMethod(JemModelSearch::class, 'loadSearchState');
+        foreach (['venue' => 'a.title', 'city' => 'l.venue'] as $field => $order) {
+            $this->configure('published', [
+                'filter_search' => $field, 'filter_type' => $field,
+                'filter_order' => $order, 'filter_order_Dir' => 'DESC',
+            ]);
+            $load->invoke($this->model);
+            self::assertSame([3, 2], $this->resultIds(2));
+
+            foreach ([2 => [1], 0 => [3, 2]] as $offset => $expected) {
+                $this->app->input = new Input($offset ? ['limitstart' => $offset] : []);
+                $load->invoke($this->model);
+                self::assertSame($field, $this->model->getState('filter_type'));
+                self::assertSame($order, $this->model->getState('filter_order'));
+                self::assertSame('DESC', $this->model->getState('filter_order_Dir'));
+                self::assertSame($expected, $this->resultIds(2));
+            }
+        }
+
+        $this->app->input->post->set('search_reset', 1);
+        (new ReflectionMethod(JemModelSearch::class, 'resetSearchFilters'))->invoke($this->model, 10);
+        $load->invoke($this->model);
+        self::assertSame('title', $this->model->getState('filter_type'));
+        self::assertSame('', $this->model->getSearchFilter('filter_search'));
+        self::assertSame('l.venue', $this->model->getState('filter_order'));
+    }
+
+    public function testSearchOrderIsMenuSpecificAndInvalidFieldsFallBack(): void
+    {
+        $load = new ReflectionMethod(JemModelSearch::class, 'loadSearchState');
+        $this->configure('published', ['filter_type' => 'unknown', 'filter_order' => 'l.city', 'filter_order_Dir' => 'ASC']);
+        $load->invoke($this->model);
+        self::assertSame('title', $this->app->state['com_jem.search.filter_type']);
+        $this->configure('archived');
+        $this->app->active->id = 456;
+        $load->invoke($this->model);
+        self::assertSame('a.dates', $this->model->getState('filter_order'));
+        self::assertSame('DESC', $this->model->getState('filter_order_Dir'));
+        $this->configure('published');
+        $load->invoke($this->model);
+        self::assertSame('l.city', $this->model->getState('filter_order'));
+        self::assertSame('ASC', $this->model->getState('filter_order_Dir'));
+    }
 
     /** @return iterable<string, array{string, string, mixed}> Optional controls. */
     public static function optionalFilters(): iterable

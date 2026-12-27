@@ -11,10 +11,10 @@ defined('_JEXEC') or die;
 require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
 
 require_once __DIR__ . '/../classes/listlimit.class.php';
+require_once __DIR__ . '/../classes/listorder.class.php';
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\Pagination\Pagination;
-use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
 use Joomla\String\StringHelper;
 
@@ -26,6 +26,8 @@ use Joomla\String\StringHelper;
  */
 class JemModelSearch extends BaseDatabaseModel
 {
+    private const ORDER_FIELDS = ['a.dates', 'a.title', 'l.venue', 'l.city', 'l.state', 'c.name', 'a.created'];
+
     /**
      * Events data array
      *
@@ -77,16 +79,33 @@ class JemModelSearch extends BaseDatabaseModel
         $this->setState('limit', $limit);
         $this->setState('limitstart', $limitstart);
 
-        // Get the filter request variables
-        $filter_order = JemFilterInput::read($app->input, 'filter_order', 'a.dates', 'cmd');
-        $this->setState('filter_order', $filter_order);
+        $this->loadSearchState();
+    }
 
-        $filter_order_DirDefault = 'ASC';
-        // Reverse default order for dates in archive mode
-        if ($this->getEventSearchScope() === 'archived' && $filter_order == 'a.dates') {
-            $filter_order_DirDefault = 'DESC';
+    /**
+     * Pagination only supplies an offset. Keep the field with the keyword and
+     * isolate ordering by menu so archived searches retain their date default.
+     */
+    private function loadSearchState(): void
+    {
+        $app = Factory::getApplication();
+        $field = strtolower((string) JemFilterInput::state($app, 'com_jem.search.filter_type', 'filter_type', 'title'));
+        if (!in_array($field, ['title', 'venue', 'city'], true)) {
+            $field = 'title';
         }
-        $this->setState('filter_order_Dir', JemFilterInput::read($app->input, 'filter_order_Dir', $filter_order_DirDefault, 'cmd'));
+        $app->setUserState('com_jem.search.filter_type', $field);
+        $this->setState('filter_type', $field);
+
+        [$order, $direction] = JemListOrder::resolve(
+            $app,
+            'com_jem.search.' . (int) ($this->getSearchMenuItem()->id ?? 0),
+            self::ORDER_FIELDS,
+            'a.dates',
+            'ASC',
+            $this->getEventSearchScope() === 'archived'
+        );
+        $this->setState('filter_order', $order);
+        $this->setState('filter_order_Dir', $direction);
     }
 
     /**
@@ -376,18 +395,9 @@ class JemModelSearch extends BaseDatabaseModel
      */
     protected function _buildOrderBy()
     {
-        $filter_order      = $this->getState('filter_order');
-        $filter_order_Dir  = $this->getState('filter_order_Dir');
         $default_order_Dir = $this->getEventSearchScope() === 'archived' ? 'DESC' : 'ASC';
-
-        $filter_order      = InputFilter::getInstance()->clean($filter_order, 'cmd');
-        $filter_order_Dir  = InputFilter::getInstance()->clean($filter_order_Dir, 'word');
-        $allowedOrder = array('a.dates', 'a.title', 'l.venue', 'l.city', 'l.state', 'c.name', 'a.created');
-        if (!in_array($filter_order, $allowedOrder, true)) {
-            $filter_order = 'a.dates';
-        }
-        $filter_order_Dir = strtoupper($filter_order_Dir) === 'DESC' ? 'DESC' : 'ASC';
-        $default_order_Dir = strtoupper($default_order_Dir) === 'DESC' ? 'DESC' : 'ASC';
+        $filter_order = JemListOrder::field($this->getState('filter_order'), self::ORDER_FIELDS, 'a.dates');
+        $filter_order_Dir = JemListOrder::direction($this->getState('filter_order_Dir'), $default_order_Dir);
 
         if ($filter_order == 'a.dates') {
             $orderby = ' ORDER BY a.dates ' . $filter_order_Dir .', a.times ' . $filter_order_Dir
@@ -443,7 +453,7 @@ class JemModelSearch extends BaseDatabaseModel
 
         //$filter            = $app->input->getString('filter', '');
         $filter            = $this->getSearchFilter('filter_search', '', 'string');
-        $filter_type       = (string) JemFilterInput::read($app->input, 'filter_type', 'title');
+        $filter_type       = $this->getState('filter_type', 'title');
         $filter_continent  = $this->getSearchFilter('filter_continent', '', 'string');
         $filter_country    = $this->getSearchFilter('filter_country', '', 'string');
         $filter_city       = $this->getSearchFilter('filter_city', '', 'string');
@@ -464,8 +474,6 @@ class JemModelSearch extends BaseDatabaseModel
             // clean filter variables
             $filter      = StringHelper::strtolower($filter);
             $filter      = $this->_db->Quote('%'.$this->_db->escape($filter, true).'%', false);
-            $filter_type = StringHelper::strtolower($filter_type);
-
             switch ($filter_type) {
                 case 'title' :
                     $where .= ' AND LOWER(a.title) LIKE '.$filter;

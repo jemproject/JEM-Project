@@ -8,8 +8,6 @@
 
 defined('_JEXEC') or die;
 
-require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
-
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
@@ -121,7 +119,7 @@ class JemViewSearch extends JemView
             //$uri->setVar('filter', $app->input->getString('filter', ''));
             //$filter        = $app->getUserStateFromRequest('com_jem.jem.filter', 'filter', '', 'string');
             $uri->setVar('filter', $lists['filter']);
-            $uri->setVar('filter_type', JemFilterInput::read($app->input, 'filter_type', 'title'));
+            $uri->setVar('filter_type', $model->getState('filter_type'));
         } else {
             $uri->delVar('filter');
             $uri->delVar('filter_type');
@@ -265,27 +263,21 @@ class JemViewSearch extends JemView
      */
     protected function _buildSortLists()
     {
-        $app = Factory::getApplication();
-        $task = $this->getModel('search')->getEventSearchScope() === 'archived' ? 'archive' : '';
-
-        $filter_order = JemFilterInput::read($app->input, 'filter_order', 'a.dates', 'cmd');
-        $filter_order_DirDefault = 'ASC';
-        // Reverse default order for dates in archive mode
-        if ($task == 'archive' && $filter_order == 'a.dates') {
-            $filter_order_DirDefault = 'DESC';
-        }
-        $filter_order_Dir = JemFilterInput::read($app->input, 'filter_order_Dir', $filter_order_DirDefault, 'cmd');
-        $filter           = $this->getModel('search')->getSearchFilter('filter_search', '', 'string');
-        $filter_type      = JemFilterInput::read($app->input, 'filter_type', 'title');
+        $model = $this->getModel('search');
+        $filter_type = $model->getState('filter_type', 'title');
 
         $sortselects = array();
         $sortselects[] = HTMLHelper::_('select.option', 'title', Text::_('COM_JEM_TABLE_TITLE'));
         $sortselects[] = HTMLHelper::_('select.option', 'venue', Text::_('COM_JEM_TABLE_LOCATION'));
+        // Keep a city keyword submitted by an override distinct from the geographic filter.
+        if ($filter_type === 'city') {
+            $sortselects[] = HTMLHelper::_('select.option', 'city', Text::_('COM_JEM_TABLE_CITY'));
+        }
         $sortselect    = HTMLHelper::_('select.genericlist', $sortselects, 'filter_type', array('size'=>'1','class'=>'form-select'), 'value', 'text', $filter_type);
 
-        $lists['order_Dir']    = $filter_order_Dir;
-        $lists['order']        = $filter_order;
-        $lists['filter']       = $filter;
+        $lists['order_Dir']    = $model->getState('filter_order_Dir');
+        $lists['order']        = $model->getState('filter_order');
+        $lists['filter']       = $model->getSearchFilter('filter_search', '', 'string');
         $lists['filter_types'] = $sortselect;
 
         return $lists;
