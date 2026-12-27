@@ -7,7 +7,6 @@
 
 defined('_JEXEC') or die;
 
-use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
 require_once JPATH_SITE . '/components/com_jem/classes/eventroutes.class.php';
@@ -19,8 +18,7 @@ if (!$routes) {
 
 $escapeRoute = static fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $labelRoute = static fn ($key) => htmlspecialchars(Text::_('COM_JEM_GPX_' . $key), ENT_QUOTES, 'UTF-8');
-$wa = Factory::getApplication()->getDocument()->getWebAssetManager();
-$wa->registerAndUseStyle('jem.routes', 'media/com_jem/css/routes.css');
+$wa = JemHelper::loadCss('routes');
 $jemRouteMap = (int) $params->get('event_show_mapserv', 0) > 0;
 $meetingPoint = !empty($this->item->locid) && !empty($this->item->user_has_access_venue)
     && $params->get('event_show_venue', 1) && $params->get('event_show_detailsadress', 1)
@@ -34,8 +32,8 @@ $centre = $meetingPoint ? [$this->item->latitude, $this->item->longitude] : $rou
     <?php if ($jemRouteMap) : ?>
         <?php
         $canvas = JemOutput::osmMapCanvas($centre[0], $centre[1], '420px', 14, '', 'jr-map');
-        $wa->registerAndUseScript('jem.routepoints', 'media/com_jem/js/routepoints.js', [], ['defer' => true]);
-        $wa->registerAndUseScript('jem.routes', 'media/com_jem/js/routes.js', [], ['defer' => true], ['jem.osm-map', 'jem.routepoints']);
+        $wa->registerAndUseScript('jem.routepoints', 'media/com_jem/js/routepoints.js', ['version' => (string) filemtime(JPATH_ROOT . '/media/com_jem/js/routepoints.js')], ['defer' => true]);
+        $wa->registerAndUseScript('jem.routes', 'media/com_jem/js/routes.js', ['version' => (string) filemtime(JPATH_ROOT . '/media/com_jem/js/routes.js')], ['defer' => true], ['jem.osm-map', 'jem.routepoints']);
         $mapData = ['routes' => $routes, 'meeting' => $meetingPoint];
         foreach (['START','END','LOOP','MEETING'] as $label) {
             $mapData[$label] = Text::_('COM_JEM_GPX_' . $label);

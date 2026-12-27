@@ -28,7 +28,10 @@
     display: flex; flex-wrap: wrap; align-items: center; gap: .25rem;
 }
 .jem-routes .jr-bar { padding: .35rem; gap: .4rem .8rem; border: 1px solid var(--border-color,#bdcbd8); border-radius: .45rem; }
-.jem-routes .jr-bar .btn { display: grid; place-items: center; width: 2.15rem; height: 2.15rem; padding: 0; }
+.jem-routes .jr-bar .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: .3rem;
+    min-width: 2.15rem; width: auto; height: 2.15rem; padding: 0 .4rem; margin: 0;
+}
 .jem-routes .jr-bar svg { pointer-events: none; }
 .jem-routes .jr-bar [draggable=true] { cursor: grab; }
 .jem-routes .jr-bar .form-select { width: 6rem; height: 2.15rem; padding-block: 0; padding-inline: .5rem 1.8rem; font-size: .9rem; }
@@ -38,9 +41,54 @@
 .jem-routes .jr-notice:not(:empty), .jem-routes [data-warning] { display: block; padding-block: .25rem; }
 .jem-routes [data-warning] { font-weight: 600; }
 .jem-routes .jr-terrain, .jem-routes .jr-help, .jem-routes [data-map] { margin-block: .5rem; }
-.jem-routes .jr-km { display: grid; place-items: center; background: #173c60; color: #fff; border: 2px solid #fff;
-    border-radius: .4rem; font: bold 12px/1 system-ui,sans-serif; box-shadow: 0 1px 5px #0005; min-width: max-content; }
 .jem-routes .jr-active { background: #db5e00; }
 .jem-routes button[aria-pressed=true] { background: #174e84; color: white; }
 .jem-routes svg[data-profile] { width: 100%; background: repeating-linear-gradient(0deg,transparent 0 24%,#848e9c33 24% 25%); }
 .jem-routes .jr-card > header { align-items: center; margin-top: 0; }
+
+/* Scope the editor layout to a route card, including Joomla forms with full-width labels. */
+.jem-routes .jr-toolbar-header, .jem-routes .jr-preview {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .8rem;
+    margin-block: .6rem; font-size: .9rem;
+}
+.jem-routes .jr-toolbar-header [data-hint] { flex: 1 1 16rem; }
+.jem-routes .jr-bar .jr-cluster { flex: 0 1 auto; max-width: 100%; }
+.jem-routes .jr-cluster:last-child { margin-inline-start: auto; }
+.jem-routes .jr-bar .jr-number { display: inline-flex; width: auto; align-items: center; flex-wrap: nowrap; }
+.jem-routes .jr-bar .btn:disabled { opacity: .38; }
+.jem-routes .jr-bar .btn[aria-pressed=true] { background: #174e84; border-color: #174e84; color: white; }
+.jem-routes .jr-full { grid-column: 1 / -1; }
+.jem-routes .jr-style { grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); align-items: end; }
+.jem-routes .jr-style .form-control-color { height: 2.4rem; width: 100%; }
+.jem-routes [data-mode=draw] .jr-map, .jem-routes [data-mode=waypoint] .jr-map,
+.jem-routes [data-mode=km_pin] .jr-map { cursor: crosshair; }
+.jem-routes .jr-expanded .jr-map { height: clamp(20rem,68vh,52rem); }
+.jem-routes .jr-inspector { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,23rem),1fr)); gap: .75rem; margin-top: .75rem; }
+.jem-routes .jr-inspector > * { min-width: 0; border: 1px solid var(--border-color,#bdcbd8); padding: .8rem; border-radius: .5rem; margin: 0; }
+.jem-routes .jr-inspector svg[data-profile] { display: block; cursor: crosshair; margin-block: .5rem; max-height: 12rem; }
+.jem-routes .jr-inspector small { display: block; }
+.jem-routes .jr-point label:first-child { flex-basis: 100%; }
+.jem-routes .jr-point .form-select, .jem-routes .jr-point .form-control { width: 100%; }
+.jem-routes .jr-preview [data-act=clear] { margin-inline-start: auto; }
+.jem-routes .jr-badge { display: flex; align-items: center; justify-content: center; }
+.jem-routes .jr-label {
+    display: inline-flex; flex: none; align-items: center; gap: .25rem; padding: .3rem .5rem;
+    background: #104581; color: white; border: 2px solid white; border-radius: 2rem;
+    white-space: nowrap; font: bold 12px/1.1 system-ui,sans-serif; box-shadow: 0 1px 5px #0005;
+}
+.jem-routes .jr-label span { max-width: 10rem; overflow: hidden; text-overflow: ellipsis; }
+.jem-routes .jr-label small { font-size: 11px; font-weight: normal; color: inherit; }
+.jem-routes .jr-label.jr-rect { border-radius: .3rem; }
+.jem-routes .jr-label.jr-compact { border-radius: .25rem; padding: .15rem .3rem; font-size: 11px; }
+.jem-routes .jr-up { background-color: #9c3d0f; }
+.jem-routes .jr-down { background-color: #00647d; }
+.jem-routes .jr-other { background-color: #684497; }
+.jem-routes .jr-preview-pin .jr-label { border-style: dashed; }
+.jem-routes .jr-saved-pin .jr-label { outline: 2px solid #007466; }
+.jem-routes .jr-selected .jr-label, .jem-routes .jr-node.jr-active { outline: 3px solid #ffab1b; }
+@media (max-width: 780px) {
+    .jem-routes .jr-bar .btn span { display: none; }
+    .jem-routes .jr-bar .btn { min-width: 2.5rem; height: 2.5rem; }
+    .jem-routes .jr-bar .jr-cluster { margin-inline-start: 0; }
+    .jem-routes .jr-label span { max-width: 7rem; }
+}

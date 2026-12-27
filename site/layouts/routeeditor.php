@@ -22,23 +22,29 @@ $eventId = (int) ($this->item->id ?? 0);
 $existing = JemEventRoutes::editing($eventId);
 $library = JemEventRoutes::library();
 $defaults = JemEventRoutes::defaults();
-$wa = $app->getDocument()->getWebAssetManager();
-$wa->registerAndUseStyle('jem.routes', 'media/com_jem/css/routes.css');
-$wa->registerAndUseScript('jem.routepoints', 'media/com_jem/js/routepoints.js', [], ['defer' => true]);
-$wa->registerAndUseScript('jem.routeeditor', 'media/com_jem/js/routeeditor.js', [], ['defer' => true], ['jem.routepoints']);
+$wa = JemHelper::loadCss('routes');
+$wa->registerAndUseScript('jem.routepoints', 'media/com_jem/js/routepoints.js', ['version' => (string) filemtime(JPATH_ROOT . '/media/com_jem/js/routepoints.js')], ['defer' => true]);
+$wa->registerAndUseScript('jem.routeeditor', 'media/com_jem/js/routeeditor.js', ['version' => (string) filemtime(JPATH_ROOT . '/media/com_jem/js/routeeditor.js')], ['defer' => true], ['jem.routepoints']);
 $escape = static fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $t = static fn ($key) => htmlspecialchars(Text::_('COM_JEM_GPX_' . $key), ENT_QUOTES, 'UTF-8');
 $words = [];
 foreach ([
     'INVALID', 'POINT', 'QUESTION', 'REPLACE', 'LIMIT', 'LOADING', 'UNSAVED', 'SEGMENT', 'WAYPOINT',
     'KM_DUPLICATE', 'KM_EMPTY', 'KM_FULL', 'KM_PLACE', 'KM_ADDED', 'NO_HEIGHT',
+    'MOVE_HELP', 'MODIFY_HELP', 'TRACE_HELP', 'POI_HELP', 'CONFIRM_SEGMENT', 'SELECT', 'PREVIEWS',
+    'SAVE_PREVIEW', 'APPLY', 'SHORT', 'MOVED', 'PARTIAL', 'NO_MARKERS', 'PEAK', 'VALLEY', 'LOW', 'HIGH',
+    'UP', 'DOWN', 'KM_PREVIEW', 'EDIT_ONLY',
 ] as $key) {
     $words[$key] = Text::_('COM_JEM_GPX_' . $key);
 }
 $levels = HTMLHelper::_('access.assetgroups');
 $icons = [
+    'MODIFY' => 'M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4',
+    'DELETE' => 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+    'DELETE_SEGMENT' => 'M3 19 10 5M14 19l7-14M9 10l6 5M9 15l6-5',
+    'STYLE' => 'M3 6h7m4 0h7M3 12h2m4 0h12M3 18h11m4 0h3M10 4h4v4h-4zM5 10h4v4H5zM14 16h4v4h-4z',
     'STOP' => 'M5 10V6a1.5 1.5 0 0 1 3 0v5-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6l2-3q3-2 2 2l-4 9H9L5 14Z',
-    'DRAW' => 'M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4',
+    'DRAW' => 'M3 19 10 5l5 8M14 18h8m-4-4v8M2 19h2M9 5h2',
     'SEGMENT' => 'M2 19l6-8 3 2M14 9l4-5M18 13v8M14 17h8',
     'WAYPOINT' => 'M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13ZM9 9h6m-3-3v6',
     'KM_AUTO' => 'M5 12h14M12 5v14',
@@ -53,6 +59,8 @@ $icons = [
     'SAVEFILE' => 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
 ];
 $config = [
+    'maxSegments' => JemGpx::MAX_SEGMENTS,
+    'libraryStyles' => array_column($library, 'style', 'id'),
     'maxPoints' => JemGpx::MAX_POINTS, 'maxWaypoints' => JemGpx::MAX_WAYPOINTS,
     'event' => $eventId, 'existing' => $existing, 'defaults' => $defaults, 'token' => Session::getFormToken(),
     'words' => $words, 'max' => JemEventRoutes::MAX_ROUTES, 'assets' => Uri::root(true) . '/media/com_jem/',
@@ -102,11 +110,20 @@ echo HTMLHelper::_('uitab.addTab', $app->isClient('administrator') ? 'myTab' : '
                 <small><?= $t('HELP') ?></small>
             </details>
             <div data-panel hidden>
+                <div class="jr-toolbar-header">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-act="toggle" aria-expanded="true">
+                        <?= $t('TOGGLE') ?>
+                    </button>
+                    <strong data-mode></strong>
+                    <span data-hint></span>
+                    <output data-distance></output>
+                </div>
                 <div class="jr-bar" role="group" aria-label="<?= $t('TOOLS') ?>">
                     <?php foreach ([
-                        ['STOP', 'DRAW', 'SEGMENT', 'WAYPOINT'],
+                        ['STOP', 'MODIFY', 'DRAW', 'SEGMENT', 'WAYPOINT'],
+                        ['DELETE', 'DELETE_SEGMENT'],
                         ['KM_AUTO', 'KM_PIN'],
-                        ['LOW', 'HIGH', 'PEAKS', 'VALLEYS'],
+                        ['LOW', 'HIGH', 'PEAKS', 'VALLEYS', 'STYLE'],
                         ['UNDO', 'REDO', 'FIT', 'SAVEFILE'],
                     ] as $group) : ?>
                         <div class="jr-cluster">
@@ -122,38 +139,85 @@ echo HTMLHelper::_('uitab.addTab', $app->isClient('administrator') ? 'myTab' : '
                                         <input type="text" inputmode="numeric" class="form-control" data-km maxlength="5" value="1" aria-label="<?= $t('KM_NUMBER') ?>">
                                     </label>
                                 <?php endif; ?>
-                                <button type="button" class="btn btn-sm btn-outline-primary" data-act="<?= strtolower($action) ?>"
-                                    title="<?= $t($action) ?>" aria-label="<?= $t($action) ?>"
-                                    <?php if ($group[0] === 'LOW') : ?>data-terrain="<?= strtolower($action) ?>" aria-pressed="false"<?php endif; ?>
+                                <?php $label = ['STOP' => 'MOVE', 'KM_AUTO' => 'KM_PREVIEW'][$action] ?? $action; ?>
+                                <button type="button" class="btn btn-sm <?= $group[0] === 'DELETE' ? 'btn-outline-danger' : 'btn-outline-primary' ?>"
+                                    data-act="<?= strtolower($action) ?>" title="<?= $t($label) ?>" aria-label="<?= $t($label) ?>"
+                                    <?php if ($group[0] === 'LOW' && $action !== 'STYLE') : ?>data-terrain="<?= strtolower($action) ?>" aria-pressed="false"<?php endif; ?>
                                     <?php if (in_array($action, ['KM_PIN', 'WAYPOINT'], true)) : ?>draggable="true"<?php endif; ?>>
                                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <path d="<?= $icons[$action] ?>"/>
                                     </svg>
+                                    <?php if (in_array($action, ['STOP', 'MODIFY', 'DRAW', 'STYLE'], true)) : ?>
+                                        <span><?= $t($action === 'DRAW' ? 'TRACE' : $label) ?></span>
+                                    <?php endif; ?>
                                 </button>
                             <?php endforeach; ?>
                         </div>
                     <?php endforeach; ?>
-                    <output data-distance></output>
-                    <small data-height-note></small>
+                </div>
+                <div class="jr-fields jr-style" data-style hidden>
+                    <label><?= $t('SHAPE') ?>
+                        <select class="form-select" data-field="marker_shape">
+                            <?php foreach (JemEventRoutes::MARKER_SHAPES as $shape) : ?>
+                                <option value="<?= $shape ?>"><?= $t(strtoupper($shape) . '_BADGE') ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <?php foreach (['peak_icon', 'valley_icon', 'km_icon'] as $icon) : ?>
+                        <label><?= $t(strtoupper($icon)) ?>
+                            <select class="form-select" data-field="<?= $icon ?>">
+                                <?php foreach (JemEventRoutes::MARKER_SYMBOLS as $symbol) : ?>
+                                    <option value="<?= $symbol ?>"><?= $t('SYMBOL_' . strtoupper($symbol)) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                    <?php endforeach; ?>
+                    <label><?= $t('KM_COLOUR') ?><input type="color" class="form-control form-control-color" data-field="km_colour"></label>
+                    <label><input type="checkbox" data-field="km_height"> <?= $t('KM_HEIGHT') ?></label>
+                    <small class="jr-full"><?= $t('STYLE_HELP') ?></small>
                 </div>
                 <div class="jr-notice" role="status" data-notice></div>
                 <small data-warning hidden><?= $t('CHANGED') ?></small>
                 <div class="jr-map" data-map></div>
+                <div class="jr-preview">
+                    <span><?= $t('MARKERS') ?> <output data-count></output></span>
+                    <span><?= $t('PREVIEWS') ?> <output data-preview-count></output></span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-act="clear"><?= $t('HIDE_LAYERS') ?></button>
+                    <button type="button" class="btn btn-sm btn-outline-success" data-act="save"><?= $t('SAVE_PREVIEWS') ?></button>
+                </div>
+                <small><?= $t('PREVIEW_NOTE') ?></small>
+                <div class="jr-inspector">
+                    <section>
+                        <strong><?= $t('PROFILE') ?></strong>
+                        <output data-stats></output>
+                        <svg data-profile role="img" aria-label="<?= $t('PROFILE') ?>" viewBox="0 0 600 130"></svg>
+                        <small data-height-note></small>
+                        <small data-chart-help><?= $t('CHART_HELP') ?></small>
+                    </section>
+                    <div class="jr-tools jr-point">
+                        <label><?= $t('POINT') ?><select class="form-select" data-point></select></label>
+                        <?php foreach (['LAT','LNG','ALT','LABEL'] as $field) : ?>
+                            <label><?= $t($field) ?><input class="form-control" data-coordinate="<?= $field ?>" maxlength="<?= $field === 'LABEL' ? 100 : 18 ?>"></label>
+                        <?php endforeach; ?>
+                        <label hidden><?= $t('SYMBOL') ?>
+                            <select class="form-select" data-symbol>
+                                <?php foreach (JemEventRoutes::MARKER_SYMBOLS as $symbol) : ?>
+                                    <option value="<?= $symbol ?>"><?= $t('SYMBOL_' . strtoupper($symbol)) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <?php foreach (['ADDPOINT','APPLY'] as $action) : ?>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-act="<?= strtolower($action) ?>"><?= $t($action) ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
                 <details class="jr-help">
                     <summary><?= $t('TOOL_HELP') ?></summary>
                     <p><?= $t('HELPDRAW') ?></p>
+                    <p><?= $t('EDIT_ONLY') ?></p>
                     <p><?= $t('KM_HELP') ?></p>
                 </details>
-                <div class="jr-tools jr-point">
-                    <label><?= $t('POINT') ?><select class="form-select" data-point></select></label>
-                    <?php foreach (['LAT','LNG','ALT','LABEL'] as $field) : ?>
-                        <label><?= $t($field) ?><input class="form-control" data-coordinate="<?= $field ?>" maxlength="<?= $field === 'LABEL' ? 100 : 18 ?>"></label>
-                    <?php endforeach; ?>
-                    <?php foreach (['ADDPOINT','APPLY','DELETE'] as $action) : ?>
-                        <button type="button" class="btn btn-sm btn-outline-primary" data-act="<?= strtolower($action) ?>"><?= $t($action) ?></button>
-                    <?php endforeach; ?>
-                </div>
             </div>
             <div class="jr-fields">
                 <?php foreach (['access' => 'ACCESS', 'download_access' => 'DACCESS'] as $name => $label) : ?>

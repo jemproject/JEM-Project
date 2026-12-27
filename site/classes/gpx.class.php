@@ -11,6 +11,7 @@ defined('_JEXEC') or die;
 final class JemGpx
 {
     public const MAX_BYTES = 2097152;
+    public const MAX_SEGMENTS = 128;
     public const MAX_POINTS = 20000;
     public const MAX_WAYPOINTS = 100;
     private const NS = 'http://www.topografix.com/GPX/1/1';
@@ -60,7 +61,7 @@ final class JemGpx
                 $stack[] = $reader->namespaceURI === $ns ? $name : '-';
                 $path = implode('/', $stack);
                 if ($path === 'gpx/trk/trkseg' || $path === 'gpx/rte') {
-                    self::check(count($segments) < 128);
+                    self::check(count($segments) < self::MAX_SEGMENTS);
                     $segments[] = [];
                 } elseif (in_array($path, $paths, true)) {
                     self::check(++$points <= self::MAX_POINTS);
@@ -75,6 +76,12 @@ final class JemGpx
                         $segments[$index][] = $xy;
                         $point = &$segments[$index][array_key_last($segments[$index])];
                     }
+                } elseif ($path === 'gpx/wpt/ele') {
+                    // Keep the original [lat, lon, name] prefix for existing route snapshots.
+                    $point[3] = self::number(trim($reader->readString()), 12000);
+                } elseif ($path === 'gpx/wpt/sym') {
+                    $point[3] ??= null;
+                    $point[4] = mb_substr(trim($reader->readString()), 0, 100);
                 } elseif ($path === 'gpx/wpt/name') {
                     $point[2] = mb_substr(trim($reader->readString()), 0, 100);
                 } elseif ($path === $paths[0] . '/ele' || $path === $paths[1] . '/ele') {
@@ -140,7 +147,7 @@ final class JemGpx
     {
         $segments = $geometry['segments'] ?? null;
         $waypoints = $geometry['waypoints'] ?? [];
-        self::check(is_array($segments) && count($segments) <= 128 && is_array($waypoints)
+        self::check(is_array($segments) && count($segments) <= self::MAX_SEGMENTS && is_array($waypoints)
             && count($waypoints) <= self::MAX_WAYPOINTS);
         $writer = new XMLWriter();
         $writer->openMemory();
@@ -155,12 +162,16 @@ final class JemGpx
             foreach (['lat' => 90, 'lon' => 180] as $attr => $limit) {
                 $writer->writeAttribute($attr, sprintf('%.7F', self::number($p[$attr === 'lat' ? 0 : 1] ?? null, $limit)));
             }
-            if (isset($p[2])) {
-                if ($tag === 'wpt') {
-                    self::check(is_string($p[2]));
-                    $writer->writeElement('name', mb_substr($p[2], 0, 100));
-                } else {
-                    $writer->writeElement('ele', sprintf('%.2F', self::number($p[2], 12000)));
+            $height = $tag === 'wpt' ? 3 : 2;
+            if (isset($p[$height])) {
+                $writer->writeElement('ele', sprintf('%.2F', self::number($p[$height], 12000)));
+            }
+            if ($tag === 'wpt') {
+                foreach ([2 => 'name', 4 => 'sym'] as $index => $element) {
+                    if (isset($p[$index])) {
+                        self::check(is_string($p[$index]));
+                        $writer->writeElement($element, mb_substr($p[$index], 0, 100));
+                    }
                 }
             }
             $writer->endElement();

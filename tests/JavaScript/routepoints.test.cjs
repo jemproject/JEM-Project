@@ -58,3 +58,22 @@ test('no extrema inferred across missing altitudes or segment boundaries', () =>
     assert.equal(peaks.length + valleys.length, 0);
     for (const list of Object.values(terrain(route.segments))) assert.equal(list.length, 0);
 });
+
+test('milestones use local samples, including zero and missing elevations', () => {
+    const drawing = {segments: [[[0,0,-10], [2,0,10], [4,0]], [[10,0], [11,0,20]]], waypoints: []};
+    const markers = milestones(drawing, 1, distance, 10);
+    assert.deepEqual(Array.from(markers, p => p[3]), [0, 10, undefined, undefined, 20]);
+});
+
+test('overlapping extrema are saved once without altering the track', () => {
+    const track = [[0,0,1], [1,1,7], [2,2,0], [3,3,2]];
+    const opts = {peak_icon:'Star', valley_icon:'Valley'};
+    const selected = ['peaks','valleys','low','high'];
+    const names = {PEAK:'Peak', VALLEY:'Valley'};
+    const list = window.JemRoutePoints.extrema(terrain([track]), selected, [], opts, names);
+    assert.equal(list.length, 2);
+    assert.deepEqual([...list[0]], [1,1,'Peak 7 m',7,'Star']);
+    assert.deepEqual([...list[1]], [2,2,'Valley 0 m',0,'Valley']);
+    assert.equal(window.JemRoutePoints.extrema(terrain([track]), selected, list, opts, names).length, 0);
+    assert.deepEqual(track[1], [1,1,7]);
+});

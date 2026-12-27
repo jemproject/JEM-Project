@@ -20,6 +20,26 @@ final class JemEventRoutes
 {
     public const MAX_ROUTES = 8;
 
+    public const MARKER_SYMBOLS = ['Summit', 'Valley', 'Flag', 'Waypoint', 'Dot', 'Star', 'Number'];
+    public const MARKER_SHAPES = ['round', 'rect', 'compact'];
+
+    /** Presentation settings live in the existing route JSON, separate from the GPX source. */
+    public static function markerSettings(array $values): array
+    {
+        $settings = [
+            'marker_shape' => in_array($values['marker_shape'] ?? '', self::MARKER_SHAPES, true)
+                ? $values['marker_shape'] : 'round',
+            'km_colour' => is_string($values['km_colour'] ?? null) && preg_match('/^#[a-f0-9]{6}$/iD', $values['km_colour'])
+                ? $values['km_colour'] : '#104581',
+            'km_height' => (int) in_array($values['km_height'] ?? 1, [1, '1', true], true),
+        ];
+        foreach (['peak_icon' => 'Summit', 'valley_icon' => 'Valley', 'km_icon' => 'Flag'] as $field => $default) {
+            $settings[$field] = in_array($values[$field] ?? '', self::MARKER_SYMBOLS, true) ? $values[$field] : $default;
+        }
+
+        return $settings;
+    }
+
     public static function enabled(): bool
     {
         return JemFeaturePolicy::current()->isAdvanced();
@@ -38,15 +58,21 @@ final class JemEventRoutes
                 "SELECT id FROM #__viewlevels WHERE title = 'Registered' OR id = 2 ORDER BY (title = 'Registered') DESC LIMIT 1"
             )->loadResult() ?: -1,
             'colour' => '#1557b0', 'difficulty' => '', 'duration' => '',
-        ];
+        ] + self::markerSettings([]);
     }
 
     public static function library(): array
     {
         $uid = (int) Factory::getApplication()->getIdentity()->id;
 
-        return $uid ? self::db()->setQuery('SELECT id, title FROM #__jem_event_routes WHERE event_id = 0'
+        $items = $uid ? self::db()->setQuery('SELECT id, title, settings FROM #__jem_event_routes WHERE event_id = 0'
             . ' AND created_by = ' . $uid . ' ORDER BY title, id')->loadAssocList() : [];
+        foreach ($items as &$item) {
+            $item['style'] = self::markerSettings((array) json_decode($item['settings'], true));
+            unset($item['settings']);
+        }
+
+        return $items;
     }
 
     public static function editing(int $eventId): array
@@ -83,6 +109,20 @@ final class JemEventRoutes
             . ' AND event_id = ' . $eventId . ($eventId ? '' : ' AND created_by = ' . $uid))->loadObject();
         if (!$uid || !$row) {
             throw new InvalidArgumentException('COM_JEM_GPX_INVALID');
+        }
+
+        // Earlier snapshots did not retain waypoint elevation or symbols. Recover those
+        // fields from the owner's original on edit without rewriting the uploaded file.
+        $geometry = json_decode($row->geometry, true);
+        if (!empty($geometry['waypoints']) && max(array_map('count', $geometry['waypoints'])) === 3) {
+            $xml = base64_decode($row->original, true);
+            if ($xml !== false && (str_contains($xml, 'ele>') || str_contains($xml, 'sym>'))) {
+                try {
+                    $row->geometry = json_encode(JemGpx::parse($xml), JSON_THROW_ON_ERROR);
+                } catch (InvalidArgumentException | JsonException $e) {
+                    // A legacy upload can contain unsupported metadata. Keep its saved geometry.
+                }
+            }
         }
 
         return $row;
@@ -190,6 +230,7 @@ final class JemEventRoutes
                 throw new InvalidArgumentException(Text::_('COM_JEM_GPX_INVALID'));
             }
             $options['colour'] = $change['colour'];
+            $options = self::markerSettings($change) + $options;
             $row = (object) ['id' => $id, 'event_id' => $eventId, 'title' => $title, 'settings' => json_encode($options, JSON_THROW_ON_ERROR)];
             try {
                 $xml = null;

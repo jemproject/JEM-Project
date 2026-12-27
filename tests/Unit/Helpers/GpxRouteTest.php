@@ -31,6 +31,44 @@ final class GpxRouteTest extends TestCase
         self::assertEquals(['low'=>100, 'high'=>900, 'ascent'=>20, 'descent'=>20], $route['elevation']);
     }
 
+    public function testWaypointMetadataSurvivesEditingAndExport(): void
+    {
+        $segments = [[[0, 0, 10], [0, 1, 25]]];
+        $waypoints = [
+            [0, 0, 'Summit & view', 10.25, 'Summit'],
+            [0, 0.1, 'Below sea level', -3, 'Valley'],
+            [0, 0.2, 'KM 1', 0, 'Flag'],
+            [0, 0.3, 'Water', null, 'Drinking Water'],
+            [0, 0.4, 'Legacy'],
+        ];
+        $xml = JemGpx::encode(compact('segments', 'waypoints'), 'Demo');
+        self::assertStringContainsString('<ele>10.25</ele><name>Summit &amp; view</name><sym>Summit</sym>', $xml);
+        foreach ([$xml, str_replace(['version="1.1"', 'GPX/1/1'], ['version="1.0"', 'GPX/1/0'], $xml)] as $file) {
+            $route = JemGpx::parse($file);
+            self::assertEquals($waypoints, $route['waypoints']);
+            self::assertSame(15.0, $route['elevation']['ascent']);
+        }
+    }
+
+    public function testMarkerStylePreservesOnlySupportedPresentationValues(): void
+    {
+        $settings = JemEventRoutes::markerSettings([
+            'marker_shape' => 'compact', 'km_colour' => '#fF9812', 'km_height' => '0',
+            'peak_icon' => 'Star', 'valley_icon' => 'Unsupported', 'km_icon' => ['Flag'],
+            'download' => 1,
+        ]);
+        self::assertSame('compact', $settings['marker_shape']);
+        self::assertSame('#fF9812', $settings['km_colour']);
+        self::assertSame(0, $settings['km_height']);
+        self::assertSame('Star', $settings['peak_icon']);
+        self::assertSame('Valley', $settings['valley_icon']);
+        self::assertSame('Flag', $settings['km_icon']);
+        self::assertArrayNotHasKey('download', $settings);
+        self::assertSame(JemEventRoutes::markerSettings([]), JemEventRoutes::markerSettings([
+            'km_colour' => 'red', 'marker_shape' => 'unknown',
+        ]));
+    }
+
     public function testRoutePointsAndIncompleteElevation(): void
     {
         $doc = self::HEAD . '<rte><rtept lat="0" lon="0"/><rtept lat="0" lon="1"><ele>100</ele></rtept>'
@@ -45,6 +83,8 @@ final class GpxRouteTest extends TestCase
 
     public static function invalidFiles(): iterable
     {
+        yield 'invalid waypoint elevation' => [self::HEAD . '<wpt lat="0" lon="0"><ele>12001</ele></wpt>'
+            . '<rte><rtept lat="0" lon="0"/><rtept lat="0" lon="1"/></rte></gpx>'];
         yield 'non GPX' => ['<events/>'];
         yield 'incomplete XML' => [self::HEAD . '<trk>'];
         yield 'DTD' => ['<!DOCTYPE gpx>' . self::HEAD . '</gpx>'];

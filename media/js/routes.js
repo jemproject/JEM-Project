@@ -47,8 +47,11 @@
             const tools = window.JemRoutePoints;
             route.waypoints.forEach(p => {
                 const km = tools.kilometre(p[2]);
-                if (km) L.marker(p.slice(0, 2), {title: p[2], icon: tools.badge(km)}).addTo(layer);
-                else marker(layer, p, p[2] || route.title, '#8e44ad');
+                if (km || p[4] || Number.isFinite(p[3])) {
+                    L.marker(p.slice(0, 2), {title: p[2], icon: tools.badge(p, route)}).addTo(layer);
+                } else {
+                    marker(layer, p, p[2] || route.title, '#8e44ad');
+                }
             });
             const controls = root.querySelector('[data-heights="' + i + '"]');
             if (controls) tools.bindTerrain(controls, route.segments, layer);

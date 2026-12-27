@@ -23,7 +23,13 @@ window.JemRoutePoints = (() => {
                         const fraction = (km * 1000 - metres) / length;
                         const delta = ((b[1] - a[1] + 540) % 360) - 180;
                         const lng = ((a[1] + fraction * delta + 540) % 360) - 180;
-                        result.push([a[0] + fraction * (b[0] - a[0]), lng, 'KM ' + km]);
+                        const marker = [a[0] + fraction * (b[0] - a[0]), lng, 'KM ' + km];
+                        if (fraction === 1 && Number.isFinite(b[2])) {
+                            marker.push(b[2]);
+                        } else if (Number.isFinite(a[2]) && Number.isFinite(b[2])) {
+                            marker.push(Math.round((a[2] + fraction * (b[2] - a[2])) * 100) / 100);
+                        }
+                        result.push(marker);
                     }
                     km += step;
                 }
@@ -52,6 +58,30 @@ window.JemRoutePoints = (() => {
             }
         }
         return {low: low ? [low] : [], high: high ? [high] : [], peaks, valleys};
+    }
+
+    // A summit can also be the maximum. Deduplicate after GPX coordinate rounding.
+    function extrema(values, enabled, saved, style, words, limit = 100) {
+        const location = p => p[0].toFixed(7) + ',' + p[1].toFixed(7);
+        const used = new Set(saved.filter(p => !kilometre(p[2]) && Number.isFinite(p[3]))
+            .map(p => location(p) + ':' + p[2]));
+        const seen = new Set();
+        const result = [];
+        for (const key of ['peaks', 'valleys', 'high', 'low']) {
+            if (!enabled.includes(key)) continue;
+            const symbol = ['peaks', 'high'].includes(key) ? style.peak_icon : style.valley_icon;
+            for (const point of values[key]) {
+                const xy = location(point);
+                if (seen.has(xy)) continue;
+                seen.add(xy);
+                const name = words[{peaks:'PEAK', valleys:'VALLEY', high:'HIGH', low:'LOW'}[key]]
+                    + ' ' + Math.round(point[2]) + ' m';
+                if (used.has(xy + ':' + name)) continue;
+                if (result.length >= limit) return null;
+                result.push([point[0], point[1], name, point[2], symbol]);
+            }
+        }
+        return result;
     }
 
     function bindTerrain(box, segments, layer) {
@@ -90,11 +120,34 @@ window.JemRoutePoints = (() => {
         return !!values.low.length;
     }
 
-    function badge(km) {
+    // Only text nodes reach Leaflet, including for third-party GPX symbols and labels.
+    function badge(point, style, state = '') {
+        const km = kilometre(point[2]);
         const label = document.createElement('span');
-        label.textContent = km;
-        return L.divIcon({className: 'jr-km', html: label, iconSize: [28, 24]});
+        const icons = {Summit:'▲', Valley:'▼', Flag:'⚑', Waypoint:'◆', Dot:'●', Star:'★', Number:''};
+        const symbol = point[4] || (km ? style.km_icon || 'Flag' : 'Waypoint');
+        const icon = Object.hasOwn(icons, symbol) ? icons[symbol] : icons.Waypoint;
+        const shape = ['compact', 'rect'].includes(style.marker_shape) ? style.marker_shape : 'round';
+        label.className = 'jr-label jr-' + shape;
+        if (km && /^#[a-f0-9]{6}$/i.test(style.km_colour)) {
+            label.style.backgroundColor = style.km_colour;
+            const [r, g, b] = style.km_colour.slice(1).match(/../g).map(v => parseInt(v, 16));
+            label.style.color = r * .299 + g * .587 + b * .114 > 150 ? '#102235' : '#fff';
+        } else if (!km) {
+            label.classList.add(symbol === 'Summit' ? 'jr-up' : symbol === 'Valley' ? 'jr-down' : 'jr-other');
+        }
+        const text = document.createElement('span');
+        text.textContent = point[2] || '';
+        label.append(icon, text);
+        if (Number.isFinite(point[3]) && (!km || Number(style.km_height ?? 1))
+            && !text.textContent.endsWith(' ' + Math.round(point[3]) + ' m')) {
+            const height = document.createElement('small');
+            height.textContent = Math.round(point[3]) + ' m';
+            label.append(height);
+        }
+        const y = symbol === 'Summit' ? 34 : symbol === 'Valley' ? -12 : 12;
+        return L.divIcon({className: 'jr-badge ' + state, html: label, iconSize: [32, 24], iconAnchor: [16, y]});
     }
 
-    return {kilometre, milestones, terrain, bindTerrain, badge};
+    return {kilometre, milestones, terrain, extrema, bindTerrain, badge};
 })();
