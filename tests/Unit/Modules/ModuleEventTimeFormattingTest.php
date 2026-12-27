@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Joomla\CMS\Language\Text;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -39,6 +40,7 @@ final class ModuleEventTimeFormattingTest extends TestCase
     {
         date_default_timezone_set($zone);
         $today = new DateTimeImmutable('today');
+        JemHelper::$joomlaDate = $today->format('Y-m-d');
         foreach ([-7, -1, 0, 1, 7] as $offset) {
             $date = $today->modify(sprintf('%+d days', $offset))->format('Y-m-d');
             foreach ([['10:00:00', '11:00:00'], ['00:00:00', '01:00:00'], ['22:00:00', '00:00:00']] as [$start, $end]) {
@@ -71,6 +73,7 @@ final class ModuleEventTimeFormattingTest extends TestCase
     {
         date_default_timezone_set($zone);
         $today = new DateTimeImmutable('today');
+        JemHelper::$joomlaDate = $today->format('Y-m-d');
         $date = static fn(int $offset): string => $today->modify(sprintf('%+d days', $offset))->format('Y-m-d');
         $range = '10:00:00&nbsp;-&nbsp;11:00:00';
         foreach ([null, '', $date(0)] as $endDate) {
@@ -107,6 +110,52 @@ final class ModuleEventTimeFormattingTest extends TestCase
         foreach ([1, 2] as $method) {
             self::assertSame($range, $this->render($module, $row, $method)[1], 'Open-date policy stays unchanged');
         }
+    }
+
+    /** The site date drives both relative labels and the start of an ongoing event. */
+    public function testLabelsUseTheJoomlaCalendarDay(): void
+    {
+        foreach ([
+            ['2026-12-28 23:30', 'Europe/Amsterdam'],
+            ['2026-12-29 01:30', 'America/New_York'],
+            ['2026-03-29 22:30', 'Europe/Madrid'],
+            ['2026-10-25 23:30', 'Europe/Madrid'],
+            ['2026-12-31 19:00', 'Asia/Kolkata'],
+            ['2028-03-01 05:00', 'Pacific/Honolulu'],
+        ] as [$utc, $zone]) {
+            $local = (new DateTimeImmutable($utc, new DateTimeZone('UTC')))->setTimezone(new DateTimeZone($zone));
+            JemHelper::$joomlaDate = $local->format('Y-m-d');
+            foreach (['UTC', $zone] as $serverZone) {
+                date_default_timezone_set($serverZone);
+                foreach (['wide', 'banner', 'teaser'] as $module) {
+                    $prefix = 'MOD_JEM_' . strtoupper($module) . '_';
+                    $context = "$module / $utc / $zone / $serverZone";
+                    $row = (object) ['enddates' => null, 'times' => null, 'endtimes' => null];
+                    foreach ([-2 => 'DAYS_AGO', -1 => 'YESTERDAY', 0 => 'TODAY', 1 => 'TOMORROW', 2 => 'DAYS_AHEAD'] as $offset => $key) {
+                        $row->dates = $local->modify("$offset days")->format('Y-m-d');
+                        self::assertSame($prefix . $key, $this->render($module, $row, 2)[0], $context);
+                        if (abs($offset) === 2) {
+                            self::assertSame(2, (int) Text::$lastArguments[0], $context);
+                        }
+                    }
+
+                    $row->dates = $local->modify('-1 day')->format('Y-m-d');
+                    $row->enddates = $local->modify('+1 day')->format('Y-m-d');
+                    self::assertSame($prefix . 'UNTIL', $this->render($module, $row, 1)[0], $context);
+                }
+            }
+        }
+    }
+
+    public function testTeaserDayForOverridesUsesTheSiteDate(): void
+    {
+        require_once JEM_TEST_ROOT . '/modules/mod_jem_teaser/helper.php';
+        $formatter = new ReflectionMethod(ModJemTeaserHelper::class, '_format_day');
+        $params = new TitleRenderingParams(['daymethod' => 2]);
+        JemHelper::$joomlaDate = '2026-12-29';
+        $row = (object) ['dates' => '2026-12-29', 'enddates' => null];
+        self::assertSame('MOD_JEM_TEASER_TODAY', $formatter->invokeArgs(null, [$row, &$params]));
+        self::assertSame('MOD_JEM_TEASER_YESTERDAY', $formatter->invokeArgs(null, [$row, &$params, '2026-12-30']));
     }
 
     /**

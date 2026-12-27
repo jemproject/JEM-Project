@@ -132,6 +132,8 @@ namespace Joomla\CMS\Router {
 namespace Joomla\CMS\Language {
     final class Text
     {
+        public static array $lastArguments = [];
+
         public static function _($key): string
         {
             return $key;
@@ -139,6 +141,8 @@ namespace Joomla\CMS\Language {
 
         public static function sprintf($key, ...$args): string
         {
+            self::$lastArguments = $args;
+
             return $key;
         }
     }
@@ -218,6 +222,7 @@ namespace {
         public static array $hourOffsets = [];
         public static array $minuteOffsets = [];
         public static string $hourOffsetDate = '2026-10-30';
+        public static string $joomlaDate = '2026-10-30';
 
         /**
          * Record module wiring; real date arithmetic is tested separately with Joomla's helper.
@@ -254,7 +259,7 @@ namespace {
 
         public static function getJoomlaDate(): string
         {
-            return '2026-10-30';
+            return self::$joomlaDate;
         }
 
         public static function getEventDateTimeWhere($kind, $operator, $offsetMinutes = 0): string
