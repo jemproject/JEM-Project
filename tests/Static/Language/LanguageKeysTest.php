@@ -20,7 +20,6 @@ final class LanguageKeysTest extends TestCase
             'COM_JEM_FIELD_CREATED_BY_ALIAS_DESC',
             'COM_JEM_FIELD_CREATED_BY_ALIAS_LABEL',
             'COM_JEM_GLOBAL_PARAMETERS_RECURRENCE',
-            'COM_JEM_IMAGESELECT',
         ),
         'site' => array(
             'COM_JEM_EDITEVENT_FIELD_EDITED_AT',
@@ -41,6 +40,26 @@ final class LanguageKeysTest extends TestCase
             'COM_JEM_RESERVED_PLACES_DESC',
         ),
     );
+
+    public function testModuleSettingsUseTheirOwnLanguageFiles(): void
+    {
+        $missing = [];
+        foreach (['mod_jem', 'mod_jem_jubilee'] as $module) {
+            $path = JEM_TEST_ROOT . '/modules/' . $module . '/';
+            $defined = $this->readLanguageKeys($path . 'language/en-GB/' . $module . '.ini');
+            $xml = simplexml_load_file($path . $module . '.xml');
+            self::assertInstanceOf(SimpleXMLElement::class, $xml);
+
+            foreach ($xml->xpath('//@label | //@description | //@hint | //@message | //option') as $node) {
+                $key = trim((string) $node);
+                if (str_starts_with($key, 'MOD_JEM_') && !isset($defined[$key])) {
+                    $missing[] = $module . ': ' . $key;
+                }
+            }
+        }
+
+        self::assertSame([], $missing);
+    }
 
     public function testAdminFormLanguageKeysExistOrAreInBaseline(): void
     {

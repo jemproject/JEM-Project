@@ -311,7 +311,7 @@
         <field name="datimage" type="imageselect"
             class="inputbox"
             size="40"
-            label="COM_JEM_IMAGESELECT"
+            label="COM_JEM_SELECTIMAGE"
             imagetype="events"
             description="COM_JEM_IMAGESELECT"
         />

@@ -122,7 +122,7 @@
             class="inputbox"
             size="40"
             imagetype="venues"
-            label="COM_JEM_IMAGESELECT"
+            label="COM_JEM_SELECTIMAGE"
             description="COM_JEM_IMAGESELECT"
         />
         <field name="published" type="list"
