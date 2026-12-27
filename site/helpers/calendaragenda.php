@@ -27,9 +27,9 @@ class JemCalendarAgendaHelper
         return $mode === 'agenda' ? 'agenda' : 'calendar';
     }
 
-    public static function getDayMode($params): string
+    public static function getDayMode($params, bool $useRequest = true): string
     {
-        $requested = strtolower(Factory::getApplication()->input->getCmd('mode', ''));
+        $requested = $useRequest ? strtolower(Factory::getApplication()->input->getCmd('mode', '')) : '';
         if (in_array($requested, array('list', 'timetable'), true)) {
             return $requested;
         }
@@ -79,7 +79,12 @@ class JemCalendarAgendaHelper
         $uri = clone Uri::getInstance();
         $query = $uri->getQuery(true);
         unset($query['format'], $query['tmpl'], $query['print']);
-        $query['mode'] = $nextMode;
+        unset($query['modjemcal_id'], $query['modjemcal_month'], $query['modjemcal_year']);
+        if ($view === 'day' && $nextMode === self::getDayMode($params, false)) {
+            unset($query['mode']);
+        } else {
+            $query['mode'] = $nextMode;
+        }
         $uri->setQuery($query);
         $label = Text::_($labels[$nextMode]);
         $escapedLabel = htmlspecialchars($label, ENT_QUOTES, 'UTF-8');
@@ -97,6 +102,7 @@ class JemCalendarAgendaHelper
         $current = Uri::getInstance();
         $query = $current->getQuery(true);
         unset($query['format'], $query['layout'], $query['tmpl'], $query['print']);
+        unset($query['modjemcal_id'], $query['modjemcal_month'], $query['modjemcal_year']);
 
         $calendarUri = clone $current;
         $agendaUri = clone $current;

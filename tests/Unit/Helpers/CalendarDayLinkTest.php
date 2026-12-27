@@ -31,7 +31,8 @@ final class CalendarDayLinkTest extends TestCase
                     self::assertSame($task === 'archive' ? 'archive' : null, $query['task'] ?? null);
                     self::assertSame($layout ? 'timeline' : 'default', $query['layout']);
                     self::assertSame('1', $query['timeline_days_to_show']);
-                    self::assertSame('0', $query['limitstart']);
+                    self::assertArrayNotHasKey('limitstart', $query);
+                    self::assertSame('0', $query['filter_type']);
                     self::assertSame('', $query['filter_search']);
                     self::assertSame('1', $query['jemcal']);
                     if ($scope) {

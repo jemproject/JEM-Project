@@ -80,16 +80,28 @@ $title = $the_month . '&nbsp;' . $the_year;
 # Begin calendar. Uses a real <caption>. See https://diveintomark.org/archives/2002/07/03
 $calendar .= '<table class="mod_jemcalq_calendar">' . "\n";
 
-# Month navigation links
-# use $url_base_nojs or $url_base_ajax followed by $props_prev, $props_home, or $props_next
-$navi_nojs  = '<caption class="mod_jemcalq_calendar-month caption-top" id="mod_jem_cal_' . $module->id . '_navi_nojs" style="display:' . (!$use_ajax || empty($module->in_ajax_call) ? 'table-caption' : 'none') . '">';
-$navi_nojs .= $props_prev_year ? ('<a rel="nofollow" href="' . htmlspecialchars($url_base_nojs . $props_prev_year) . '" title="' . $the_month . ' ' . $prev_year . '">&lt;&lt;</a>&nbsp;&nbsp;') : '<span' . $disabledNavigation . '>' . '&lt;&lt;&nbsp;&nbsp;' . '</span>';
-$navi_nojs .= $props_prev      ? ('<a rel="nofollow" href="' . htmlspecialchars($url_base_nojs . $props_prev) . '" title="' . $the_month_prev . ' ' . $prev_month_year . '">&lt;</a>&nbsp;&nbsp;') : '<span' . $disabledNavigation . '>' . '&lt;&nbsp;&nbsp;' . '</span>';
-$navi_nojs .= $props_home      ? ('<span class="evtq_home"><a rel="nofollow" href="' . htmlspecialchars($url_base_nojs . $props_home) . '" title="' . $the_month_today . ' ' . $today_year . '">' . $title . '</a></span>') : '<span' . $disabledNavigation . '>' . $title . '</span>';
-$navi_nojs .= $props_next      ? ('&nbsp;&nbsp;<a rel="nofollow" href="' . htmlspecialchars($url_base_nojs . $props_next) . '" title="' . $the_month_next . ' ' . $next_month_year . '">&gt;</a>') : '<span' . $disabledNavigation . '>' . '&nbsp;&nbsp;&gt;' . '</span>';
-$navi_nojs .= $props_next_year ? ('&nbsp;&nbsp;<a rel="nofollow" href="' . htmlspecialchars($url_base_nojs . $props_next_year) . '" title="' . $the_month . ' ' . $next_year . '">&gt;&gt;</a>') : '<span' . $disabledNavigation . '>' . '&nbsp;&nbsp;&gt;&gt;' . '</span>';
-$navi_nojs .= '</caption>';
-$calendar  .= $navi_nojs;
+// AJAX replaces this fallback on initial load. Its response only needs AJAX controls.
+if (!$use_ajax || empty($module->in_ajax_call)) {
+    $calendar .= '<caption class="mod_jemcalq_calendar-month caption-top" id="mod_jem_cal_' . (int) $module->id . '_navi_nojs">';
+    $calendar .= ($props_prev_year
+        ? ModJemCalHelper::navigationButton($url_base_nojs . $props_prev_year, $the_month . ' ' . $prev_year, '&lt;&lt;')
+        : '<span' . $disabledNavigation . '>&lt;&lt;</span>') . '&nbsp;&nbsp;';
+    $calendar .= $props_prev
+        ? ModJemCalHelper::navigationButton($url_base_nojs . $props_prev, $the_month_prev . ' ' . $prev_month_year, '&lt;')
+        : '<span' . $disabledNavigation . '>&lt;</span>';
+    $calendar .= '&nbsp;&nbsp;';
+    $calendar .= $props_home
+        ? ModJemCalHelper::navigationButton($url_base_nojs . $props_home, $the_month_today . ' ' . $today_year, $title)
+        : '<span' . $disabledNavigation . '>' . $title . '</span>';
+    $calendar .= '&nbsp;&nbsp;';
+    $calendar .= $props_next
+        ? ModJemCalHelper::navigationButton($url_base_nojs . $props_next, $the_month_next . ' ' . $next_month_year, '&gt;')
+        : '<span' . $disabledNavigation . '>&gt;</span>';
+    $calendar .= '&nbsp;&nbsp;' . ($props_next_year
+        ? ModJemCalHelper::navigationButton($url_base_nojs . $props_next_year, $the_month . ' ' . $next_year, '&gt;&gt;')
+        : '<span' . $disabledNavigation . '>&gt;&gt;</span>');
+    $calendar .= '</caption>';
+}
 
 if ($use_ajax) {
     $navi_ajax  = '<caption class="mod_jemcalq_calendar-month caption-top" id="mod_jem_cal_' . $module->id . '_navi_ajax" style="display:' . (empty($module->in_ajax_call) ? 'none' : 'table-caption') . '">';

@@ -10,6 +10,21 @@ require_once JEM_TEST_ROOT . '/site/helpers/calendarnavigation.php';
 /** Exercise civil-date limits independently of the database and server timezone. */
 final class CalendarNavigationTest extends TestCase
 {
+    public function testGlobalMonthLimitsRespectEventBoundsAndCalendarFallback(): void
+    {
+        $bounds = static fn ($first, $last, $past, $future, $empty = 3) =>
+            JemCalendarNavigation::bounds($first, $last, '2024-01-31', $empty, $past, $future);
+        self::assertSame(['start' => '1973-02-01', 'end' => '2079-03-31'], $bounds('1973-02-01', '2079-03-15', 0, 0));
+        self::assertSame(['start' => '2023-10-01', 'end' => '2024-02-29'], $bounds('1973-02-01', '2079-03-15', 3, 1));
+        self::assertSame(['start' => '2023-10-01', 'end' => '2079-03-31'], $bounds('1973-02-01', '2079-03-15', 3, 0));
+        self::assertSame(['start' => '1973-02-01', 'end' => '2024-02-29'], $bounds('1973-02-01', '2079-03-15', 0, 1));
+        self::assertSame(['start' => '2024-01-01', 'end' => '2024-01-31'], $bounds('2024-01-07', '2024-01-09', 3, 3));
+        $nearToday = ['start' => '2023-12-01', 'end' => '2024-02-29'];
+        self::assertSame($nearToday, $bounds('1973-01-01', '1973-04-01', 6, 6));
+        self::assertSame($nearToday, $bounds('2079-01-01', '2079-04-01', 6, 6));
+        self::assertSame($nearToday, $bounds(null, null, 1, 1, 12));
+    }
+
     /** @return iterable Named empty/visible/start-only/invalid-date boundary cases. */
     public static function windows(): iterable
     {

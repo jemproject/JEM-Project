@@ -17,6 +17,13 @@ namespace Joomla\CMS {
 namespace Joomla\CMS\Uri {
     final class Uri
     {
+        private array $query = ['modjemcal_id' => 7, 'modjemcal_month' => 9, 'modjemcal_year' => 2026];
+
+        public function delVar(string $name): void
+        {
+            unset($this->query[$name]);
+        }
+
         public static function getInstance(): self
         {
             return new self();
@@ -29,7 +36,7 @@ namespace Joomla\CMS\Uri {
 
         public function toString(): string
         {
-            return '/day';
+            return '/day' . ($this->query ? '?' . http_build_query($this->query) : '');
         }
     }
 }

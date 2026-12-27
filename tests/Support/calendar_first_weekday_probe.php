@@ -40,7 +40,12 @@ namespace Joomla\CMS\Language {
 namespace Joomla\CMS\Uri {
     final class Uri
     {
-        private array $query = ['view' => 'weekcal', 'Itemid' => 17, 'task' => 'archive'];
+        private array $query = ['view' => 'weekcal', 'Itemid' => 17, 'task' => 'archive', 'modjemcal_month' => 11];
+
+        public function delVar(string $name): void
+        {
+            unset($this->query[$name]);
+        }
 
         /** @return self Current fixture URL. */
         public static function getInstance(): self

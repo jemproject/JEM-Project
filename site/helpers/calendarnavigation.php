@@ -25,22 +25,42 @@ final class JemCalendarNavigation
      * @param string|null $last Last visible event end date (start date in start-only mode).
      * @param string $today Joomla-local civil date.
      * @param int $months Empty-calendar window; even windows put the extra month in the future.
+     * @param int $pastMonths Optional months before the current month. Zero leaves this side unlimited.
+     * @param int $futureMonths Optional months after the current month. Zero leaves this side unlimited.
      * @return array{start: string, end: string} Inclusive civil-date bounds.
      */
-    public static function bounds(?string $first, ?string $last, string $today, int $months = 3): array
-    {
-        if (self::validDate($first) && self::validDate($last) && $last >= $first) {
+    public static function bounds(
+        ?string $first,
+        ?string $last,
+        string $today,
+        int $months = 3,
+        int $pastMonths = 0,
+        int $futureMonths = 0
+    ): array {
+        // Anchor at day one so month arithmetic never skips February.
+        $current = (new DateTimeImmutable($today))->modify('first day of this month');
+        $min = $pastMonths > 0 ? $current->modify('-' . min($pastMonths, 1200) . ' months')->format('Y-m-01') : null;
+        $max = $futureMonths > 0 ? $current->modify('+' . min($futureMonths, 1200) . ' months')->format('Y-m-t') : null;
+
+        // If every event lies outside the window, use the normal empty calendar near today.
+        if (self::validDate($first) && self::validDate($last) && $last >= $first
+            && ($min === null || $last >= $min) && ($max === null || $first <= $max)) {
             $start = new DateTimeImmutable($first);
             $end = new DateTimeImmutable($last);
         } else {
             $months = max(1, min(120, $months));
             $before = intdiv($months - 1, 2);
-            $current = (new DateTimeImmutable($today))->modify('first day of this month');
             $start = $current->modify('-' . $before . ' months');
             $end = $current->modify('+' . ($months - $before - 1) . ' months');
         }
 
-        return ['start' => $start->format('Y-m-01'), 'end' => $end->format('Y-m-t')];
+        $from = $start->format('Y-m-01');
+        $to = $end->format('Y-m-t');
+
+        return [
+            'start' => $min === null ? $from : max($min, $from),
+            'end' => $max === null ? $to : min($max, $to),
+        ];
     }
 
     /**
@@ -180,6 +200,9 @@ final class JemCalendarNavigation
         // Preserve the active menu, archive, category/venue scope and layout.
         $target = new DateTimeImmutable($end < $range['start'] ? $range['start'] : $range['end']);
         $uri = clone Uri::getInstance();
+        foreach (['modjemcal_id', 'modjemcal_month', 'modjemcal_year'] as $name) {
+            $uri->delVar($name);
+        }
         if ($model === 'day') {
             $uri->setVar('id', $target->format('Ymd'));
         } elseif ($model === 'weekcal') {

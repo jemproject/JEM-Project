@@ -30,9 +30,11 @@ final class JemCalendarDayLink
         if ($task === 'archive') {
             $query['task'] = 'archive';
         }
-        // Calendar layouts are not Day layouts. An explicitly selected Day layout wins.
+        // A missing offset already starts at zero. Explicit empty filters, in
+        // contrast, clear the visitor's remembered search for this date.
         $query += array('layout' => 'default', 'timeline_days_to_show' => 1,
-            'limitstart' => 0, 'filter_search' => '', 'filter_type' => 0, 'jemcal' => 1);
+            'filter_search' => '', 'filter_type' => 0, 'jemcal' => 1);
+        unset($query['modjemcal_id'], $query['modjemcal_month'], $query['modjemcal_year']);
 
         return 'index.php?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
     }

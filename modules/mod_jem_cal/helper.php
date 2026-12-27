@@ -26,6 +26,29 @@ BaseDatabaseModel::addIncludePath(JPATH_SITE.'/components/com_jem/models', 'JemM
 abstract class ModJemCalHelper extends ModuleHelper
 {
     /**
+     * A native GET button keeps month navigation usable without JavaScript.
+     * Do not publish a second set of crawlable URLs for every hosting page.
+     */
+    public static function navigationButton(string $url, string $title, string $label): string
+    {
+        $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $title = $escape(html_entity_decode($title, ENT_QUOTES, 'UTF-8'));
+        $label = $escape(html_entity_decode($label, ENT_QUOTES, 'UTF-8'));
+        // A GET submission replaces the current query. Keep repeated keys and array fields.
+        $html = '<form method="get" class="d-inline m-0">';
+        foreach (explode('&', (string) parse_url($url, PHP_URL_QUERY)) as $pair) {
+            [$key, $value] = array_pad(explode('=', $pair, 2), 2, '');
+            if ($key !== '') {
+                $html .= '<input type="hidden" name="' . $escape(urldecode($key))
+                    . '" value="' . $escape(urldecode($value)) . '">';
+            }
+        }
+
+        return $html . '<button type="submit" class="btn btn-link p-0 border-0 align-baseline text-reset"'
+            . ' title="' . $title . '" aria-label="' . $title . '">' . $label . '</button></form>';
+    }
+
+    /**
      * Get module by id
      *
      * Same as Joomla's module lookup, but checking id instead of name.
