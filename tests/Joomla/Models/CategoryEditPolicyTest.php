@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Joomla\CMS\Factory;
-use Joomla\CMS\Table\Table;
+use Joomla\CMS\Table\Nested;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Registry\Registry;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -54,7 +54,8 @@ final class CategoryEditPolicyTest extends TestCase
         $this->db->setQuery('CREATE TABLE t_jem_categories (
             id INTEGER PRIMARY KEY, parent_id INTEGER, catname TEXT, published INTEGER, created_user_id INTEGER,
             lft INTEGER, rgt INTEGER, level INTEGER, path TEXT, image TEXT, image_metadata TEXT, image_path TEXT,
-            alias TEXT, metadata TEXT, color TEXT, groupid INTEGER, custom_fields TEXT
+            alias TEXT, metadata TEXT, color TEXT, groupid INTEGER, custom_fields TEXT,
+            created_time TEXT, modified_time TEXT, title TEXT
         )')->execute();
         $tree = [
             [1, 0, 0, 11, 0], [2, 1, 1, 8, 1], [3, 2, 2, 5, 2],
@@ -65,6 +66,7 @@ final class CategoryEditPolicyTest extends TestCase
                 'id' => $id,
                 'parent_id' => $parent,
                 'catname' => 'Category ' . $id,
+                'alias' => 'category-' . $id,
                 'published' => $id === 3 ? 0 : 1,
                 'lft' => $lft,
                 'rgt' => $rgt,
@@ -100,6 +102,13 @@ final class CategoryEditPolicyTest extends TestCase
             public function __construct(private object $user)
             {
                 $this->input = new \Joomla\Input\Input();
+            }
+
+            public array $messages = [];
+
+            public function enqueueMessage($text, $type = 'message')
+            {
+                $this->messages[] = [$text, $type];
             }
 
             public function getSession()
@@ -145,8 +154,8 @@ final class CategoryEditPolicyTest extends TestCase
 
             public function getTable($type = 'Category', $prefix = 'JemTable', $config = [])
             {
-                // SQL load/bind/store are native. Tree rebuilding and image processing are separate concerns.
-                return new class ('#__jem_categories', 'id', $this->getDatabase()) extends Table {
+                // Use Joomla nested-set writes and path rebuilding with an in-memory database.
+                return new class ('#__jem_categories', 'id', $this->getDatabase()) extends Nested {
                     public function store($updateNulls = false)
                     {
                         // SQLite requires NULL for auto-increment, whereas MySQL accepts zero.
@@ -155,21 +164,6 @@ final class CategoryEditPolicyTest extends TestCase
                         }
 
                         return parent::store($updateNulls);
-                    }
-
-                    public function setLocation($id, $position)
-                    {
-                        $this->parent_id = $id;
-                    }
-
-                    public function rebuildPath($id)
-                    {
-                        return true;
-                    }
-
-                    public function rebuild(...$args)
-                    {
-                        return true;
                     }
                 };
             }
@@ -349,5 +343,143 @@ final class CategoryEditPolicyTest extends TestCase
         $new = $this->row((int) $this->model->getState('category.id'));
         self::assertGreaterThan(6, (int) $new->id);
         self::assertSame(1, (int) $new->published);
+    }
+
+    public function testDeleteRejectsEmptyMissingAndMixedSelectionsWithoutRemovingRows(): void
+    {
+        $this->db->setQuery('CREATE TABLE t_jem_cats_event_relations (catid INTEGER)')->execute();
+        $this->user->grants['com_jem'][] = 'core.admin';
+        foreach ([[], [0], [999999], [2, 999999]] as $ids) {
+            self::assertFalse($this->model->delete($ids));
+            self::assertSame(
+                $ids && $ids !== [0] ? 'COM_JEM_CATEGORIES_NOT_FOUND' : 'COM_JEM_CATEGORIES_NO_ITEM_SELECTED',
+                $this->model->getError()
+            );
+        }
+        self::assertSame(6, (int) $this->db->setQuery('SELECT COUNT(*) FROM t_jem_categories')->loadResult());
+    }
+
+    public function testDeleteReportsQueryFailureWithoutExposingDatabaseDetails(): void
+    {
+        // The relations table is deliberately absent.
+        $ids = [2];
+        self::assertFalse($this->model->delete($ids));
+        self::assertSame('COM_JEM_DATABASE_OPERATION_FAILED', $this->model->getError());
+        self::assertSame(3, (int) $this->row(4)->parent_id);
+    }
+
+    public function testAssignedDescendantPreventsDeletionOfItsParent(): void
+    {
+        $this->db->setQuery('CREATE TABLE t_jem_cats_event_relations (catid INTEGER)')->execute();
+        $this->db->setQuery('INSERT INTO t_jem_cats_event_relations VALUES (4)')->execute();
+        $this->user->grants['com_jem'][] = 'core.admin';
+        $ids = [2, 3];
+        self::assertSame('COM_JEM_EVENT_ASSIGNED_CATEGORY', $this->model->delete($ids));
+        self::assertSame(6, (int) $this->db->setQuery('SELECT COUNT(*) FROM t_jem_categories')->loadResult());
+    }
+
+    public function testBatchCopyUsesJemTreeAndMapsOnlySelectedIds(): void
+    {
+        $this->user->grants['com_jem'][] = 'core.admin';
+        $copy = new ReflectionMethod($this->model, 'batchCopy');
+        $ids = $copy->invoke($this->model, 0, [4, 2], []);
+        self::assertIsArray($ids, $this->model->getError() ?: '');
+        self::assertSame([2, 4], array_keys($ids));
+        self::assertSame(10, (int) $this->db->setQuery('SELECT COUNT(*) FROM t_jem_categories')->loadResult());
+        self::assertSame(1, (int) $this->row($ids[2])->parent_id);
+        self::assertNotSame('Category 2', $this->row($ids[2])->catname);
+        self::assertNotSame('category-2', $this->row($ids[2])->alias);
+        $child = $this->row((int) $this->row($ids[4])->parent_id);
+        self::assertSame($ids[2], (int) $child->parent_id);
+        self::assertSame('Category 3', $child->catname);
+        self::assertSame($child->path . '/category-4', $this->row($ids[4])->path);
+        self::assertLessThan($child->lft, $this->row($ids[2])->lft);
+        self::assertGreaterThan($child->rgt, $this->row($ids[2])->rgt);
+        self::assertSame(3, (int) $this->row(4)->parent_id);
+    }
+
+    public function testBatchValidatesDestinationAndKeepsSelectedDescendantsTogether(): void
+    {
+        $move = new ReflectionMethod($this->model, 'batchMove');
+        $copy = new ReflectionMethod($this->model, 'batchCopy');
+        self::assertFalse($copy->invoke($this->model, 6, [3], []));
+        self::assertFalse($move->invoke($this->model, 6, [3], []));
+        $this->user->grants['com_jem'][] = 'core.admin';
+        self::assertFalse($copy->invoke($this->model, 999999, [3], []));
+        self::assertFalse($move->invoke($this->model, 4, [3], []));
+        self::assertFalse($move->invoke($this->model, 6, [3, 999999], []));
+        self::assertSame(2, (int) $this->row(3)->parent_id);
+        self::assertTrue($move->invoke($this->model, 6, [4, 3], []));
+        self::assertSame(6, (int) $this->row(3)->parent_id);
+        self::assertSame(3, (int) $this->row(4)->parent_id);
+        self::assertStringEndsWith('category-6/category-3/category-4', $this->row(4)->path);
+    }
+
+    public function testFailureRemovingMembersRollsBackGroupDeletion(): void
+    {
+        require_once JEM_TEST_ROOT . '/admin/models/groups.php';
+        $groups = (new ReflectionClass(JemModelGroups::class))->newInstanceWithoutConstructor();
+        $groups->setDatabase($this->db);
+        $this->db->setQuery('CREATE TABLE t_jem_groups (id INTEGER PRIMARY KEY)')->execute();
+        $this->db->setQuery('INSERT INTO t_jem_groups VALUES (2), (3)')->execute();
+        self::assertFalse($groups->delete([2]));
+        self::assertSame('COM_JEM_DATABASE_OPERATION_FAILED', $groups->getError());
+        self::assertSame(2, (int) $this->db->setQuery('SELECT COUNT(*) FROM t_jem_groups')->loadResult());
+        $this->db->setQuery('CREATE TABLE t_jem_groupmembers (group_id INTEGER)')->execute();
+        $this->db->setQuery('INSERT INTO t_jem_groupmembers VALUES (2), (3)')->execute();
+        self::assertTrue($groups->delete([2]));
+        self::assertSame(3, (int) $this->db->setQuery('SELECT id FROM t_jem_groups')->loadResult());
+        self::assertSame(3, (int) $this->db->setQuery('SELECT group_id FROM t_jem_groupmembers')->loadResult());
+    }
+
+    public function testCategoryFieldReturnsEmptyOptionsOnQueryFailure(): void
+    {
+        require_once JEM_TEST_ROOT . '/admin/models/fields/categoryedit.php';
+        $form = $this->model->getForm(['id' => 3, 'parent_id' => 2]);
+        $field = new class extends JFormFieldCategoryEdit {
+            public function choices(): array
+            {
+                return $this->getOptions();
+            }
+        };
+        $field->setForm($form);
+        $field->setup($form->getXml()->xpath('//field[@name="parent_id"]')[0], 2);
+        $this->db->setQuery('DROP TABLE t_jem_categories')->execute();
+        self::assertSame([], $field->choices());
+        self::assertSame([['COM_JEM_DATABASE_OPERATION_FAILED', 'warning']], Factory::$application->messages);
+    }
+
+    public function testAttendeeBindFailureReportsTheTableError(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/models/attendee.php';
+        $model = new class extends JemModelAttendee {
+            public function __construct()
+            {
+            }
+
+            public function getTable($type = '', $prefix = '', $config = [])
+            {
+                return new class {
+                    public function bind($data) { return false; }
+                    public function getError() { return 'Registration binding failed'; }
+                };
+            }
+        };
+        self::assertFalse($model->store([]));
+        self::assertSame('Registration binding failed', $model->getError());
+        self::assertSame([['Registration binding failed', 'error']], Factory::$application->messages);
+    }
+
+    public function testEventHitsHandleMissingTableAndUpdateExistingEvent(): void
+    {
+        (new ReflectionProperty(Factory::$language, 'metadata'))->setValue(Factory::$language, ['tag' => 'en-GB']);
+        require_once JEM_TEST_ROOT . '/site/models/event.php';
+        $model = (new ReflectionClass(JemModelEvent::class))->newInstanceWithoutConstructor();
+        self::assertFalse($model->hit(11));
+        self::assertSame('COM_JEM_DATABASE_OPERATION_FAILED', $model->getError());
+        $this->db->setQuery('CREATE TABLE t_jem_events (id INTEGER, hits INTEGER, last_visit TEXT)')->execute();
+        $this->db->setQuery('INSERT INTO t_jem_events VALUES (11, 3, NULL)')->execute();
+        self::assertTrue($model->hit(11));
+        self::assertSame(4, (int) $this->db->setQuery('SELECT hits FROM t_jem_events WHERE id = 11')->loadResult());
     }
 }

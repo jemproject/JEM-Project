@@ -167,7 +167,7 @@ final class AttendeeBatchCapacityTest extends TestCase
         $model = new StoredModel();
         $this->db->failUpdate = true;
         self::assertFalse($model->setStatus([3,4], 1, 1));
-        self::assertSame('Injected database failure', $model->getError());
+        self::assertSame(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'), $model->getError());
         self::assertSame($before, $this->rows());
         $this->db->failUpdate = false;
         self::assertTrue((new StoredModel())->setStatus([3,4], 1, 1));

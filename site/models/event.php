@@ -9,6 +9,7 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Model\ItemModel;
 use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Language\Text;
@@ -619,20 +620,19 @@ class JemModelEvent extends ItemModel
             $pk = (!empty($pk)) ? $pk : (int) $this->getState('event.id');
             $db = Factory::getContainer()->get('DatabaseDriver');
 
-            $db->setQuery(
-                'UPDATE #__jem_events'
-                . ' SET hits = hits + 1, last_visit = ' . $db->quote(Factory::getDate()->toSql())
-                . ' WHERE id = ' . (int) $pk
-            );
-
             try {
+                $db->setQuery(
+                    'UPDATE #__jem_events'
+                    . ' SET hits = hits + 1, last_visit = ' . $db->quote(Factory::getDate()->toSql())
+                    . ' WHERE id = ' . (int) $pk
+                );
                 if ($db->execute() === false) {
-                    $this->setError($db->getErrorMsg());
-                    return false;
+                    throw new RuntimeException('Failed to update event hits.');
                 }
-            }
-            catch (Exception $e) {
-                $this->setError($e);
+            } catch (RuntimeException $e) {
+                Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+                $this->setError(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
+
                 return false;
             }
         }
@@ -1534,10 +1534,14 @@ class JemModelEvent extends ItemModel
         }
 
         $query = 'DELETE FROM #__jem_register WHERE event = ' . $event . ' AND uid= ' . $userid;
-        $this->_db->SetQuery($query);
-
-        if ($this->_db->execute() === false) {
-            throw new Exception($this->_db->getErrorMsg(), 500);
+        try {
+            $this->_db->setQuery($query);
+            if ($this->_db->execute() === false) {
+                throw new RuntimeException('Failed to remove registration.');
+            }
+        } catch (RuntimeException $e) {
+            Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+            throw new Exception(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'), 500, $e);
         }
 
         return true;

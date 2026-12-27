@@ -9,6 +9,7 @@
 defined('JPATH_BASE') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -118,6 +119,18 @@ class JFormFieldCategoryEdit extends ListField
      */
     protected function getOptions()
     {
+        try {
+            return $this->loadCategoryOptions();
+        } catch (RuntimeException $e) {
+            Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+            Factory::getApplication()->enqueueMessage(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'), 'warning');
+
+            return [];
+        }
+    }
+
+    private function loadCategoryOptions()
+    {
         // Initialise variables.
         $options = array();
         $published = $this->element['published']? $this->element['published'] : array(0,1);
@@ -188,22 +201,7 @@ class JFormFieldCategoryEdit extends ListField
         $query->group('a.id, a.catname, a.level, a.lft, a.rgt, a.parent_id, a.published');
         $query->order('a.lft ASC');
 
-        // Get the options.
-        $db->setQuery($query);
-
-        try
-        {
-            $options = $db->loadObjectList();
-
-            // Check for a database error.
-            // if ($db->getErrorNum()) {
-            //     Factory::getApplication()->enqueueMessage($db->getErrorMsg(), 'warning');
-            // }
-        }
-        catch (RuntimeException $e)
-        {
-            Factory::getApplication()->enqueueMessage($e->getErrorMsg(), 'warning');
-        }
+        $options = $db->setQuery($query)->loadObjectList();
 
         // Pad the option text with spaces using depth level as a multiplier.
         for ($i = 0, $n = (is_array($options) ? count($options) : 0); $i < $n; $i++)

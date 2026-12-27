@@ -9,6 +9,7 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Access\Rules;
 use Joomla\CMS\Table\Table;
 use Joomla\CMS\Language\Text;
@@ -83,14 +84,21 @@ class JemTableCategory extends Nested
      *
      * @access public
      * @param  boolean If false, null object variables are not updated
-     * @return null|string null if successful otherwise returns and error message
+     * @return int Affected rows, or -1 on failure.
      */
     public function insertIgnore($updateNulls = false)
     {
-        $ret = $this->_insertIgnoreObject($this->_tbl, $this, $this->_tbl_key);
-        if ($ret < 0) {
-            $this->setError(get_class($this).'::store failed - '.$this->_db->getError());
+        try {
+            $ret = $this->_insertIgnoreObject($this->_tbl, $this, $this->_tbl_key);
+        } catch (RuntimeException $e) {
+            Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+            $ret = -1;
         }
+
+        if ($ret < 0) {
+            $this->setError(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
+        }
+
         return $ret;
     }
 

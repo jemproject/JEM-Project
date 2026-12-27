@@ -9,6 +9,8 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\Utilities\ArrayHelper;
@@ -246,17 +248,29 @@ class JemModelGroups extends ListModel
             ArrayHelper::toInteger($cid);
             $cids = implode(',', $cid);
 
-            $query = 'DELETE FROM #__jem_groups WHERE id IN (' . $cids . ')';
-            $this->_db->setQuery($query);
-            if ($this->_db->execute() === false) {
-                $this->setError($this->_db->getError());
-                return false;
-            }
+            $db = $this->getDatabase();
+            try {
+                $db->transactionStart();
+                try {
+                    $db->setQuery('DELETE FROM #__jem_groups WHERE id IN (' . $cids . ')');
+                    if ($db->execute() === false) {
+                        throw new RuntimeException('Failed to delete groups.');
+                    }
 
-            $query = 'DELETE FROM #__jem_groupmembers WHERE group_id IN (' . $cids . ')';
-            $this->_db->setQuery($query);
-            if ($this->_db->execute() === false) {
-                $this->setError($this->_db->getError());
+                    $db->setQuery('DELETE FROM #__jem_groupmembers WHERE group_id IN (' . $cids . ')');
+                    if ($db->execute() === false) {
+                        throw new RuntimeException('Failed to delete group members.');
+                    }
+
+                    $db->transactionCommit();
+                } catch (Throwable $e) {
+                    $db->transactionRollback();
+                    throw $e;
+                }
+            } catch (RuntimeException $e) {
+                Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+                $this->setError(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
+
                 return false;
             }
         }

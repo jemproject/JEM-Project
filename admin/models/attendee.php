@@ -427,7 +427,7 @@ class JemModelAttendee extends BaseDatabaseModel
                         $after = clone $before;
                         JemRegistrationTransition::applyLogicalStatus($after, $value);
                         if (JemRegistrationAccessPolicy::addsReservation($before, $after)) {
-                            throw new RuntimeException(Text::sprintf(
+                            throw new \DomainException(Text::sprintf(
                                 'COM_JEM_EVENT_REGISTRATION_EVENT_MESSAGE', (int) $eventId, Text::_($statusMessage)
                             ));
                         }
@@ -453,7 +453,7 @@ class JemModelAttendee extends BaseDatabaseModel
                     $requestedPlaces = (int) $db->setQuery($query)->loadResult();
 
                     if ($requestedPlaces > 0 && $usedPlaces + $requestedPlaces > (int) $event->maxplaces) {
-                        throw new RuntimeException(Text::_('COM_JEM_ATTENDEES_SETATTENDING_CAPACITY_EXCEEDED'));
+                        throw new \DomainException(Text::_('COM_JEM_ATTENDEES_SETATTENDING_CAPACITY_EXCEEDED'));
                     }
                 }
             }
@@ -465,14 +465,14 @@ class JemModelAttendee extends BaseDatabaseModel
                     ($eventId > 0 ? ' AND event = ' . (int)$eventId : '')
                     );
             if ($db->execute() === false) {
-                throw new Exception($db->getErrorMsg());
+                throw new RuntimeException('Failed to update registration status.');
             }
 
             $db->transactionCommit();
         } catch (Throwable $e) {
             $db->transactionRollback();
             JemHelper::addLogEntry($e->getMessage(), __METHOD__, Log::ERROR);
-            $this->setError($e->getMessage());
+            $this->setError($e instanceof \DomainException ? $e->getMessage() : Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
             return false;
         }
 

@@ -13,6 +13,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
 require_once __DIR__ . '/../classes/listlimit.class.php';
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Pagination\Pagination;
 use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
@@ -375,10 +377,14 @@ class JemModelAttendees extends BaseDatabaseModel
                 $query .= ' AND event = ' . (int) $eventId;
             }
 
-            $this->_db->setQuery($query);
-
-            if ($this->_db->execute() === false) {
-                throw new Exception($this->_db->getErrorMsg(), 1001);
+            try {
+                $this->_db->setQuery($query);
+                if ($this->_db->execute() === false) {
+                    throw new RuntimeException('Failed to remove registration.');
+                }
+            } catch (RuntimeException $e) {
+                Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+                throw new Exception(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'), 1001, $e);
             }
 
             // clear attendees cache

@@ -183,7 +183,8 @@ class JemModelAttendee extends BaseDatabaseModel
 
         // bind it to the table
         if (!$row->bind($data)) {
-            Factory::getApplication()->enqueueMessage($this->_db->getErrorMsg(), 'error');
+            $this->setError($row->getError() ?: Text::_('COM_JEM_DATABASE_OPERATION_FAILED'));
+            Factory::getApplication()->enqueueMessage($this->getError(), 'error');
             return false;
         }
 

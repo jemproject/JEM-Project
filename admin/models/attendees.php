@@ -9,6 +9,7 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -229,11 +230,14 @@ class JemModelAttendees extends ListModel
                 $query->where('event = ' . (int)$eventId);
             }
 
-            $db->setQuery($query);
-
-            // TODO: use exception handling
-            if ($db->execute() === false) {
-                throw new Exception($db->getErrorMsg(), 500);
+            try {
+                $db->setQuery($query);
+                if ($db->execute() === false) {
+                    throw new RuntimeException('Failed to remove registration.');
+                }
+            } catch (RuntimeException $e) {
+                Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::ERROR, 'JEM');
+                throw new Exception(Text::_('COM_JEM_DATABASE_OPERATION_FAILED'), 500, $e);
             }
         }
         return true;
