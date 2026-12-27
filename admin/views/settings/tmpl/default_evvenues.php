@@ -22,6 +22,7 @@ $group = 'globalattribs';
             <li><div class="label-form"><?php echo $this->form->renderfield('event_show_locdescription',$group); ?></div></li>
             <li><div class="label-form"><?php echo $this->form->renderfield('event_show_detlinkvenue',$group); ?></div></li>
             <li><div class="label-form"><?php echo $this->form->renderfield('event_show_mapserv',$group); ?></div></li>
+            <li><div class="label-form"><?php echo $this->form->renderfield('event_map_height',$group); ?></div></li>
             <li><div class="label-form"><?php echo $this->form->renderfield('event_tld',$group); ?></div></li>
             <li><div class="label-form"><?php echo $this->form->renderfield('event_lg',$group); ?></div></li>
         </ul>

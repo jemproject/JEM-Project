@@ -60,6 +60,24 @@ final class DayViewPaginationTest extends TestCase
         }
     }
 
+    public function testPdfAvailabilityFollowsVisibleEvents(): void
+    {
+        require_once JEM_TEST_ROOT . '/tests/Support/day_view_pagination_stubs.php';
+        require_once JEM_TEST_ROOT . '/site/views/day/view.html.php';
+
+        foreach (['default', 'timetable', 'timeline'] as $layout) {
+            foreach ([[[], 0], [[1], 0], [[], 20], [[1], 20]] as [$rows, $start]) {
+                \Joomla\CMS\Factory::$application = new DayPaginationApplication();
+                $view = new JemViewDay();
+                $view->model = new DayPaginationModel($rows, 10, $start);
+                $view->layout = $layout;
+                $view->stopAfterItems = false;
+                $view->display();
+                self::assertSame(!empty($rows), $view->permissions->canExportPdf, $layout);
+            }
+        }
+    }
+
     public static function paginationProvider(): iterable
     {
         $events = range(1, 25);

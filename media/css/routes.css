@@ -8,6 +8,10 @@
 .jem-routes .jr-route-meta label { flex: 1 1 11rem; }
 .jem-routes .jr-route-meta label:first-child { flex-grow: 2; }
 .jem-routes .jr-route-meta .jr-colour { flex: 0 0 auto; }
+.jem-routes .jr-route-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.jem-routes .jr-import { margin-block: .5rem; border-top: 1px solid var(--border-color,#bdcbd8); padding-block: .6rem; }
+.jem-routes .jr-import summary { font-size: .95rem; font-weight: 500; }
+.jem-routes .jr-import input { width: min(100%,32rem); margin-block: .5rem; }
 .jem-routes .jr-colour .form-control-color { display: block; width: 4rem; padding: .2rem; }
 .jem-routes .jr-point label { flex: 1 1 8rem; }
 .jem-routes label, .jem-routes .form-control, .jem-routes .form-select { margin: 0; min-width: 0; max-width: 100%; }
@@ -20,6 +24,22 @@
 .jem-routes .jr-map { height: clamp(18rem,48vh,34rem); border-radius: .45rem; isolation: isolate; max-width: 100%; }
 .jem-routes .jr-node { border-radius: 50%; border: 2px solid white; box-shadow: 0 0 0 1px #163c60; background: #185ba4; }
 .jem-routes .jr-poi { background: #852ead; }
+.jem-routes .jr-bar, .jem-routes .jr-cluster, .jem-routes .jr-number, .jem-routes .jr-terrain {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .25rem;
+}
+.jem-routes .jr-bar { padding: .35rem; gap: .4rem .8rem; border: 1px solid var(--border-color,#bdcbd8); border-radius: .45rem; }
+.jem-routes .jr-bar .btn { display: grid; place-items: center; width: 2.15rem; height: 2.15rem; padding: 0; }
+.jem-routes .jr-bar svg { pointer-events: none; }
+.jem-routes .jr-bar [draggable=true] { cursor: grab; }
+.jem-routes .jr-bar .form-select { width: 6rem; height: 2.15rem; padding-block: 0; padding-inline: .5rem 1.8rem; font-size: .9rem; }
+.jem-routes .jr-number { margin-inline-start: .4rem; font-size: .85rem; font-weight: 600; }
+.jem-routes .jr-number .form-control { width: 3.8rem; height: 2.15rem; padding: .25rem; text-align: center; font-size: .9rem; }
+.jem-routes [data-distance] { margin-inline-start: auto; font-weight: 650; }
+.jem-routes .jr-notice:not(:empty), .jem-routes [data-warning] { display: block; padding-block: .25rem; }
+.jem-routes [data-warning] { font-weight: 600; }
+.jem-routes .jr-terrain, .jem-routes .jr-help, .jem-routes [data-map] { margin-block: .5rem; }
+.jem-routes .jr-km { display: grid; place-items: center; background: #173c60; color: #fff; border: 2px solid #fff;
+    border-radius: .4rem; font: bold 12px/1 system-ui,sans-serif; box-shadow: 0 1px 5px #0005; min-width: max-content; }
 .jem-routes .jr-active { background: #db5e00; }
 .jem-routes button[aria-pressed=true] { background: #174e84; color: white; }
 .jem-routes svg[data-profile] { width: 100%; background: repeating-linear-gradient(0deg,transparent 0 24%,#848e9c33 24% 25%); }

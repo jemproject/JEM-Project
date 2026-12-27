@@ -297,6 +297,8 @@ class JemViewDay extends JemView
 
         // Create the pagination object
         $pagination = $this->get('Pagination');
+        // The PDF covers the full selection, including events on earlier pages.
+        $permissions->canExportPdf = !empty($rows) || (!empty($pagination->limitstart) && !empty($pagination->total));
         // Joomla builds page URLs from these explicit values, not the current URI.
         foreach ($this->buildDayLinkQuery($model, $params, (string) $day) as $key => $value) {
             if ($key !== 'limitstart') {

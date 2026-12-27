@@ -28,10 +28,10 @@
                     meeting ||= !!data.routes[i].meeting;
                 } else layer.remove();
             });
-            if (data.meeting && meeting) {
+            if (pin && data.meeting && meeting) {
                 pin.addTo(map);
                 if (focus === undefined) bounds.extend(pin.getLatLng());
-            } else pin.remove();
+            } else pin?.remove();
             if (bounds.isValid()) map.fitBounds(bounds, {padding:[28,28],maxZoom:17});
         }
         if (pin) pin.bindTooltip(data.MEETING);
@@ -44,7 +44,14 @@
                 marker(layer,route.segments[0][0],route.circular ? data.LOOP : data.START,'#087946');
                 if (!route.circular) marker(layer,route.segments.at(-1).at(-1),data.END,'#ba3029');
             }
-            route.waypoints.forEach(p => marker(layer,p,p[2] || route.title,'#8e44ad'));
+            const tools = window.JemRoutePoints;
+            route.waypoints.forEach(p => {
+                const km = tools.kilometre(p[2]);
+                if (km) L.marker(p.slice(0, 2), {title: p[2], icon: tools.badge(km)}).addTo(layer);
+                else marker(layer, p, p[2] || route.title, '#8e44ad');
+            });
+            const controls = root.querySelector('[data-heights="' + i + '"]');
+            if (controls) tools.bindTerrain(controls, route.segments, layer);
             layers.push(layer);
             const check = root.querySelector('[data-toggle-route="' + i + '"]');
             checks.push(check);

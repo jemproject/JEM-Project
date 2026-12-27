@@ -6,6 +6,24 @@ use PHPUnit\Framework\TestCase;
 
 final class VenueDetailMapServiceTest extends TestCase
 {
+    public function testEachDetailPageHasItsOwnEmbeddedMapHeightSetting(): void
+    {
+        $xml = simplexml_load_file(JEM_TEST_ROOT . '/admin/models/forms/settings.xml');
+        self::assertNotFalse($xml);
+        foreach (['venues' => ['venue', 'global'], 'evvenues' => ['event', 'event']] as $group => [$context, $service]) {
+            $fields = $xml->xpath("//fields[@name='globalattribs']/fieldset[@name='$group']/field[@name='{$context}_map_height']");
+            self::assertCount(1, $fields);
+            self::assertSame($service . '_show_mapserv:2,3,5', (string) $fields[0]['showon']);
+            self::assertSame('350', (string) $fields[0]['default']);
+            self::assertSame('100', (string) $fields[0]['min']);
+            self::assertSame('1200', (string) $fields[0]['max']);
+            self::assertSame('integer', (string) $fields[0]['filter']);
+            self::assertSame('number', (string) $fields[0]['validate']);
+        }
+        $eventSettings = file_get_contents(JEM_TEST_ROOT . '/admin/views/settings/tmpl/default_evvenues.php');
+        self::assertStringContainsString("renderfield('event_map_height'", $eventSettings);
+    }
+
     public function testVenueMenuUsesTheGlobalMapServiceByDefault(): void
     {
         $xml = (string) file_get_contents(JEM_TEST_ROOT . '/site/views/venue/tmpl/default.xml');

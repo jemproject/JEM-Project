@@ -21,6 +21,39 @@ final class OsmDetailMapTest extends TestCase
         eval('namespace ' . __NAMESPACE__ . ';' . substr($source, $start));
     }
 
+    public static function detailHeights(): iterable
+    {
+        foreach ([2 => 'Google iframe', 3 => 'Google API', 5 => 'OpenStreetMap'] as $mode => $provider) {
+            yield "$provider venue" => [null, $mode, '415', 270, 415];
+            yield "$provider event" => ['event', $mode, 415, '270', 270];
+            yield "$provider default" => ['event', $mode, 415, null, 350];
+        }
+
+        yield 'list retains its own height' => ['venues', 5, 410, 260, 250];
+        yield 'minimum' => [null, 5, 100, 470, 100];
+        yield 'maximum' => ['event', 2, 470, 1200, 1200];
+        yield 'too small' => [null, 5, 99, 470, 350];
+        yield 'too large' => ['event', 3, 470, 1201, 350];
+        yield 'invalid style' => [null, 2, '330px;color:red', 400, 350];
+    }
+
+    #[DataProvider('detailHeights')]
+    public function testEmbeddedMapHeights(?string $view, int $mode, mixed $venueHeight, mixed $eventHeight, int $expected): void
+    {
+        $venue = (object) [
+            'map' => 1, 'venue' => 'Hall', 'latitude' => '52.37', 'longitude' => '4.89',
+            'street' => '', 'city' => '', 'country' => '', 'postalCode' => '',
+        ];
+        $params = [
+            'global_show_mapserv' => $mode, 'event_show_mapserv' => $mode, 'global_googleapi' => 'test',
+            'venue_map_height' => $venueHeight, 'event_map_height' => $eventHeight,
+        ];
+        $html = JemOutput::mapicon($venue, $view, array_filter($params, static fn ($value) => $value !== null));
+        self::assertStringContainsString([2 => '<iframe', 3 => 'jem-google-detail-map', 5 => 'jem-osm-map'][$mode], $html);
+        self::assertStringContainsString('height:' . $expected . 'px', $html);
+        self::assertStringNotContainsString('color:red', $html);
+    }
+
     public static function responses(): iterable
     {
         foreach ([4, 5] as $mode) {

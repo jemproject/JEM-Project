@@ -340,6 +340,11 @@ namespace {
             $this->state['list.start'] = $start;
         }
 
+        public function getTotal(): int
+        {
+            return count($this->eligibleRows);
+        }
+
         public function getItems(): array
         {
             $state = $this->getState();
@@ -394,8 +399,12 @@ namespace {
                 return '2026-10-11';
             }
             if ($property === 'Pagination') {
-                return new class {
+                return new class ($this->model->getState('list.start'), $this->model->getTotal()) {
                     public array $additionalUrlParams = [];
+
+                    public function __construct(public int $limitstart, public int $total)
+                    {
+                    }
 
                     /** @param string $key URL key. @param mixed $value URL value. @return mixed Previous value. */
                     public function setAdditionalUrlParam(string $key, mixed $value = null): mixed

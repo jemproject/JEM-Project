@@ -1,6 +1,7 @@
 /** JEM GPX editor. The original XML stays on the server until an authorised download. */
 (() => {
     'use strict';
+    const tools = window.JemRoutePoints;
     let leaflet;
     function loadMap(base) {
         if (window.L) return Promise.resolve(window.L);
@@ -40,12 +41,27 @@
             const find = sel => el.querySelector(sel);
             const file = find('input[type=file]');
             const panel = find('[data-panel]');
+            const edit = find('[data-act="edit"]');
+            const importer = find('.jr-import');
+            importer.open = !data.id && !data.library;
+            panel.id = 'jem-route-map-' + key;
+            edit.setAttribute('aria-controls', panel.id);
+            function showEditor(visible) {
+                panel.hidden = !visible;
+                edit.setAttribute('aria-expanded', String(visible));
+                find('[data-open-label]').hidden = visible;
+                find('[data-close-label]').hidden = !visible;
+            }
+            const kmField = find('[data-km]');
+            const notice = find('[data-notice]');
+            const canvas = find('[data-map]');
             const select = find('[data-point]');
             const fields = [...el.querySelectorAll('[data-coordinate]')];
             const action = name => find('[data-act="' + name + '"]');
             const title = find('[data-field=title]');
             const colour = find('[data-field=colour]');
             let map, group, L, busy = false, mode = 'draw', chosen = null, points = [], revision = 0;
+            let original;
             let drawing = {segments: [[]], waypoints: []};
             const undo = [], redo = [];
             const update = () => {
@@ -80,7 +96,9 @@
 
             function setMode(next) {
                 mode = next;
-                for (const name of ['draw','stop','waypoint']) {
+                notice.textContent = ['waypoint', 'km_pin'].includes(mode) ? words.KM_PLACE : '';
+                if (mode === 'waypoint') fields[3].value = '';
+                for (const name of ['draw', 'stop', 'waypoint', 'km_pin']) {
                     action(name).setAttribute('aria-pressed', name === mode ? 'true' : 'false');
                 }
                 fields[3].parentElement.hidden = mode !== 'waypoint' && !chosen?.poi;
@@ -103,9 +121,9 @@
             };
             function commit(point) {
                 data.drawing = JSON.stringify(drawing);
-                delete data.upload;
-                delete data.library;
-                file.value = '';
+                // Undoing all point edits keeps the original GPX, including device metadata.
+                if (data.drawing === original) delete data.drawing;
+                notice.textContent = '';
                 update();
                 render(point);
             }
@@ -121,15 +139,54 @@
                 drawing = JSON.parse(from.pop());
                 commit();
             }
-            function add(p) {
-                if (mode === 'waypoint') {
-                    p[2] = fields[3].value || words.WAYPOINT + ' ' + (drawing.waypoints.length + 1);
-                    drawing.waypoints.push(p);
-                    setMode('stop');
-                } else {
-                    drawing.segments.at(-1).push(p);
+            function remaining() {
+                return Math.min(cfg.maxWaypoints - drawing.waypoints.length, cfg.maxPoints - points.length);
+            }
+            function generate() {
+                const step = Number(find('[data-step]').value);
+                const markers = tools.milestones(drawing, step, (a, b) => map.distance(a, b), remaining());
+                if (!markers?.length) {
+                    notice.textContent = markers ? words.KM_EMPTY : words.KM_FULL;
+                    return;
                 }
-                return p;
+                setMode('stop');
+                change(() => {
+                    drawing.waypoints.push(...markers);
+                    return markers[0];
+                });
+                notice.textContent = words.KM_ADDED + ' (' + markers.length + ')';
+            }
+            function place(p) {
+                const marker = mode === 'km_pin' || mode === 'waypoint';
+                if (points.length >= cfg.maxPoints || (marker && remaining() <= 0)) {
+                    notice.textContent = words.KM_FULL;
+                    return;
+                }
+                if (mode === 'km_pin') {
+                    const km = tools.kilometre('KM ' + kmField.value);
+                    if (!km) {
+                        notice.textContent = kmField.getAttribute('aria-label') + ' (1–99999)';
+                        kmField.focus();
+                        return;
+                    }
+                    if (drawing.waypoints.some(point => tools.kilometre(point[2]) === km)) {
+                        notice.textContent = words.KM_DUPLICATE;
+                        return;
+                    }
+                    p[2] = 'KM ' + km;
+                    if (km < 99999) kmField.value = String(km + 1);
+                } else if (mode === 'waypoint') {
+                    p[2] = fields[3].value || words.WAYPOINT + ' ' + (drawing.waypoints.length + 1);
+                }
+                change(() => {
+                    if (marker) {
+                        drawing.waypoints.push(p);
+                        setMode('stop');
+                    } else {
+                        drawing.segments.at(-1).push(p);
+                    }
+                    return p;
+                });
             }
             function render(selected = chosen?.point) {
                 group.clearLayers();
@@ -140,10 +197,16 @@
                     const n = points.push({point, index, list, poi}) - 1;
                     opts.append(new Option(label, n));
                     if (!poi && list.length > 250 && point !== selected && index && index !== list.length - 1) return;
-                    const marker = L.marker(point.slice(0, 2), {draggable: true, title: label,
-                        icon: L.divIcon({className: 'jr-node' + (poi ? ' jr-poi' : '') + (point === selected ? ' jr-active' : ''), iconSize: [14,14]})
-                    }).addTo(group);
-                    marker.on('click', () => choose(n));
+                    const km = poi && tools.kilometre(point[2]);
+                    const icon = km ? tools.badge(km) : L.divIcon({
+                        className: 'jr-node' + (poi ? ' jr-poi' : '') + (point === selected ? ' jr-active' : ''),
+                        iconSize: [14, 14]
+                    });
+                    const marker = L.marker(point.slice(0, 2), {draggable: true, title: label, icon}).addTo(group);
+                    marker.on('click', () => {
+                        if (!poi && (mode === 'waypoint' || mode === 'km_pin')) place(point.slice(0, 2));
+                        else choose(n);
+                    });
                     marker.on('dragend', () => change(() => {
                         const pos = marker.getLatLng();
                         point.splice(0, 2, pos.lat, pos.lng);
@@ -154,11 +217,15 @@
                 drawing.segments.forEach((segment, s) => {
                     const line = L.polyline(segment, {color: colour.value, weight: 5, bubblingMouseEvents: false}).addTo(group);
                     line.on('click', e => {
-                        if (mode === 'waypoint') {
-                            change(() => add([e.latlng.lat, e.latlng.lng]));
+                        if (mode === 'waypoint' || mode === 'km_pin') {
+                            place([e.latlng.lat, e.latlng.lng]);
                             return;
                         }
                         if (mode === 'stop') return;
+                        if (points.length >= cfg.maxPoints) {
+                            notice.textContent = words.KM_FULL;
+                            return;
+                        }
                         const at = e.layerPoint;
                         let best = Infinity, idx = 1;
                         for (let i = 1; i < segment.length; i++) {
@@ -177,6 +244,9 @@
                     });
                 });
                 drawing.waypoints.forEach((p,i) => handle(drawing.waypoints, p, i, p[2] || words.WAYPOINT, true));
+                const hasHeight = tools.bindTerrain(panel, drawing.segments, group);
+                find('[data-height-note]').textContent = hasHeight ? '' : words.NO_HEIGHT;
+                find('[data-warning]').hidden = !data.drawing;
                 select.replaceChildren(opts);
                 const index = points.findIndex(entry => entry.point === selected);
                 choose(index < 0 ? points.length - 1 : index);
@@ -206,9 +276,9 @@
                 map.panTo(p.slice(0,2));
             };
             action('addpoint').onclick = () => {
-                const p = coordinates(mode === 'waypoint');
+                const p = coordinates(mode === 'waypoint' || mode === 'km_pin');
                 if (!p) { feedback.textContent = words.INVALID; return; }
-                change(() => add(p));
+                place(p);
                 map.panTo(p.slice(0,2));
             };
             action('delete').onclick = () => {
@@ -222,7 +292,31 @@
             action('undo').onclick = () => history(undo,redo);
             action('redo').onclick = () => history(redo,undo);
             action('fit').onclick = fit;
-            for (const name of ['draw','stop','waypoint']) action(name).onclick = () => setMode(name);
+            action('km_auto').onclick = generate;
+            for (const name of ['draw', 'stop', 'waypoint', 'km_pin']) {
+                action(name).onclick = () => setMode(name === mode ? 'stop' : name);
+            }
+            // Accept only a pin dragged from this route's own toolbar.
+            let dragged;
+            for (const name of ['km_pin', 'waypoint']) {
+                action(name).ondragstart = e => {
+                    dragged = name;
+                    e.dataTransfer.setData('text/plain', name);
+                    e.dataTransfer.effectAllowed = 'copy';
+                };
+                action(name).ondragend = () => { dragged = null; };
+            }
+            canvas.ondragover = e => {
+                if (dragged) e.preventDefault();
+            };
+            canvas.ondrop = e => {
+                if (!dragged) return;
+                e.preventDefault();
+                const pos = map.mouseEventToLatLng(e);
+                setMode(dragged);
+                dragged = null;
+                place([pos.lat, pos.lng]);
+            };
             action('segment').onclick = () => change(() => { drawing.segments.push([]); setMode('draw'); });
             async function request(extra) {
                 const form = new FormData();
@@ -248,7 +342,7 @@
                 if (busy) return;
                 const current = ++revision;
                 busy = true;
-                file.disabled = true;
+                file.disabled = edit.disabled = true;
                 feedback.textContent = words.LOADING;
                 try {
                     L = await loadMap(cfg.assets);
@@ -260,7 +354,7 @@
                         if (!geometry.segments) throw Error();
                     }
                     if (revision !== current) return;
-                    panel.hidden = false;
+                    showEditor(true);
                     if (!map) {
                         map = L.map(find('[data-map]')).setView([46,6], 5);
                         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -268,11 +362,12 @@
                         }).addTo(map);
                         group = L.featureGroup().addTo(map);
                         map.on('click', e => {
-                            if (mode !== 'stop') change(() => add([e.latlng.lat,e.latlng.lng]));
+                            if (mode !== 'stop') place([e.latlng.lat, e.latlng.lng]);
                         });
                     }
                     if (geometry) {
                         drawing = {segments:geometry.segments,waypoints:geometry.waypoints};
+                        original = JSON.stringify(drawing);
                         undo.length = redo.length = 0;
                     }
                     if (track) {
@@ -283,7 +378,7 @@
                         update();
                     }
                     feedback.textContent = '';
-                    setMode(geometry ? 'stop' : 'draw');
+                    setMode(geometry || drawing.segments[0].length ? 'stop' : 'draw');
                     map.invalidateSize();
                     render();
                     fit();
@@ -292,10 +387,10 @@
                     feedback.textContent = words.INVALID;
                 } finally {
                     busy = false;
-                    file.disabled = false;
+                    file.disabled = edit.disabled = false;
                 }
             }
-            action('edit').onclick = () => panel.hidden ? open() : (panel.hidden = true);
+            edit.onclick = () => panel.hidden ? open() : showEditor(false);
             file.onchange = () => {
                 const track = file.files[0];
                 if (!track) return;

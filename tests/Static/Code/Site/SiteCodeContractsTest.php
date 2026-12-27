@@ -237,6 +237,18 @@ final class SiteCodeContractsTest extends TestCase
         );
     }
 
+    public function testPdfCrawlDirectivesApplyBeforeStreaming(): void
+    {
+        $controller = self::read(JEM_TEST_ROOT . '/site/controller.php');
+        $output = self::read(JEM_TEST_ROOT . '/site/classes/output.class.php');
+        $header = strpos($controller, "header('X-Robots-Tag: noindex, nofollow')");
+        self::assertNotFalse($header);
+        self::assertLessThan(strpos($controller, '$view->display();'), $header);
+        self::assertStringContainsString("\$viewFormat === 'raw' && \$layoutName === 'pdf'", $controller);
+        $button = substr($output, strpos($output, 'static public function pdfbutton('));
+        self::assertStringContainsString('rel="nofollow"', substr($button, 0, strpos($button, 'static public function todaybutton(')));
+    }
+
     public function testPdfLinkBuilderDoesNotMutateTheSharedRequestUri(): void
     {
         $code = self::read(JEM_TEST_ROOT . '/site/classes/output.class.php');

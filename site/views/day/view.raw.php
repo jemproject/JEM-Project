@@ -37,6 +37,8 @@ class JemViewDay extends HtmlView
             $model->setDate($requestDate);
         }
 
+        // Initialise saved filters and paging before requesting the full selected interval.
+        $model->getState();
         $model->setState('list.start', 0);
         $model->setState('list.limit', 0);
 
@@ -60,12 +62,22 @@ class JemViewDay extends HtmlView
         $day = $this->get('Day');
         $title = $isTimelinePdf ? Text::_('COM_JEM_DAY_VIEW_TIMELINE_TITLE') : Text::_('COM_JEM_DAY_VIEW');
 
-        if ($isTimelinePdf) {
-            JemPdfView::renderDayTimeline($title, (array) $model->getItems(), 'jem-day-timeline.pdf', (string) $day, $params);
+        // getItems() enforces the calendar bounds and visibility before we decide whether to export.
+        $rows = (array) $model->getItems();
+        if (!$rows) {
+            http_response_code(204);
+            header('Cache-Control: private, no-store');
+            $app->close();
 
             return;
         }
 
-        JemPdfView::renderEventList($title, (array) $model->getItems(), 'jem-day.pdf', 'calendar', (string) $day);
+        if ($isTimelinePdf) {
+            JemPdfView::renderDayTimeline($title, $rows, 'jem-day-timeline.pdf', (string) $day, $params);
+
+            return;
+        }
+
+        JemPdfView::renderEventList($title, $rows, 'jem-day.pdf', 'calendar', (string) $day);
     }
 }

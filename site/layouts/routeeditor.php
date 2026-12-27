@@ -24,15 +24,36 @@ $library = JemEventRoutes::library();
 $defaults = JemEventRoutes::defaults();
 $wa = $app->getDocument()->getWebAssetManager();
 $wa->registerAndUseStyle('jem.routes', 'media/com_jem/css/routes.css');
-$wa->registerAndUseScript('jem.routeeditor', 'media/com_jem/js/routeeditor.js', [], ['defer' => true]);
+$wa->registerAndUseScript('jem.routepoints', 'media/com_jem/js/routepoints.js', [], ['defer' => true]);
+$wa->registerAndUseScript('jem.routeeditor', 'media/com_jem/js/routeeditor.js', [], ['defer' => true], ['jem.routepoints']);
 $escape = static fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $t = static fn ($key) => htmlspecialchars(Text::_('COM_JEM_GPX_' . $key), ENT_QUOTES, 'UTF-8');
 $words = [];
-foreach (['INVALID','POINT','QUESTION','REPLACE','LIMIT','LOADING','UNSAVED','SEGMENT','WAYPOINT'] as $key) {
+foreach ([
+    'INVALID', 'POINT', 'QUESTION', 'REPLACE', 'LIMIT', 'LOADING', 'UNSAVED', 'SEGMENT', 'WAYPOINT',
+    'KM_DUPLICATE', 'KM_EMPTY', 'KM_FULL', 'KM_PLACE', 'KM_ADDED', 'NO_HEIGHT',
+] as $key) {
     $words[$key] = Text::_('COM_JEM_GPX_' . $key);
 }
 $levels = HTMLHelper::_('access.assetgroups');
+$icons = [
+    'STOP' => 'M5 10V6a1.5 1.5 0 0 1 3 0v5-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6l2-3q3-2 2 2l-4 9H9L5 14Z',
+    'DRAW' => 'M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4',
+    'SEGMENT' => 'M2 19l6-8 3 2M14 9l4-5M18 13v8M14 17h8',
+    'WAYPOINT' => 'M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13ZM9 9h6m-3-3v6',
+    'KM_AUTO' => 'M5 12h14M12 5v14',
+    'KM_PIN' => 'M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13ZM9 9a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+    'LOW' => 'M4 20h16M12 3v13m-5-5 5 5 5-5',
+    'HIGH' => 'M4 4h16M12 21V8m-5 5 5-5 5 5',
+    'PEAKS' => 'M2 19 9 5l5 10 3-6 5 10ZM6 11l3 1 3-1',
+    'VALLEYS' => 'M2 6l6 12 4-9 4 9 6-12',
+    'UNDO' => 'M9 5 3 11l6 6M3 11h11q7 0 7 8',
+    'REDO' => 'M15 5l6 6-6 6M21 11H10q-7 0-7 8',
+    'FIT' => 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M9 9h6v6H9Z',
+    'SAVEFILE' => 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+];
 $config = [
+    'maxPoints' => JemGpx::MAX_POINTS, 'maxWaypoints' => JemGpx::MAX_WAYPOINTS,
     'event' => $eventId, 'existing' => $existing, 'defaults' => $defaults, 'token' => Session::getFormToken(),
     'words' => $words, 'max' => JemEventRoutes::MAX_ROUTES, 'assets' => Uri::root(true) . '/media/com_jem/',
     'preview' => Uri::base() . 'index.php?option=com_jem&task=event.gpxPreview',
@@ -66,22 +87,64 @@ echo HTMLHelper::_('uitab.addTab', $app->isClient('administrator') ? 'myTab' : '
                 <label class="jr-colour"><?= $t('COLOUR') ?><input type="color" class="form-control form-control-color" data-field="colour"></label>
                 <label><?= $t('DIFFICULTY') ?><input class="form-control" data-field="difficulty" maxlength="60"></label>
                 <label><?= $t('DURATION') ?><input class="form-control" data-field="duration" maxlength="60"></label>
-            </div>
-            <div class="jr-tools">
-                <label><?= $t('FILE') ?><input type="file" class="form-control" accept=".gpx"></label>
-                <button type="button" class="btn btn-primary" data-act="edit"><?= $t('EDIT') ?></button>
-                <button type="button" class="btn btn-outline-danger" data-act="remove"><?= $t('REMOVE') ?></button>
-            </div>
-            <small><?= $t('HELP') ?></small>
-            <div data-panel hidden>
-                <p><?= $t('HELPDRAW') ?></p>
-                <div class="jr-tools">
-                    <?php foreach (['DRAW','STOP','SEGMENT','WAYPOINT','UNDO','REDO','FIT','SAVEFILE'] as $action) : ?>
-                        <button type="button" class="btn btn-sm btn-outline-primary" data-act="<?= strtolower($action) ?>"><?= $t($action) ?></button>
-                    <?php endforeach; ?>
+                <div class="jr-route-actions">
+                    <button type="button" class="btn btn-primary" data-act="edit" aria-expanded="false">
+                        <span class="icon-map" aria-hidden="true"></span>
+                        <span data-open-label><?= $t('EDIT') ?></span>
+                        <span data-close-label hidden><?= $t('HIDE_MAP') ?></span>
+                    </button>
+                    <button type="button" class="btn btn-outline-danger" data-act="remove"><?= $t('REMOVE') ?></button>
                 </div>
+            </div>
+            <details class="jr-import">
+                <summary><?= $t('FILE') ?></summary>
+                <input type="file" class="form-control" accept=".gpx" aria-label="<?= $t('FILE') ?>">
+                <small><?= $t('HELP') ?></small>
+            </details>
+            <div data-panel hidden>
+                <div class="jr-bar" role="group" aria-label="<?= $t('TOOLS') ?>">
+                    <?php foreach ([
+                        ['STOP', 'DRAW', 'SEGMENT', 'WAYPOINT'],
+                        ['KM_AUTO', 'KM_PIN'],
+                        ['LOW', 'HIGH', 'PEAKS', 'VALLEYS'],
+                        ['UNDO', 'REDO', 'FIT', 'SAVEFILE'],
+                    ] as $group) : ?>
+                        <div class="jr-cluster">
+                            <?php foreach ($group as $action) : ?>
+                                <?php if ($action === 'KM_AUTO') : ?>
+                                    <select class="form-select" data-step aria-label="<?= $t('KM_STEP') ?>" title="<?= $t('KM_STEP') ?>">
+                                        <?php foreach ([1, 5, 10] as $step) : ?>
+                                            <option value="<?= $step ?>"><?= $step ?> km</option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                <?php elseif ($action === 'KM_PIN') : ?>
+                                    <label class="jr-number">KM
+                                        <input type="text" inputmode="numeric" class="form-control" data-km maxlength="5" value="1" aria-label="<?= $t('KM_NUMBER') ?>">
+                                    </label>
+                                <?php endif; ?>
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-act="<?= strtolower($action) ?>"
+                                    title="<?= $t($action) ?>" aria-label="<?= $t($action) ?>"
+                                    <?php if ($group[0] === 'LOW') : ?>data-terrain="<?= strtolower($action) ?>" aria-pressed="false"<?php endif; ?>
+                                    <?php if (in_array($action, ['KM_PIN', 'WAYPOINT'], true)) : ?>draggable="true"<?php endif; ?>>
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="<?= $icons[$action] ?>"/>
+                                    </svg>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endforeach; ?>
+                    <output data-distance></output>
+                    <small data-height-note></small>
+                </div>
+                <div class="jr-notice" role="status" data-notice></div>
+                <small data-warning hidden><?= $t('CHANGED') ?></small>
                 <div class="jr-map" data-map></div>
-                <output data-distance></output>
+                <details class="jr-help">
+                    <summary><?= $t('TOOL_HELP') ?></summary>
+                    <p><?= $t('HELPDRAW') ?></p>
+                    <p><?= $t('KM_HELP') ?></p>
+                </details>
                 <div class="jr-tools jr-point">
                     <label><?= $t('POINT') ?><select class="form-select" data-point></select></label>
                     <?php foreach (['LAT','LNG','ALT','LABEL'] as $field) : ?>

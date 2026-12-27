@@ -34,7 +34,8 @@ $centre = $meetingPoint ? [$this->item->latitude, $this->item->longitude] : $rou
     <?php if ($jemRouteMap) : ?>
         <?php
         $canvas = JemOutput::osmMapCanvas($centre[0], $centre[1], '420px', 14, '', 'jr-map');
-        $wa->registerAndUseScript('jem.routes', 'media/com_jem/js/routes.js', [], ['defer' => true], ['jem.osm-map']);
+        $wa->registerAndUseScript('jem.routepoints', 'media/com_jem/js/routepoints.js', [], ['defer' => true]);
+        $wa->registerAndUseScript('jem.routes', 'media/com_jem/js/routes.js', [], ['defer' => true], ['jem.osm-map', 'jem.routepoints']);
         $mapData = ['routes' => $routes, 'meeting' => $meetingPoint];
         foreach (['START','END','LOOP','MEETING'] as $label) {
             $mapData[$label] = Text::_('COM_JEM_GPX_' . $label);
@@ -75,6 +76,12 @@ $centre = $meetingPoint ? [$this->item->latitude, $this->item->longitude] : $rou
                         <?php endif; ?>
                     </div>
                     <?php if ($height && $jemRouteMap) : ?>
+                        <div class="jr-terrain" data-heights="<?= $index ?>" role="group" aria-label="<?= $labelRoute('PROFILE') ?>">
+                            <?php foreach (['LOW', 'HIGH', 'PEAKS', 'VALLEYS'] as $tool) : ?>
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-terrain="<?= strtolower($tool) ?>"
+                                    aria-pressed="false"><?= $labelRoute($tool) ?></button>
+                            <?php endforeach; ?>
+                        </div>
                         <details><summary><?= $labelRoute('PROFILE') ?></summary>
                             <svg data-profile="<?= $index ?>" role="img" aria-label="<?= $labelRoute('PROFILE') ?>" viewBox="0 0 600 100"></svg>
                         </details>

@@ -2804,6 +2804,13 @@
                 <option value="4">COM_JEM_OSM_MAP_LINK</option>
                 <option value="5">COM_JEM_OSM_MAP_DISP</option>
             </field>
+            <field name="venue_map_height" type="number"
+                label="COM_JEM_DETAIL_MAP_HEIGHT"
+                description="COM_JEM_VENUE_MAP_HEIGHT_DESC"
+                default="350" min="100" max="1200" step="1"
+                filter="integer" validate="number" class="form-control w-auto"
+                showon="global_show_mapserv:2,3,5"
+            />
             <field name="global_tld" type="text"
                 label="COM_JEM_GOOGLE_MAP_TLD"
                 description="COM_JEM_GOOGLE_MAP_TLD_DESC"
@@ -3119,6 +3126,13 @@
                 <option value="4">COM_JEM_OSM_MAP_LINK</option>
                 <option value="5">COM_JEM_OSM_MAP_DISP</option>
             </field>
+            <field name="event_map_height" type="number"
+                label="COM_JEM_DETAIL_MAP_HEIGHT"
+                description="COM_JEM_EVENT_MAP_HEIGHT_DESC"
+                default="350" min="100" max="1200" step="1"
+                filter="integer" validate="number" class="form-control w-auto"
+                showon="event_show_mapserv:2,3,5"
+            />
             <field name="event_tld" type="text"
                 label="COM_JEM_EVENT_GOOGLE_MAP_TLD"
                 description="COM_JEM_EVENT_GOOGLE_MAP_TLD_DESC"

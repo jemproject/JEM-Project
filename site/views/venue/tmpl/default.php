@@ -151,8 +151,6 @@ $venueShowEvents = (int) $this->params->get('venue_show_events', 1) === 1
         #jem.jem_venue .jem-venue-map-section .jem-osm-map {
             width: 100%;
             max-width: 100%;
-            height: 350px;
-            min-height: 350px;
             border: 0;
         }
 

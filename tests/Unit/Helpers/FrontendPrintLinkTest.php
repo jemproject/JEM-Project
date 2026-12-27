@@ -194,6 +194,7 @@ final class FrontendPrintLinkTest extends TestCase
         $query = self::query($anchor->getAttribute('href'));
         ksort($query);
         self::assertSame(self::expected($url, false), $query);
+        self::assertSame('nofollow', $anchor->getAttribute('rel'));
         self::assertStringContainsString('window.open(this.href,', $anchor->getAttribute('onclick'));
         self::assertSame('', $anchor->getAttribute('onmouseover'));
         self::assertSame('', $anchor->getAttribute('onfocus'));
