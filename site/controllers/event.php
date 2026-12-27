@@ -25,6 +25,21 @@ require_once (JPATH_COMPONENT_SITE.'/classes/controller.form.class.php');
  */
 class JemControllerEvent extends JemControllerForm
 {
+    /** Validate and preview a route without writing an event. */
+    public function gpxPreview(): void
+    {
+        require_once JPATH_SITE . '/components/com_jem/classes/eventroutes.class.php';
+        $id = Factory::getApplication()->getInput()->post->getInt('event_id');
+        $allowed = Session::checkToken('post') && ($id > 0 ? $this->allowEdit(['id' => $id]) : $this->allowAdd());
+        JemEventRoutes::preview($allowed, max(0, $id));
+    }
+
+    public function downloadGpx(): void
+    {
+        require_once JPATH_SITE . '/components/com_jem/classes/eventroutes.class.php';
+        JemEventRoutes::download($this->getModel('Event', 'JemModel'));
+    }
+
     protected $view_item = 'editevent';
     protected $view_list = 'eventslist';
     protected $_id = 0;

@@ -1,0 +1,26 @@
+.jem-routes { margin-block: 1.25rem; min-width: 0; }
+.jem-routes .jr-card { padding: .9rem 1rem; margin-block: .6rem; border: 1px solid var(--border-color,#bdcbd8); border-inline-start: .32rem solid var(--jr-color,#286297); border-radius: .45rem; min-width: 0; }
+.jem-routes .jr-tools, .jem-routes .jr-stats { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1rem; margin-block: .6rem; }
+.jem-routes .jr-tools { align-items: end; }
+.jem-routes .jr-fields, .jem-routes .jr-list { display: grid; gap: .6rem 1rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); margin-block: .7rem; }
+.jem-routes .jr-list { grid-template-columns: repeat(auto-fit,minmax(min(100%,21rem),1fr)); }
+.jem-routes .jr-route-meta { display: flex; flex-wrap: wrap; align-items: end; }
+.jem-routes .jr-route-meta label { flex: 1 1 11rem; }
+.jem-routes .jr-route-meta label:first-child { flex-grow: 2; }
+.jem-routes .jr-route-meta .jr-colour { flex: 0 0 auto; }
+.jem-routes .jr-colour .form-control-color { display: block; width: 4rem; padding: .2rem; }
+.jem-routes .jr-point label { flex: 1 1 8rem; }
+.jem-routes label, .jem-routes .form-control, .jem-routes .form-select { margin: 0; min-width: 0; max-width: 100%; }
+.jem-routes [hidden] { display: none !important; }
+.jem-routes summary, .jem-routes .jr-name { cursor: pointer; font-weight: 650; color: inherit; overflow-wrap: anywhere; }
+.jem-routes .jr-name { padding: 0; background: none; border: none; text-align: start; text-decoration: underline; text-underline-offset: .24em; }
+.jem-routes .jr-download { margin-inline-start: auto; font-size: .9em; }
+.jem-routes .jr-stats { font-size: .94em; }
+.jem-routes .jr-stats strong { font-size: 1.2em; }
+.jem-routes .jr-map { height: clamp(18rem,48vh,34rem); border-radius: .45rem; isolation: isolate; max-width: 100%; }
+.jem-routes .jr-node { border-radius: 50%; border: 2px solid white; box-shadow: 0 0 0 1px #163c60; background: #185ba4; }
+.jem-routes .jr-poi { background: #852ead; }
+.jem-routes .jr-active { background: #db5e00; }
+.jem-routes button[aria-pressed=true] { background: #174e84; color: white; }
+.jem-routes svg[data-profile] { width: 100%; background: repeating-linear-gradient(0deg,transparent 0 24%,#848e9c33 24% 25%); }
+.jem-routes .jr-card > header { align-items: center; margin-top: 0; }

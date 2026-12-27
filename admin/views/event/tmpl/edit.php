@@ -702,6 +702,7 @@ $this->document->addStyleDeclaration('
             <?php echo $this->loadTemplate('attachments'); ?>
 
             <?php echo HTMLHelper::_('uitab.endTab'); ?>
+            <?php require JPATH_SITE . '/components/com_jem/layouts/routeeditor.php'; ?>
             <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'links', Text::_('COM_JEM_EVENT_LINKS_TAB')); ?>
             <?php echo $this->loadTemplate('links'); ?>
 

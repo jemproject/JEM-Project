@@ -45,7 +45,7 @@ final class SampleDataSafetyIntegrationTest extends TestCase
         foreach (['tmp', 'images/jem', 'private', 'components/com_jem/classes'] as $folder) {
             mkdir($this->directory . '/' . $folder, 0777, true);
         }
-        foreach (['Zebra_Image.php', 'imageresourcepolicy.class.php', 'imageprofilepolicy.class.php', 'imagefolderpolicy.class.php',
+        foreach (['gpx.class.php', 'Zebra_Image.php', 'imageresourcepolicy.class.php', 'imageprofilepolicy.class.php', 'imagefolderpolicy.class.php',
             'eventimagepath.class.php', 'venueimagepath.class.php', 'categoryimagepath.class.php'] as $file) {
             if (is_file(JEM_TEST_ROOT . '/site/classes/' . $file)) {
                 copy(JEM_TEST_ROOT . '/site/classes/' . $file, $this->directory . '/components/com_jem/classes/' . $file);
@@ -161,6 +161,26 @@ final class SampleDataSafetyIntegrationTest extends TestCase
         self::assertFalse($this->model->loadData());
         self::assertEquals($count, $this->scalar('SELECT COUNT(*) FROM #__jem_events'));
         self::assertSame('COM_JEM_SAMPLEDATA_DATA_ALREADY_INSTALLED', $this->model->getError());
+    }
+
+    public function testMtbProgrammeIncludesThreeIndependentRouteAndTicketOptions(): void
+    {
+        self::assertTrue($this->model->loadData(), implode('\n', JemHelper::$logs));
+        $parent = (int) $this->scalar("SELECT id FROM #__jem_events WHERE alias='jem-pal-arinsal-mtb'");
+        self::assertGreaterThan(0, $parent);
+        $rows = $this->db->setQuery('SELECT e.id,e.maxplaces,e.pricing_mode,p.amount,r.geometry,r.original'
+            . ' FROM #__jem_events e INNER JOIN #__jem_event_routes r ON r.event_id=e.id'
+            . ' LEFT JOIN #__jem_event_prices p ON p.event_id=e.id WHERE e.parent_event_id=' . $parent
+            . ' ORDER BY e.event_tree_order')->loadObjectList();
+        self::assertCount(3, $rows);
+        foreach ($rows as $i => $row) {
+            self::assertSame([150, 300, 100][$i], (int) $row->maxplaces);
+            self::assertSame(['classic', 'single', 'single'][$i], $row->pricing_mode);
+            self::assertSame([0, 15, 25][$i], (int) $row->amount);
+            $track = JemGpx::parse(base64_decode($row->original, true));
+            self::assertTrue($track['circular']);
+            self::assertEquals($track, json_decode($row->geometry, true));
+        }
     }
 
     public function testFreshImportStillProvidesDemoFields(): void

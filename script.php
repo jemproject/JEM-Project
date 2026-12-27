@@ -445,6 +445,11 @@ class com_jemInstallerScript
             $this->repair510TicketSchema();
             $this->repair510LocatorSchema();
             $this->repair510SeatPlanSchema();
+            $routeSql = JPATH_ADMINISTRATOR . '/components/com_jem/sql/routes.mysql.utf8.sql';
+            if (!is_file($routeSql)) {
+                throw new RuntimeException('JEM route schema file is missing.');
+            }
+            Factory::getContainer()->get('DatabaseDriver')->setQuery(file_get_contents($routeSql))->execute();
             require_once JPATH_SITE . '/components/com_jem/classes/invitationschema.class.php';
             JemInvitationSchema::ensure(Factory::getContainer()->get('DatabaseDriver'));
             require_once JPATH_SITE . '/components/com_jem/classes/registrationrelocation.class.php';
@@ -4370,6 +4375,7 @@ SQL
             '#__jem_tax_rates',
             '#__jem_event_seats',
             '#__jem_seat_plan_seats',
+            '#__jem_event_routes',
             '#__jem_seat_plans',
             '#__jem_venue_capacity_areas',
             '#__jem_venue_profile_spaces',

@@ -68,6 +68,10 @@
         marker.addTo(map);
         element.jemLeafletMap = map;
         element.dataset.jemMapInitialised = 'true';
+        if (element.closest('[data-jem-routes]')) {
+            element.jemMarker = marker;
+            element.dispatchEvent(new CustomEvent('jem:mapready', {bubbles: true}));
+        }
     }
 
     function initialiseVisibleMaps(container) {

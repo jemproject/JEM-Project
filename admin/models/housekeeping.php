@@ -829,6 +829,7 @@ class JemModelHousekeeping extends BaseDatabaseModel
             'space_conflict_overrides',
             'event_seats',
             'seat_plan_seats',
+            'event_routes',
             'seat_plans',
             'venue_capacity_areas',
             'venue_profile_spaces',

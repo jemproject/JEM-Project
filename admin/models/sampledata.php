@@ -130,6 +130,8 @@ class JemModelSampledata extends BaseDatabaseModel
             }
             $this->initialiseDemoClubTariffs();
             $this->initialiseEventCurrencies();
+            require_once __DIR__ . '/../classes/samplemtb.php';
+            JemSampleMtb::create($this->_db, (int) JemFactory::getUser()->get('id'));
             $this->rebuildEventUtcDates();
             $this->assignCurrentUserId();
             $this->moveImages();
@@ -914,6 +916,7 @@ class JemModelSampledata extends BaseDatabaseModel
         // child tables while events, venues and categories appear empty. Those
         // rows can collide with the explicit stable IDs used by Sample Data.
         foreach (array(
+            '#__jem_event_routes',
             '#__jem_event_seats',
             '#__jem_seat_plan_seats',
             '#__jem_seat_plans',

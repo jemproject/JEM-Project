@@ -1097,6 +1097,7 @@ $document->addStyleDeclaration('
             <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
             <!-- LINKS TAB -->
+            <?php require JPATH_SITE . '/components/com_jem/layouts/routeeditor.php'; ?>
             <?php echo str_replace('<joomla-tab-element ', '<joomla-tab-element data-jem-advanced-field ', HTMLHelper::_('uitab.addTab', 'jem-editevent-tabs', 'event-links', Text::_('COM_JEM_EVENT_LINKS_TAB'))); ?>
             <?php echo $this->loadTemplate('links'); ?>
             <?php echo HTMLHelper::_('uitab.endTab'); ?>

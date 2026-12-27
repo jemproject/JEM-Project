@@ -1250,6 +1250,7 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
             </div>
         <?php endif; ?>
 
+        <?php require JPATH_SITE . '/components/com_jem/layouts/eventroutes.php'; ?>
         <?php $this->attachments = $this->item->attachments; ?>
         <?php echo $this->loadTemplate('attachments'); ?>
 
@@ -1400,7 +1401,7 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
                 <?php if($this->item->user_has_access_venue) :
                     $event_show_mapserv = $params->get('event_show_mapserv');
                     ?>
-                    <?php if ($venueLayout !== 'compact' && in_array((int) $event_show_mapserv, [2, 3, 5], true)) : ?>
+                    <?php if ((!$jemRouteMap || (int) $params->get('event_show_mapserv') !== 5) && $venueLayout !== 'compact' && in_array((int) $event_show_mapserv, [2, 3, 5], true)) : ?>
                         <div class="jem-map">
                             <?php echo JemOutput::mapicon($this->item, 'event', $params); ?>
                         </div>

@@ -324,6 +324,19 @@ ALTER TABLE `#__jem_register_history` ADD COLUMN `change_snapshot` MEDIUMTEXT NU
 -- Preflight initializes existing children once; repeat installations preserve individual choices.
 ALTER TABLE `#__jem_events` ADD COLUMN `inherit` TINYINT(1) UNSIGNED NOT NULL DEFAULT '0' AFTER `series_order` /** CAN FAIL **/;
 
+CREATE TABLE IF NOT EXISTS `#__jem_event_routes` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `event_id` INT UNSIGNED NOT NULL,
+  `created_by` INT UNSIGNED NOT NULL,
+  `title` VARCHAR(120) NOT NULL,
+  `settings` TEXT NOT NULL,
+  `geometry` MEDIUMTEXT NOT NULL,
+  `original` MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_event_routes_event` (`event_id`, `id`),
+  KEY `idx_event_routes_library` (`event_id`, `created_by`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `#__jem_seat_plans` (
     `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
     `venue_layout_id` int(11) unsigned NOT NULL,

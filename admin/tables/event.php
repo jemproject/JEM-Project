@@ -986,7 +986,7 @@ class JemTableEvent extends Table
             ));
             (new JemNotificationService($db))->cancelPendingReminders(0, $id);
 
-            foreach (array('#__jem_event_prices', '#__jem_capacity_pools', '#__jem_event_space_layouts') as $ownedTable) {
+            foreach (array('#__jem_event_prices', '#__jem_capacity_pools', '#__jem_event_space_layouts', '#__jem_event_routes') as $ownedTable) {
                 $query = $db->getQuery(true)
                     ->delete($db->quoteName($ownedTable))
                     ->where($db->quoteName('event_id') . ' = ' . $id);

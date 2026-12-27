@@ -1318,6 +1318,7 @@ $renderVenueCompact = function ($venueaccess, $includeAddress = true) use ($para
         <?php endif; ?>
 
 
+        <?php require JPATH_SITE . '/components/com_jem/layouts/eventroutes.php'; ?>
         <?php $this->attachments = $this->item->attachments; ?>
         <?php echo $this->loadTemplate('attachments'); ?>
 
@@ -1450,7 +1451,7 @@ $renderVenueCompact = function ($venueaccess, $includeAddress = true) use ($para
                         <?php endif; ?>
                     </dl>
 
-                    <?php if (in_array((int) $params->get('event_show_mapserv'), [2, 3, 5], true)) : ?>
+                    <?php if ((!$jemRouteMap || (int) $params->get('event_show_mapserv') !== 5) && in_array((int) $params->get('event_show_mapserv'), [2, 3, 5], true)) : ?>
                         <div class="jem-map">
                             <?php echo JemOutput::mapicon($this->item, 'event', $params); ?>
                         </div>
