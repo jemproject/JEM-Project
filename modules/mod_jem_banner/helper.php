@@ -213,6 +213,8 @@ abstract class ModJemBannerHelper
         $moduleStatusRibbonScale = JemOutput::moduleStatusRibbonScale($params);
 
         # Loop through the result rows and prepare data
+        // Keep one site-local calendar day for the whole list, independent of the selection offset.
+        $today = JemHelper::getJoomlaDate();
         $lists = array();
         $i     = -1; // it's easier to increment first
 
@@ -303,7 +305,7 @@ abstract class ModJemBannerHelper
             $lists[$i]->startdate   = empty($row->dates)    ? $defaults : self::_format_date_fields($row->dates,    $formats);
             $lists[$i]->enddate     = empty($row->enddates) ? $defaults : self::_format_date_fields($row->enddates, $formats);
             list($lists[$i]->date,
-                $lists[$i]->time)  = self::_format_date_time($row, $params->get('datemethod', 1), $dateFormat, $timeFormat, $addSuffix);
+                $lists[$i]->time)  = self::_format_date_time($row, $params->get('datemethod', 1), $dateFormat, $timeFormat, $addSuffix, $today);
             $lists[$i]->dateinfo    = JemOutput::formatDateTime($row->dates, $row->times, $row->enddates, $row->endtimes, $dateFormat, $timeFormat, $addSuffix);
 
             if ($dimage == null) {
@@ -464,10 +466,11 @@ abstract class ModJemBannerHelper
      * @param  string  $dateFormat format string for date (optional)
      * @param  string  $timeFormat format string for time (optional)
      * @param  bool    $addSuffix  show or hide (default) time suffix, e.g. 'h' (optional)
+     * @param  string|null $today  Site-local date in Y-m-d format.
      *
      * @return array(string, string) returns date and time strings as array
      */
-    protected static function _format_date_time($row, $method, $dateFormat = '', $timeFormat = '', $addSuffix = false)
+    protected static function _format_date_time($row, $method, $dateFormat = '', $timeFormat = '', $addSuffix = false, ?string $today = null)
     {
         if (empty($row->dates)) {
             # open date
@@ -476,12 +479,12 @@ abstract class ModJemBannerHelper
             $endtimes = $row->endtimes;
         } else {
             # Get needed timestamps and format
-            $yesterday_stamp = mktime(0, 0, 0, date("m"), date("d")-1, date("Y"));
-            $yesterday       = date("Y-m-d", $yesterday_stamp);
-            $today_stamp     = mktime(0, 0, 0, date("m"), date("d"), date("Y"));
-            $today           = date('Y-m-d');
-            $tomorrow_stamp  = mktime(0, 0, 0, date("m"), date("d")+1, date("Y"));
-            $tomorrow        = date("Y-m-d", $tomorrow_stamp);
+            $today ??= JemHelper::getJoomlaDate();
+            $today_stamp     = strtotime($today);
+            $yesterday_stamp = strtotime('-1 day', $today_stamp);
+            $tomorrow_stamp  = strtotime('+1 day', $today_stamp);
+            $yesterday       = date('Y-m-d', $yesterday_stamp);
+            $tomorrow        = date('Y-m-d', $tomorrow_stamp);
 
             $dates_stamp     = $row->dates ? strtotime($row->dates) : null;
             $enddates_stamp  = $row->enddates ? strtotime($row->enddates) : null;

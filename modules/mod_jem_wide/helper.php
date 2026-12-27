@@ -121,6 +121,8 @@ abstract class ModJemWideHelper
 
         # Loop through the result rows and prepare data
         $i     = -1;
+        // Keep one site-local calendar day for the whole list, independent of the selection offset.
+        $today = JemHelper::getJoomlaDate();
         $lists = array();
 
         foreach ($events as $row)
@@ -154,7 +156,7 @@ abstract class ModJemWideHelper
             $lists[$i]->title       = $title;
             $lists[$i]->fulltitle   = $fulltitle;
             list($lists[$i]->date,
-                $lists[$i]->time)   = self::_format_date_time($row, $params->get('datemethod', 1), $dateFormat, $timeFormat, $addSuffix);
+                $lists[$i]->time)   = self::_format_date_time($row, $params->get('datemethod', 1), $dateFormat, $timeFormat, $addSuffix, $today);
             $lists[$i]->dateinfo    = JEMOutput::formatDateTime($row->dates, $row->times, $row->enddates, $row->endtimes, $dateFormat, $timeFormat, $addSuffix);
 
             $lists[$i]->venue       = htmlspecialchars($row->venue ?? '', ENT_COMPAT, 'UTF-8');
@@ -214,9 +216,10 @@ abstract class ModJemWideHelper
      * Method to format date and time information
      *
      * @access protected
+     * @param  string|null $today  Site-local date in Y-m-d format.
      * @return array(string, string) returns date and time strings as array
      */
-    protected static function _format_date_time($row, $method, $dateFormat = '', $timeFormat = '', $addSuffix = false)
+    protected static function _format_date_time($row, $method, $dateFormat = '', $timeFormat = '', $addSuffix = false, ?string $today = null)
     {
         if (empty($row->dates)) {
             // open date
@@ -225,12 +228,12 @@ abstract class ModJemWideHelper
             $endtimes = $row->endtimes;
         } else {
             //Get needed timestamps and format
-            $yesterday_stamp = mktime(0, 0, 0, date("m"), date("d")-1, date("Y"));
-            $yesterday       = date("Y-m-d", $yesterday_stamp);
-            $today_stamp     = mktime(0, 0, 0, date("m"), date("d"), date("Y"));
-            $today           = date('Y-m-d');
-            $tomorrow_stamp  = mktime(0, 0, 0, date("m"), date("d")+1, date("Y"));
-            $tomorrow        = date("Y-m-d", $tomorrow_stamp);
+            $today ??= JemHelper::getJoomlaDate();
+            $today_stamp     = strtotime($today);
+            $yesterday_stamp = strtotime('-1 day', $today_stamp);
+            $tomorrow_stamp  = strtotime('+1 day', $today_stamp);
+            $yesterday       = date('Y-m-d', $yesterday_stamp);
+            $tomorrow        = date('Y-m-d', $tomorrow_stamp);
 
             $dates_stamp     = $row->dates ? strtotime($row->dates) : null;
             $enddates_stamp  = $row->enddates ? strtotime($row->enddates) : null;
