@@ -151,7 +151,7 @@
                 <option value="120">COM_JEM_RS_REFRESH_120</option>
             </field>
         </fieldset>
-        <fieldset name="page_text" label="COM_JEM_GENERAL_SETTINGS">
+        <fieldset name="page_text" label="COM_JEM_TIMELINE_BLOCK_PAGE_TEXT">
             <field name="showintrotext" type="radio" default="0" label="COM_JEM_DISPLAY_INTROTEXT" description="COM_JEM_DISPLAY_INTROTEXT_DESC" class="btn-group btn-group-yesno">
                 <option value="1">JYES</option>
                 <option value="0">JNO</option>
