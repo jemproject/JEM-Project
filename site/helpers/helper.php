@@ -3965,7 +3965,10 @@ class JemHelper
         // Build vevent using iCalcreator v2.41 API
         $e = $calendartool->newVevent();
         $e->setSummary($event->title);
-        $e->setCategories(implode(', ', $categories));
+        // Pass each name separately so iCalcreator only escapes commas within a name.
+        foreach ($categories as $category) {
+            $e->setCategories($category);
+        }
         $e->setDtstart($dtStart, $dtStartParams);
         // RFC 5545 requires DTEND to be later than DTSTART.
         if ($dtEnd > $dtStart) {
