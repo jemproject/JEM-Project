@@ -12,6 +12,48 @@ require_once JEM_TEST_ROOT . '/site/classes/pdfexportnotice.class.php';
 #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
 final class PdfExportNoticeTest extends TestCase
 {
+    /** Verify ordered export even when two SQL pages have no visible events. */
+    public function testDownloadAcrossHiddenPages(): void
+    {
+        $model = new PdfExportNoticeModel(3000, 200);
+        $before = clone $model->state;
+        $rows = JemPdfExportNotice::eventRows($model, $model->getPdfEventCount());
+        $ids = [];
+        foreach (JemPdfExportNotice::renderBatches($rows) as [$batch, $first, $last]) {
+            self::assertSame(!$ids, $first);
+            self::assertLessThanOrEqual(100, count($batch));
+            array_push($ids, ...array_column($batch, 'id'));
+            self::assertSame(count($ids) === 2798, $last);
+        }
+        self::assertSame(range(203, 3000), $ids);
+        self::assertEquals($before, $model->state);
+        self::assertSame([], $model->cache);
+    }
+
+    /** No repeated heading/footer, spurious empty block or inaccessible trailing event. */
+    public function testBatchBoundaries(): void
+    {
+        self::assertSame([[[], true, true]], iterator_to_array(JemPdfExportNotice::renderBatches([])));
+        $rows = array_fill(0, 200, (object) ['title' => 'Visible']);
+        $rows[] = (object) ['user_has_access_category' => false];
+        $blocks = iterator_to_array(JemPdfExportNotice::renderBatches($rows));
+        self::assertCount(2, $blocks);
+        self::assertSame([array_slice($rows, 0, 100), true, false], $blocks[0]);
+        self::assertSame([array_slice($rows, 100, 100), false, true], $blocks[1]);
+    }
+
+    public function testLowMemoryNoticeDoesNotOfferRetry(): void
+    {
+        $this->loadRequestBoundary();
+        ob_start();
+        JemPdfExportNotice::display(0, null, true);
+        $html = (string) ob_get_clean();
+        self::assertStringContainsString('COM_JEM_PDF_INSUFFICIENT_MEMORY', $html);
+        self::assertStringContainsString('view=category&amp;Itemid=7', $html);
+        self::assertStringNotContainsString('<form', $html);
+        self::assertTrue(PdfNoticeFactory::$app->closed);
+    }
+
     /** @return void Count after visibility filtering without retaining the complete collection. */
     public function testBoundedVisibleCountAndSample(): void
     {
@@ -159,12 +201,12 @@ final class PdfExportNoticeModel
     /** @param int $total SQL total. @param int $hidden Rows excluded by model visibility checks. */
     public function __construct(private int $total, private int $hidden)
     {
-        $this->state = (object) ['list.start' => 40, 'list.limit' => 20, 'list.skip_attendee_numbers' => false, 'scope' => 'archive+category+search'];
+        $this->state = (object) ['list.pdf_batch' => false, 'list.start' => 40, 'list.limit' => 20, 'list.skip_attendee_numbers' => false, 'scope' => 'archive+category+search'];
         $this->calls = (object) ['values' => []];
     }
 
     /** @return int SQL total. */
-    public function getTotal(): int
+    public function getPdfEventCount(): int
     {
         return $this->total;
     }
@@ -179,6 +221,11 @@ final class PdfExportNoticeModel
     public function setState(string $key, mixed $value): void
     {
         $this->state->{$key} = $value;
+    }
+
+    public function getError(): bool
+    {
+        return false;
     }
 
     /** @return array Visible rows for the requested page. */
@@ -262,6 +309,14 @@ final class PdfNoticeApplication
     public function __construct()
     {
         $this->input = (object) ['post' => new PdfNoticePost()];
+    }
+    public function getInput(): self
+    {
+        return $this;
+    }
+    public function getCmd(string $key, string $default): string
+    {
+        return $key === 'view' ? 'category' : $default;
     }
     /** @param string $name Header. @param string $value Value. @param bool $replace Replace existing. @return void */
     public function setHeader(string $name, string $value, bool $replace): void

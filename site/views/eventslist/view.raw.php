@@ -56,8 +56,7 @@ class JemViewEventslist extends HtmlView
                 return;
             }
 
-            $rows = $model->getItems();
-            JemPdfView::renderLinkedEventList($title, (array) $rows, 'jem-events.pdf');
+            JemPdfView::renderLinkedEventList($title, $model->getPdfEvents(), 'jem-events.pdf');
 
             return;
         }

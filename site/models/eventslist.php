@@ -532,7 +532,7 @@ class JemModelEventslist extends ListModel
      */
     public function getStart()
     {
-        return $this->loadingMore ? (int) $this->getState('list.start', 0) : parent::getStart();
+        return ($this->loadingMore || $this->getState('list.pdf_batch', false)) ? (int) $this->getState('list.start', 0) : parent::getStart();
     }
 
     /**
@@ -1625,13 +1625,17 @@ class JemModelEventslist extends ListModel
         }
 
         # Group
-        $group = $this->getState('filter.groupby');
+        $group = $this->getState('list.pdf_batch') ? ['a.id'] : $this->getState('filter.groupby');
         if ($group) {
             $query->group($group);
         }
 
         # ordering
         $orderby = $this->getState('filter.orderby');
+        if ($this->getState('list.pdf_batch')) {
+            // Keep equal sort values in a deterministic order across SQL pages.
+            $orderby = array_merge((array) $orderby, ['a.id ASC']);
+        }
         if ($orderby) {
             $query->order($this->getEventOrdering($query, (array) $orderby));
         }
@@ -1659,6 +1663,27 @@ class JemModelEventslist extends ListModel
         }
 
         return $query;
+    }
+
+    /** Avoid materialising all grouped rows in Joomla's pagination count. */
+    public function getPdfEventCount(): int
+    {
+        $this->getState();
+        $scope = clone $this;
+        $scope->state = clone $this->state;
+        $scope->setState('filter.orderby', null);
+        $query = $scope->getListQuery();
+        $query->clear('select')->clear('group')->clear('order')->select('COUNT(DISTINCT a.id)');
+
+        return (int) $this->getDatabase()->setQuery($query)->loadResult();
+    }
+
+    /** Export every filtered page, independently of the current HTML page. */
+    public function getPdfEvents(): Generator
+    {
+        require_once __DIR__ . '/../classes/pdfexportnotice.class.php';
+
+        yield from JemPdfExportNotice::eventRows($this, $this->getPdfEventCount());
     }
 
     /**

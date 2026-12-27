@@ -50,6 +50,6 @@ class JemViewMytimeline extends HtmlView
             $title .= ' - ' . Text::_('COM_JEM_ARCHIVE');
         }
 
-        JemPdfView::renderLinkedEventList($title, (array) $this->getModel()->getItems(), 'jem-my-timeline.pdf');
+        JemPdfView::renderLinkedEventList($title, $this->getModel()->getPdfEvents(), 'jem-my-timeline.pdf');
     }
 }

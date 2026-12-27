@@ -40,9 +40,7 @@ class JemViewMyevents extends HtmlView
         }
 
         $model = $this->getModel();
-        $model->setState('limitstart', 0);
-        $model->setState('limit', 0);
-        $rows = (array) $model->getEvents();
+        $rows = $model->getPdfEvents();
         $params = $app->getParams();
         $title = trim((string) $params->get('page_heading', $params->get('page_title', Text::_('COM_JEM_MY_EVENTS'))));
 

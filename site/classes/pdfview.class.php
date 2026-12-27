@@ -46,13 +46,7 @@ class JemPdfView
         $pages = null;
         // Leave room for Joomla and the preview renderer. This is only a preview
         // safeguard, not an estimate of the memory required by the full document.
-        $limit = trim((string) ini_get('memory_limit'));
-        $bytes = (int) $limit;
-        $suffix = strtolower(substr($limit, -1));
-        if (in_array($suffix, ['g', 'm', 'k'], true)) {
-            $bytes *= 1024 ** (array_search($suffix, ['k', 'm', 'g'], true) + 1);
-        }
-        if (($bytes <= 0 || $bytes - memory_get_usage(true) >= 32 * 1024 * 1024) && JemPdf::isAvailable()) {
+        if (JemPdfExportNotice::hasMemory(32 * 1024 * 1024) && JemPdf::isAvailable()) {
             $paper = self::getProfilePaperSettings($settings, 'list');
             $margins = JemPdf::fitSinglePageMargins(self::getMargins($settings), $paper['size']);
             $pdf = JemPdf::createDocument($title, $paper['orientation'], $paper['size']);
@@ -112,10 +106,10 @@ class JemPdfView
     /**
      * Renders the Events List PDF with links and event type badges.
      */
-    public static function renderLinkedEventList(string $title, array $rows, string $filename, string $profile = 'list', string $preListHtml = ''): void
+    public static function renderLinkedEventList(string $title, iterable $rows, string $filename, string $profile = 'list', string $preListHtml = ''): void
     {
-        $app = Factory::getApplication();
-        JemOutput::prepareViewEventStatuses($rows, $app->getParams(), $app->input->getCmd('view', ''), $app->input->getCmd('layout', 'default'));
+        require_once __DIR__ . '/pdfexportnotice.class.php';
+        JemPdfExportNotice::checkMemory();
 
         if (!class_exists('JemPdf', false) || !JemPdf::isAvailable()) {
             Factory::getApplication()->close();
@@ -142,7 +136,21 @@ class JemPdfView
         $pdf->setPrintHeader(false);
         $pdf->setPrintFooter(true);
         $pdf->AddPage();
-        $pdf->writeHTML(self::buildLinkedEventListHtml($title, $rows, $paperSize, $preListHtml), true, false, true, false, '');
+
+        // TCPDF retains the document, but only has to parse one small HTML tree at a time.
+        $app = Factory::getApplication();
+        $input = $app->getInput();
+        $view = $input->getCmd('view', '');
+        $layout = $input->getCmd('layout', 'default');
+        foreach (JemPdfExportNotice::renderBatches($rows) as [$batch, $first, $last]) {
+            JemPdfExportNotice::checkMemory();
+            JemOutput::prepareViewEventStatuses($batch, $app->getParams(), $view, $layout);
+            $html = self::buildLinkedEventListHtml($title, $batch, $paperSize, $preListHtml, $first, $last);
+            JemPdfExportNotice::checkMemory();
+            $pdf->writeHTML($html, $last, false, true, false, '');
+            unset($batch, $html);
+        }
+        JemPdfExportNotice::checkMemory();
 
         while (ob_get_level() > 0) {
             ob_end_clean();
@@ -156,7 +164,7 @@ class JemPdfView
      * Renders an event type page PDF with the same type header and event list
      * concept used by the frontend view.
      */
-    public static function renderTypeEventList(string $title, $type, array $rows, string $filename, string $profile = 'list'): void
+    public static function renderTypeEventList(string $title, $type, iterable $rows, string $filename, string $profile = 'list'): void
     {
         self::renderLinkedEventList($title, $rows, $filename, $profile, self::buildTypeHeaderHtml($type));
     }
@@ -304,7 +312,7 @@ class JemPdfView
      * Renders a single category page PDF mirroring the category overview plus
      * the event list shown below it.
      */
-    public static function renderCategoryDetail(string $title, $category, array $children, array $rows, string $description, string $filename, string $profile = 'list'): void
+    public static function renderCategoryDetail(string $title, $category, array $children, iterable $rows, string $description, string $filename, string $profile = 'list'): void
     {
         self::renderLinkedEventList($title, $rows, $filename, $profile, self::buildCategoryDetailIntroHtml($category, $children, $description));
     }
@@ -3404,7 +3412,7 @@ class JemPdfView
         return $tableRows;
     }
 
-    private static function buildLinkedEventListHtml(string $title, array $rows, string $paperSize, string $preListHtml = ''): string
+    private static function buildLinkedEventListHtml(string $title, array $rows, string $paperSize, string $preListHtml = '', bool $first = true, bool $last = true): string
     {
         $scale = JemPdf::getPosterScale($paperSize);
         $settings = JemHelper::config();
@@ -3430,15 +3438,17 @@ class JemPdfView
             .jem-pdf-view-footer-text { margin-top: 4mm; border-top: 0.2mm solid #d1d5db; padding-top: 2mm; }
             .jem-pdf-muted { color: #6b7280; }
         </style>';
-        $html[] = '<h1>' . htmlspecialchars($title, ENT_COMPAT, 'UTF-8') . '</h1>';
-        $intro = self::buildViewTextBlock('intro');
+        if ($first) {
+            $html[] = '<h1>' . htmlspecialchars($title, ENT_COMPAT, 'UTF-8') . '</h1>';
+            $intro = self::buildViewTextBlock('intro');
 
-        if ($intro !== '') {
-            $html[] = $intro;
-        }
+            if ($intro !== '') {
+                $html[] = $intro;
+            }
 
-        if ($preListHtml !== '') {
-            $html[] = $preListHtml;
+            if ($preListHtml !== '') {
+                $html[] = $preListHtml;
+            }
         }
 
         $html[] = '<div class="jem-pdf-event-list">';
@@ -3500,7 +3510,7 @@ class JemPdfView
         }
 
         $html[] = '</div>';
-        $footer = self::buildViewTextBlock('footer');
+        $footer = $last ? self::buildViewTextBlock('footer') : '';
 
         if ($footer !== '') {
             $html[] = $footer;

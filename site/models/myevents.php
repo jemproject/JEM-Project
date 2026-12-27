@@ -99,6 +99,39 @@ class JemModelMyevents extends BaseDatabaseModel
             }
         }
 
+        return $this->prepareRows($user);
+    }
+
+    /** Page before applying the same per-event visibility checks as the HTML view. */
+    public function getPdfEvents(): Generator
+    {
+        require_once __DIR__ . '/../classes/pdfexportnotice.class.php';
+        $user = JemFactory::getUser();
+        if (!$user->get('id')) {
+            return;
+        }
+
+        $query = $this->_buildQueryEvents() . ', a.id ASC';
+        $limit = JemPdfExportNotice::BATCH_SIZE;
+        for ($start = 0; ; $start += $limit) {
+            JemPdfExportNotice::checkMemory();
+            $batch = clone $this;
+            $batch->_events = $batch->_getList($query, $start, $limit);
+            $count = count($batch->_events);
+            if ($count > 0) {
+                foreach ($batch->prepareRows($user) as $row) {
+                    yield $row;
+                }
+            }
+            unset($batch);
+            if ($count < $limit) {
+                break;
+            }
+        }
+    }
+
+    private function prepareRows($user)
+    {
         if ($this->_events) {
             $now = time();
             $levels = $user->getAuthorisedViewLevels();

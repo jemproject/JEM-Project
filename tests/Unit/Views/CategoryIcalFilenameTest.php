@@ -304,6 +304,11 @@ final class Model
     }
 
     /** @return array Synthetic events. */
+    public function getPdfEvents(): array
+    {
+        return $this->getItems();
+    }
+
     public function getItems(): array
     {
         return $this->rows;
