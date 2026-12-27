@@ -605,7 +605,7 @@ class JemModelImport extends BaseDatabaseModel
             $this->getImportJournal()->begin($kind, $sourceLine, (int) ($values['id'] ?? 0));
             // Preserve the original category IDs for validation, before text sanitisation.
             $rawCategories = $values['categories'] ?? null;
-            $values = JemImportSecurityHelper::sanitiseRecord($values, $tablename, $sourceLine);
+            $values = JemImportSecurityHelper::sanitiseRecord($values, $kind, $sourceLine);
 
             if (strcasecmp($objectname, 'JemTableCategory') == 0) {
                 // Asset IDs belong to this Joomla installation, never to the source CSV.

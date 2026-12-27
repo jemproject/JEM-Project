@@ -149,6 +149,21 @@ final class CategoryImportLifecycleTest extends TestCase
         }
     }
 
+    public function testCategoryDescriptionKeepsHtmlOnCsvInsertAndReplace(): void
+    {
+        $html = '<p>Questions? <a href="mailto:info@example.org">Mail us</a></p>';
+        $record = $this->record('Help', 710);
+        $record['description'] = $html;
+        $csv = JemProject\Tests\Support\CsvMigrationRoundtrip::record($record);
+        self::assertSame(1, $this->import([$csv])['added']);
+        self::assertSame($html, $this->rows('jem_categories')[710]['description']);
+
+        $record['description'] = '<p><strong>Updated</strong></p>' . $html;
+        $csv = JemProject\Tests\Support\CsvMigrationRoundtrip::record($record);
+        self::assertSame(1, $this->import([$csv])['updated']);
+        self::assertSame($record['description'], $this->rows('jem_categories')[710]['description']);
+    }
+
     public function testCsvExportAndReimportPreserveStoredCategoryNames(): void
     {
         $names = ["'+31 20 123 4567", "'-", "'-33.8568", "'=1+1", "O'Connor"];
