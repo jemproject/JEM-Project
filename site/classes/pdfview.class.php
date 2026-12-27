@@ -3802,7 +3802,7 @@ class JemPdfView
                 $quote = $matches[2];
                 $url = html_entity_decode(trim($matches[3]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
-                if ($url === '' || preg_match('#^(?:https?:|mailto:|tel:|data:|#)#i', $url)) {
+                if ($url === '' || preg_match('~^(?:https?:|mailto:|tel:|data:|#)~i', $url)) {
                     return ' ' . $attribute . '=' . $quote . htmlspecialchars($url, ENT_COMPAT, 'UTF-8') . $quote;
                 }
 
