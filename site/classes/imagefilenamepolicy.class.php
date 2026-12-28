@@ -224,6 +224,15 @@ class JemImageFilenamePolicy
         $class = $classes[$resource];
         $preview = [];
         if ($resource === 'event' && $context !== array()) {
+            // The preview receives the calendar display value, while save receives ISO.
+            $date = is_string($context['dates'] ?? null) ? trim($context['dates']) : '';
+            if ($date !== '' && !str_contains($date, "\0") && !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date)) {
+                $format = Text::_('DATE_FORMAT_FILTER_DATE');
+                $parsed = DateTimeImmutable::createFromFormat('!' . $format, $date);
+                if ($parsed && $parsed->format($format) === $date) {
+                    $context['dates'] = $parsed->format('Y-m-d');
+                }
+            }
             if ($imagePath === '' || JemEventImagePath::isSubfoldersEnabled()) {
                 $imagePath = JemEventImagePath::configuredFolderFromEvent((object) $context);
             }
