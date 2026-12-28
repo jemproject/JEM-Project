@@ -213,7 +213,7 @@ class JemViewVenue extends JemView
             $this->pdf_link      = $pdf_link;
             $this->archive_link  = $archive_link;
             $this->print         = $print;
-            $this->ical_link     = $partDate;
+            $this->ical_link     = (int) $venue->id . $partItemid . $partDate;
             $this->task          = $task;
 
         }

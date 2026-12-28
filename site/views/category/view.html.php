@@ -190,7 +190,7 @@ class JemViewCategory extends JemView
 
             $this->print_link    = $print_link;
             $this->print         = $print;
-            $this->ical_link     = $partDate;
+            $this->ical_link     = $catid . $partItemid . $partDate;
             $this->archive_link  = $archive_link;
             $this->task          = $task;
 
