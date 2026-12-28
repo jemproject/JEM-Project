@@ -559,7 +559,7 @@ class JemCustomFields
 
         switch ($type) {
             case self::TYPE_LINK:
-                $value = filter_var($value, FILTER_SANITIZE_URL);
+                $value = JemHelper::encodeWebUrl($value);
                 $scheme = strtolower((string) parse_url($value, PHP_URL_SCHEME));
                 $isValidLink = in_array($scheme, array('http', 'https'), true) && filter_var($value, FILTER_VALIDATE_URL);
                 $isValidMailto = $scheme === 'mailto' && filter_var(substr($value, 7), FILTER_VALIDATE_EMAIL);
