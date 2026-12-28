@@ -656,6 +656,7 @@ class JemVenueCapacityService
                     $db->insertObject('#__jem_venue_layouts', $layout, 'id');
                     $layoutId = (int) $layout->id;
 
+                    $previousAreas = array_column($referenceSpace['areas'] ?? [], null, 'code');
                     foreach ($spaceData['areas'] as $areaOrdering => $areaData) {
                         $area = (object) array_merge($areaData, array(
                             'venue_layout_id' => $layoutId,
@@ -664,7 +665,24 @@ class JemVenueCapacityService
                             'created_by'      => $userId,
                         ));
                         unset($area->id);
+                        $prior = $previousAreas[$area->code] ?? null;
+                        if (!empty($prior['image'])) {
+                            $area->image = self::normaliseImageFilename($prior['image']);
+                            $area->image_alt = $prior['image_alt'];
+                        }
                         $db->insertObject('#__jem_venue_capacity_areas', $area, 'id');
+                        if (!empty($prior['image']) && $area->image !== '') {
+                            $from = JemVenueImagePath::areaFolder($venueId, $spaceId, $referenceSpace['layout_id'], $prior['id']);
+                            $to = JemVenueImagePath::areaFolder($venueId, $spaceId, $layoutId, $area->id);
+                            self::trackNewMediaFiles($to, $area->image, $fileChanges);
+                            if (!JemVenueImagePath::relocateImages($from, $to, [$area->image], JemHelper::config(), false)) {
+                                throw new RuntimeException(Text::_('COM_JEM_UPLOAD_FAILED'));
+                            }
+                        }
+                    }
+
+                    if ($referenceSpace !== null) {
+                        self::carryLayoutPlan($referenceSpace, $layoutId, $spaceData, $userId);
                     }
                 }
 
@@ -1376,7 +1394,7 @@ class JemVenueCapacityService
             $areas[] = array(
                 'code'            => (string) ($area['code'] ?? ''),
                 'name'            => (string) ($area['name'] ?? ''),
-                'color'           => (string) ($area['color'] ?? self::DEFAULT_AREA_COLOR),
+                'color'           => strtoupper((string) ($area['color'] ?? self::DEFAULT_AREA_COLOR)),
                 'description'     => (string) ($area['description'] ?? ''),
                 'capacity'        => (int) ($area['capacity'] ?? 0),
                 'allocation_mode' => (string) ($area['allocation_mode'] ?? self::ALLOCATION_QUANTITY),
@@ -1387,10 +1405,54 @@ class JemVenueCapacityService
         return hash('sha256', json_encode(array(
             'layout_code'     => (string) ($space['layout_code'] ?? ''),
             'layout_name'     => (string) ($space['layout_name'] ?? ''),
-            'layout_color'    => (string) ($space['layout_color'] ?? self::DEFAULT_LAYOUT_COLOR),
+            'layout_color'    => strtoupper((string) ($space['layout_color'] ?? self::DEFAULT_LAYOUT_COLOR)),
             'layout_capacity' => (int) ($space['layout_capacity'] ?? 0),
             'areas'           => $areas,
         ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    /** Copy the published drawing inside the profile transaction. Existing events keep their original plan. */
+    private static function carryLayoutPlan(array $previous, int $layoutId, array $space, int $userId): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $source = $db->setQuery('SELECT id, geometry FROM #__jem_seat_plans WHERE venue_layout_id = '
+            . (int) $previous['layout_id'] . ' AND published = 1 ORDER BY revision DESC', 0, 1)->loadObject();
+        if (!$source) {
+            return;
+        }
+
+        $inventory = static function (array $room): array {
+            $result = [];
+            foreach ($room['areas'] as $area) {
+                if ((int) $area['published'] === 1) {
+                    $result[$area['code']] = [(int) $area['capacity'], $area['allocation_mode']];
+                }
+            }
+            ksort($result);
+            return $result;
+        };
+        $current = $inventory($space);
+        $unchanged = $current && $current === $inventory($previous)
+            && (int) $previous['layout_capacity'] === (int) $space['layout_capacity'];
+        $geometry = json_decode($source->geometry, true, 32, JSON_THROW_ON_ERROR);
+        if (isset($geometry['areas'])) {
+            $geometry['areas'] = array_intersect_key($geometry['areas'], $current);
+        }
+        $now = Factory::getDate()->toSql();
+        $plan = (object) [
+            'venue_layout_id' => $layoutId, 'revision' => 1, 'edit_version' => 1,
+            'published' => (int) $unchanged,
+            'geometry' => $unchanged ? $source->geometry : json_encode($geometry, JSON_THROW_ON_ERROR),
+            'created' => $now, 'created_by' => $userId, 'modified' => $now, 'modified_by' => $userId,
+        ];
+        $db->insertObject('#__jem_seat_plans', $plan, 'id');
+        if ($current) {
+            $columns = 'area_code, seat_key, row_label, seat_label, position_x, position_y, '
+                . 'seat_size, seat_type, disabled, counts_capacity';
+            $db->setQuery('INSERT INTO #__jem_seat_plan_seats (plan_id, ' . $columns . ') SELECT '
+                . (int) $plan->id . ', ' . $columns . ' FROM #__jem_seat_plan_seats WHERE plan_id = '
+                . (int) $source->id . ' AND area_code IN (' . implode(',', $db->quote(array_keys($current))) . ')')->execute();
+        }
     }
 
     private static function configurationFingerprint(array $configuration): string
@@ -1400,7 +1462,7 @@ class JemVenueCapacityService
             $spaces[] = array(
                 'space_code'        => (string) ($space['space_code'] ?? ''),
                 'space_name'        => (string) ($space['space_name'] ?? ''),
-                'space_color'       => (string) ($space['space_color'] ?? self::DEFAULT_SPACE_COLOR),
+                'space_color'       => strtoupper((string) ($space['space_color'] ?? self::DEFAULT_SPACE_COLOR)),
                 'space_description' => (string) ($space['space_description'] ?? ''),
                 'layout'            => self::layoutFingerprint($space),
             );

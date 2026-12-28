@@ -59,6 +59,19 @@ final class VenueCapacityNormalisationTest extends TestCase
         self::assertSame(10, $capacityConfiguration['spaces'][0]['areas'][0]['capacity']);
     }
 
+    public function testHexLetterCaseDoesNotChangeTheProfileOrLayout(): void
+    {
+        $fingerprint = new ReflectionMethod(JemVenueCapacityService::class, 'configurationFingerprint');
+        $room = ['space_color' => '#ab12ef', 'layout_color' => '#dcba98', 'areas' => [['color' => '#3468a0']]];
+        $stored = $fingerprint->invoke(null, ['spaces' => [$room]]);
+        $room['space_color'] = '#AB12EF';
+        $room['layout_color'] = '#DCBA98';
+        $room['areas'][0]['color'] = '#3468A0';
+        self::assertSame($stored, $fingerprint->invoke(null, ['spaces' => [$room]]));
+        $room['areas'][0]['color'] = '#111111';
+        self::assertNotSame($stored, $fingerprint->invoke(null, ['spaces' => [$room]]));
+    }
+
     public function testProfileNameDefaultsToMainAndRemainsEditable(): void
     {
         self::assertSame('Main', JemVenueCapacityService::normaliseProfileName(''));
