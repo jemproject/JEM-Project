@@ -254,8 +254,8 @@ $showDiaryNotes = $showAllPurposes || in_array('event_diary', $timelinePurposes,
 
                     $diaryText = '';
                     if ($showDiaryNotes && !empty($row->introtext)) {
-                        $plainIntro = trim(strip_tags((string) $row->introtext));
-                        $diaryText = StringHelper::strlen($plainIntro) > 180 ? StringHelper::substr($plainIntro, 0, 178) . '&hellip;' : $plainIntro;
+                        $plainIntro = JemOutput::descriptionText((string) $row->introtext);
+                        $diaryText = StringHelper::strlen($plainIntro) > 180 ? StringHelper::substr($plainIntro, 0, 178) . '…' : $plainIntro;
                     }
                     ?>
                     <article class="jem-mytimeline-row<?php echo !empty($row->featured) ? ' featured' : ''; ?> event_id<?php echo $this->escape($row->id); ?>" itemscope="itemscope" itemtype="https://schema.org/Event">
