@@ -1465,15 +1465,26 @@ class plgJemMailer extends CMSPlugin
         $name = $owner ? $owner->name : $row->guest_name;
         $service = new JemNotificationService();
         $language = $service->resolveRecipientLanguage((int) $row->uid, $email);
-        $event = $db->setQuery('SELECT * FROM #__jem_events WHERE id=' . (int) $row->event)->loadObject();
+        $eventValues = null;
         $sessions = [];
         $attachments = [];
         foreach ($rows as $registration) {
-            $date = $db->setQuery('SELECT * FROM #__jem_events WHERE id=' . (int) $registration->event)->loadObject();
+            $date = $db->setQuery('SELECT e.*, v.venue, v.city FROM #__jem_events AS e'
+                . ' LEFT JOIN #__jem_venues AS v ON v.id = e.locid WHERE e.id = ' . (int) $registration->event)->loadObject();
+            if (!$date) {
+                return false;
+            }
+            $when = JemNotificationTemplateService::formatEventDateTime($date->dates, $date->times, $language->resolved);
+            // The first session supplies the template fields. Each session keeps its own date and time.
+            $eventValues ??= $when + [
+                'event_title' => $date->title,
+                'venue' => (string) $date->venue,
+                'city' => (string) $date->city,
+            ];
             $sessionValues = JemNotificationTemplateService::localiseEventValues(
                 array('event_title' => $date->title), (int) $date->id, (string) $language->resolved, $language->user
             );
-            $sessions[] = $sessionValues['event_title'] . ' — ' . $date->dates . ' ' . substr((string) $date->times, 0, 5);
+            $sessions[] = rtrim($sessionValues['event_title'] . ' — ' . $when['event_date'] . ' ' . $when['event_time']);
             if ($action === 'accepted' && (int) $registration->status === 1 && !$registration->waiting) {
                 if (JemOnlineMeeting::restricted($date) && !empty($date->online_meeting_url)
                     && (int) JemHelper::globalattribs()->get('event_show_online_meeting', 1) === 1) {
@@ -1493,9 +1504,8 @@ class plgJemMailer extends CMSPlugin
         $notice = Text::_($row->invitation_kind === 'reserved' ? 'COM_JEM_INV_GUARANTEED_NOTICE' : 'COM_JEM_INV_OPEN_NOTICE')
             . "\n" . Text::_($row->invitation_free ? 'COM_JEM_INV_FREE_NOTICE' : 'COM_JEM_INV_PRICE_NOTICE');
         $comment = (string) $row->invitation_message;
-        $values = ['user_name' => $name, 'actor_name' => $this->_SiteName, 'comment' => $comment,
-            'invitation_message' => $comment, 'event_title' => $event->title, 'event_date' => $event->dates,
-            'event_time' => $event->times, 'venue' => '', 'city' => '', 'places' => (int) $row->invitation_quantity,
+        $values = $eventValues + ['user_name' => $name, 'actor_name' => $this->_SiteName, 'comment' => $comment,
+            'invitation_message' => $comment, 'places' => (int) $row->invitation_quantity,
             'event_description' => '', 'event_url' => $url, 'reservation_url' => $url, 'site_name' => $this->_SiteName];
         $subject = 'PLG_JEM_MAILER_USER_REG_INVITATION_SUBJECT';
         $body = 'PLG_JEM_MAILER_USER_REG_INVITATION_BODY_B';
@@ -1512,7 +1522,8 @@ class plgJemMailer extends CMSPlugin
         $message = $this->_renderNotification($subject, $body, $values, null, $language->resolved);
         $details = Text::_('COM_JEM_INV_EMAIL_SCOPE') . ":\n" . implode("\n", $sessions) . "\n\n" . $notice;
         if ($row->invitation_expires) {
-            $details .= "\n" . Text::_('COM_JEM_INV_EXPIRES') . ': ' . $row->invitation_expires . ' UTC';
+            $details .= "\n" . Text::_('COM_JEM_INV_EXPIRES') . ': '
+                . HTMLHelper::_('date', $row->invitation_expires, 'Y-m-d H:i T', false);
         }
         if ($token !== '') {
             $details .= "\n\n" . Text::_('COM_JEM_INV_EMAIL_ACTION') . ":\n" . $url;

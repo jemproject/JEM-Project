@@ -16,11 +16,11 @@ $escape = static fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES | E
         <p><?php echo nl2br($escape($first->invitation_message)); ?></p>
         <p><?php echo Text::_($first->invitation_kind === 'reserved' ? 'COM_JEM_INV_GUARANTEED_NOTICE' : 'COM_JEM_INV_OPEN_NOTICE'); ?></p>
         <p><?php echo Text::_($first->invitation_free ? 'COM_JEM_INV_FREE_NOTICE' : 'COM_JEM_INV_PRICE_NOTICE'); ?></p>
-        <?php if ($first->invitation_expires) : ?><p><?php echo Text::_('COM_JEM_INV_EXPIRES'); ?>: <?php echo $escape(HTMLHelper::_('date', $first->invitation_expires, 'Y-m-d H:i T')); ?></p><?php endif; ?>
+        <?php if ($first->invitation_expires) : ?><p><?php echo Text::_('COM_JEM_INV_EXPIRES'); ?>: <?php echo $escape(HTMLHelper::_('date', $first->invitation_expires, 'Y-m-d H:i T', false)); ?></p><?php endif; ?>
         <ul>
         <?php foreach ($this->invitationRows as $item) : $row = $item['registration']; ?>
             <li><strong><?php echo $escape($item['event']->title) . JemOutput::eventStatusNotice($item['event']); ?></strong>
-                — <?php echo $escape($item['event']->dates . ' ' . substr((string) $item['event']->times, 0, 5)); ?>
+                — <?php echo $escape(trim(JemOutput::formatdate($item['event']->dates) . ' ' . JemOutput::formattime($item['event']->times))); ?>
                 — <?php echo (int) $row->invitation_quantity; ?> <?php echo Text::_('COM_JEM_INV_PLACES'); ?>
                 <?php if (isset($row->preview_total)) : ?><p><?php echo Text::_('COM_JEM_TK_DUE'); ?>: <?php echo $escape($row->preview_total . ' ' . $row->preview_currency); ?></p><?php endif; ?>
                 <?php if (!empty($row->preview_waiting)) : ?><p><?php echo Text::_('COM_JEM_INV_WAITING_NOTICE'); ?></p><?php endif; ?>
