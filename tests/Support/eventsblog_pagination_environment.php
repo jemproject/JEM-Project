@@ -4,6 +4,20 @@ declare(strict_types=1);
 
 namespace JemProject\Tests\EventsBlogPagination;
 
+/** Fixed clock with the Joomla Date local-time formatting option. */
+final class Date extends \DateTime
+{
+    public function __construct(string $time, string $timezone)
+    {
+        parent::__construct($time === 'now' ? '2026-12-28 00:01' : $time, new \DateTimeZone($timezone));
+    }
+
+    public function format(string $format, bool $local = false): string
+    {
+        return $local ? parent::format($format) : (clone $this)->setTimezone(new \DateTimeZone('UTC'))->format($format, true);
+    }
+}
+
 /** Minimal menu/request values for the production Blog state method. */
 final class Values
 {
