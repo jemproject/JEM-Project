@@ -3117,6 +3117,8 @@ class JemHelper
                         ->where('CASE WHEN recurrence_limit_date IS NULL THEN 1 ELSE ' . $db->quote(self::getJoomlaDate()) . ' < recurrence_limit_date END')
                         ->where('recurrence_number <> ' . $db->quote('0'))
                         ->group('first_id')
+                        // Keep trashed dates in MAX() for partial series, but never extend a fully trashed series.
+                        ->having('MAX(published) > -2')
                         ->order('dates DESC');
 
                     if ($recurrenceRoot > 0) {
