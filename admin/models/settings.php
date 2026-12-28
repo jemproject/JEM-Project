@@ -165,8 +165,8 @@ class JemModelSettings extends AdminModel
 
         // additional data:
         $jinput = Factory::getApplication()->input;
-        $varmetakey = $jinput->get('meta_keywords','','');
-        $data['meta_keywords'] = implode(', ', array_filter($varmetakey));
+        $varmetakey = $jinput->get('meta_keywords', array(), 'array');
+        $data['meta_keywords'] = implode(', ', array_filter($varmetakey, 'is_string'));
         // Runtime bookkeeping is not administrator form input.
         unset($data['lastupdate'], $data['runningupdate']);
         if ($jinput->exists('jem_custom_fields')) {
@@ -375,18 +375,7 @@ class JemModelSettings extends AdminModel
                     return false;
                 }
 
-                $varmetakey = $jinput->get('meta_keywords','','');
-                $settings->meta_keywords = $varmetakey;
-
-                $meta_key="";
-                foreach ($settings->meta_keywords as $meta_keyword) {
-                    if ($meta_key != "") {
-                        $meta_key .= ", ";
-                    }
-                    $meta_key .= $meta_keyword;
-                }
-
-                $settings->meta_keywords = $meta_key;
+                $settings->meta_keywords = $data['meta_keywords'];
                 $settings->id = 1;
 
                 if (!$settings->store()) {

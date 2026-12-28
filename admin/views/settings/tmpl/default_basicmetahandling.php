@@ -35,11 +35,13 @@ use Joomla\CMS\Language\Text;
                         // TODO use jforms here
                         $meta_key = explode(", ", $this->data->meta_keywords);
                     ?>
-                    <select name="meta_keywords[]" multiple="multiple" size="6" class="inputbox form-control" id="jform_meta_keywords">
+                    <select name="meta_keywords[]" multiple="multiple" size="7" class="inputbox form-control" id="jform_meta_keywords">
                         <option value="[title]" <?php if(in_array("[title]",$meta_key)) { echo "selected=\"selected\""; } ?>>
                         <?php echo Text::_( 'COM_JEM_EVENT_TITLE' ); ?></option>
                         <option value="[a_name]" <?php if(in_array("[a_name]",$meta_key)) { echo "selected=\"selected\""; } ?>>
                         <?php echo Text::_( 'COM_JEM_VENUE' ); ?></option>
+                        <option value="[categories]" <?php if (in_array('[categories]', $meta_key, true)) { echo 'selected="selected"'; } ?>>
+                        <?php echo Text::_('COM_JEM_CATEGORIES'); ?></option>
                         <!-- <option value="[locid]" <?php if(in_array("[locid]",$meta_key)) { echo "selected=\"selected\""; } ?>>
                         <?php echo Text::_( 'COM_JEM_CITY' ); ?></option> -->
                         <option value="[dates]" <?php if(in_array("[dates]",$meta_key)) { echo "selected=\"selected\""; } ?>>
