@@ -8,6 +8,18 @@ require_once JEM_TEST_ROOT . '/admin/helpers/importvenue.php';
 
 final class ImportVenueTest extends TestCase
 {
+    public function testCountryCodesAndUnambiguousNames(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/helpers/countries.php';
+        foreach (['nl', ' NLD ', 'Netherlands', 'Netherlands, Kingdom of the'] as $value) {
+            self::assertSame('NL', JemImportVenueHelper::normaliseCountry($value));
+        }
+        foreach (['', 'unknown', 'ZZ', 'Congo'] as $value) {
+            self::assertSame('', JemImportVenueHelper::normaliseCountry($value));
+        }
+        self::assertSame('CG', JemImportVenueHelper::normaliseCountry('Congo, Republic of the'));
+    }
+
     public function testSplitsLatitudeFirstCoordinates(): void
     {
         self::assertSame(

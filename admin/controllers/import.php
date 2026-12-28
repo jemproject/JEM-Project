@@ -5440,7 +5440,7 @@ class JemControllerImport extends BaseController
         $capacityRaw = trim((string) ($data['capacity'] ?? ''));
         $capacity = $capacityRaw === '' ? 0 : filter_var($capacityRaw, FILTER_VALIDATE_INT, array('options' => array('min_range' => 0, 'max_range' => 4294967295)));
         $state = trim((string) ($data['state'] ?? ''));
-        $country = strtoupper(trim((string) ($data['country'] ?? 'ES')));
+        $country = JemImportVenueHelper::normaliseCountry((string) ($data['country'] ?? ''));
         $email = trim((string) ($data['email'] ?? ''));
         $phone = trim((string) ($data['phone'] ?? ''));
         $mobile = trim((string) ($data['mobile'] ?? ''));
@@ -5455,9 +5455,8 @@ class JemControllerImport extends BaseController
         $description = trim((string) ($data['locdescription'] ?? ''));
         $url = trim((string) ($data['url'] ?? ''));
 
-        if (strlen($country) !== 2) {
-            $country = 'ES';
-            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_VENUES_NOTE_COUNTRY_DEFAULT');
+        if ($country === '' && trim((string) ($data['country'] ?? '')) !== '') {
+            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_VENUES_NOTE_COUNTRY_UNKNOWN');
         }
 
         if ($url !== '' && strlen($url) > 199) {
