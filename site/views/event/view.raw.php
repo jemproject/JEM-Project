@@ -357,7 +357,7 @@ class JemViewEvent extends HtmlView
         }
 
         if ($showContacts && (int) ($jemsettings->pdf_event_include_contacts ?? 1) === 1 && !empty($row->contacts)) {
-            $html[] = $this->buildPdfContactsHtml((array) $row->contacts);
+            $html[] = $this->buildPdfContactsHtml((array) $row->contacts, $params);
         }
 
         if ($showRegistration && (int) ($jemsettings->pdf_event_include_registration ?? 1) === 1 && $this->eventAllowsRegistration($row)) {
@@ -1142,8 +1142,9 @@ class JemViewEvent extends HtmlView
     /**
      * Builds a PDF contacts block.
      */
-    private function buildPdfContactsHtml(array $contacts): string
+    private function buildPdfContactsHtml(array $contacts, $params): string
     {
+        $fields = JemHelper::eventContactFields($params);
         $html = array();
         $html[] = '<h2>' . Text::_('COM_JEM_CONTACT_INFO') . '</h2>';
         $html[] = '<ul>';
@@ -1156,13 +1157,13 @@ class JemViewEvent extends HtmlView
             }
 
             $line = '<strong>' . htmlspecialchars($name, ENT_COMPAT, 'UTF-8') . '</strong>';
-            $details = array_filter(array(
-                trim((string) ($contact->conposition ?? '')),
-                trim((string) ($contact->contelephone ?? '')),
-                trim((string) ($contact->conmobile ?? '')),
-                trim((string) ($contact->conemail ?? '')),
-                trim((string) ($contact->conwebsite ?? '')),
-            ));
+            $details = [];
+            foreach ($fields as $property) {
+                $value = trim((string) ($contact->{$property} ?? ''));
+                if ($value !== '') {
+                    $details[] = $value;
+                }
+            }
 
             if ($details) {
                 $line .= '<br />' . htmlspecialchars(implode(' | ', $details), ENT_COMPAT, 'UTF-8');
@@ -1173,7 +1174,7 @@ class JemViewEvent extends HtmlView
 
         $html[] = '</ul>';
 
-        return count($html) > 2 ? implode("\n", $html) : '';
+        return count($html) > 3 ? implode("\n", $html) : '';
     }
 }
 ?>

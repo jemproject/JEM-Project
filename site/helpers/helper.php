@@ -1007,6 +1007,41 @@ class JemHelper
     }
 
     /**
+     * Selected event contact fields in display order, mapped to contact properties.
+     *
+     * @return array<string, string>
+     */
+    public static function eventContactFields($params): array
+    {
+        $fields = [
+            'position' => 'conposition',
+            'phone' => 'contelephone',
+            'mobile' => 'conmobile',
+            'email' => 'conemail',
+            'website' => 'conwebsite',
+            'address' => 'conaddress',
+            'city' => 'concity',
+            'state' => 'constate',
+            'country' => 'concountry',
+        ];
+        // Registry::get() treats an explicitly empty string like a missing setting.
+        $default = method_exists($params, 'exists') && $params->exists('contact_fields')
+            ? []
+            : ['position', 'website', 'country'];
+        $selected = $params->get('contact_fields', $default);
+        if (is_string($selected)) {
+            $selected = explode(',', $selected);
+        }
+
+        $selected = array_map('trim', array_filter((array) $selected, 'is_string'));
+        if (in_array('none', $selected, true)) {
+            return [];
+        }
+
+        return array_intersect_key($fields, array_flip($selected));
+    }
+
+    /**
      * Returns true when Community Builder is enabled and its profile table is available.
      *
      * @return boolean
