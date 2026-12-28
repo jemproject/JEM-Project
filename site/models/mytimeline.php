@@ -100,7 +100,7 @@ class JemModelMytimeline extends BaseDatabaseModel
             . ' CASE WHEN CHAR_LENGTH(a.alias) THEN CONCAT_WS(\':\', a.id, a.alias) ELSE a.id END as slug,'
             . ' CASE WHEN CHAR_LENGTH(l.alias) THEN CONCAT_WS(\':\', a.locid, l.alias) ELSE a.locid END as venueslug'
             . ' FROM #__jem_events AS a'
-            . ' LEFT JOIN #__jem_register AS r ON r.event = a.id AND r.uid = ' . $userId
+            . ' LEFT JOIN #__jem_register AS r ON r.event = a.id AND r.status = 1 AND r.uid = ' . $userId
             . ' LEFT JOIN #__jem_venues AS l ON l.id = a.locid'
             . ' LEFT JOIN #__jem_cats_event_relations AS rel ON rel.itemid = a.id'
             . ' LEFT JOIN #__jem_categories AS c ON c.id = rel.catid'
@@ -169,7 +169,7 @@ class JemModelMytimeline extends BaseDatabaseModel
         $dateEnd = 'IF(a.enddates IS NOT NULL, a.enddates, a.dates)';
         $today = $db->quote(JemHelper::getJoomlaDate());
         $pastBoundary = $db->quote(JemHelper::getJoomlaDate(-$pastDays));
-        $recentOrFuture = '(a.dates IS NULL OR ' . $pastBoundary . ' < ' . $dateEnd . ')';
+        $recentOrFuture = '(a.dates IS NULL OR ' . $pastBoundary . ' <= ' . $dateEnd . ')';
         $past = '(a.dates IS NOT NULL AND ' . $dateEnd . ' < ' . $today . ')';
         $upcoming = '(a.dates IS NULL OR ' . $dateEnd . ' >= ' . $today . ')';
         $conditions = array();
