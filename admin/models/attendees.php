@@ -143,13 +143,13 @@ class JemModelAttendees extends ListModel
 
         if (trim((string) $filter_search) !== '' && $filter_type == 1) {
             $filter_search = $db->Quote('%'.$db->escape($filter_search, true).'%');
-            $query->where('u.name LIKE '.$filter_search);
+            $query->where('COALESCE(u.name,r.guest_name) LIKE '.$filter_search);
         }
 
         // search username
         if (trim((string) $filter_search) !== '' && $filter_type == 2) {
             $filter_search = $db->Quote('%'.$db->escape($filter_search, true).'%');
-            $query->where('u.username LIKE '.$filter_search);
+            $query->where('COALESCE(u.username,r.guest_name) LIKE '.$filter_search);
         }
 
         // Add the list ordering clause.
@@ -161,6 +161,9 @@ class JemModelAttendees extends ListModel
         }
         $orderDirn = strtoupper($orderDirn) === 'DESC' ? 'DESC' : 'ASC';
 
+        if (in_array($orderCol, array('u.name', 'u.username'), true)) {
+            $orderCol = 'COALESCE(' . $orderCol . ',r.guest_name)';
+        }
         $query->order($db->escape($orderCol.' '.$orderDirn));
 
         return $query;

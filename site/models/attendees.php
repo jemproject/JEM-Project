@@ -260,6 +260,9 @@ class JemModelAttendees extends BaseDatabaseModel
         }
         $filter_order_Dir = strtoupper($filter_order_Dir) === 'DESC' ? 'DESC' : 'ASC';
 
+        if (in_array($filter_order, array('u.name', 'u.username'), true)) {
+            $filter_order = 'COALESCE(' . $filter_order . ',r.guest_name)';
+        }
         if ($filter_order == 'r.status') {
             $orderby = ' ORDER BY '.$filter_order.' '.$filter_order_Dir.', r.waiting '.$filter_order_Dir.', u.name';
         //    $orderby = ' ORDER BY CASE WHEN r.status < 0 THEN r.status * (-3) WHEN r.status = 1 AND r.waiting > 0 THEN r.status + 1 ELSE r.status END '.$filter_order_Dir.', u.name';
@@ -313,10 +316,10 @@ class JemModelAttendees extends BaseDatabaseModel
         * Search name or username (depends on global setting "reguser"
         */
         if ($search && $filter == 1) {
-            $where[] = ' LOWER(u.name) LIKE \'%'.$search.'%\' ';
+            $where[] = ' LOWER(COALESCE(u.name,r.guest_name)) LIKE \'%'.$search.'%\' ';
         }
         if ($search && $filter == 2) {
-            $where[] = ' LOWER(u.username) LIKE \'%'.$search.'%\' ';
+            $where[] = ' LOWER(COALESCE(u.username,r.guest_name)) LIKE \'%'.$search.'%\' ';
         }
 
         $where2 = (count($where) ? ' WHERE ' . implode(' AND ', $where) : '');

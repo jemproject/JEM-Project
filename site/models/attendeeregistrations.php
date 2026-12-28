@@ -182,18 +182,18 @@ class JemModelAttendeeregistrations extends BaseDatabaseModel
         if ($search !== '') {
             switch ($filter) {
                 case 1:
-                    $where[] = 'LOWER(' . $db->quoteName('u.name') . ') LIKE ' . $db->quote('%' . $search . '%');
+                    $where[] = 'LOWER(COALESCE(u.name,r.guest_name)) LIKE ' . $db->quote('%' . $search . '%');
                     break;
                 case 2:
-                    $where[] = 'LOWER(' . $db->quoteName('u.username') . ') LIKE ' . $db->quote('%' . $search . '%');
+                    $where[] = 'LOWER(COALESCE(u.username,r.guest_name)) LIKE ' . $db->quote('%' . $search . '%');
                     break;
                 case 3:
                     $where[] = 'LOWER(' . $db->quoteName('a.title') . ') LIKE ' . $db->quote('%' . $search . '%');
                     break;
                 default:
                     $where[] = '('
-                        . 'LOWER(' . $db->quoteName('u.name') . ') LIKE ' . $db->quote('%' . $search . '%')
-                        . ' OR LOWER(' . $db->quoteName('u.username') . ') LIKE ' . $db->quote('%' . $search . '%')
+                        . 'LOWER(COALESCE(u.name,r.guest_name)) LIKE ' . $db->quote('%' . $search . '%')
+                        . ' OR LOWER(COALESCE(u.username,r.guest_name)) LIKE ' . $db->quote('%' . $search . '%')
                         . ' OR LOWER(' . $db->quoteName('a.title') . ') LIKE ' . $db->quote('%' . $search . '%')
                         . ')';
                     break;
@@ -227,6 +227,9 @@ class JemModelAttendeeregistrations extends BaseDatabaseModel
             $filterOrder = 'r.uregdate';
         }
 
+        if (in_array($filterOrder, array('u.name', 'u.username'), true)) {
+            $filterOrder = 'COALESCE(' . $filterOrder . ',r.guest_name)';
+        }
         return $filterOrder . ' ' . $filterOrderDir . ', r.id DESC';
     }
 }

@@ -129,6 +129,38 @@ final class AttendeesStatusFilterTest extends TestCase
         self::assertSame($before, $this->db->setQuery('SELECT * FROM t_jem_register ORDER BY id')->loadAssocList());
     }
 
+    #[DataProvider('clients')]
+    public function testGuestSearchAndOrdering(string $client): void
+    {
+        $this->db->setQuery("UPDATE t_jem_register SET uid=NULL, guest_name='zia pia' WHERE id=11")->execute();
+        foreach ([1 => 'u.name', 2 => 'u.username'] as $filter => $order) {
+            $input = ['filter_type' => $filter, 'filter' => $filter, 'filter_order' => $order, 'filter_order_Dir' => 'ASC'];
+            $model = $this->model($client, 1, -2, $input + ['filter_search' => 'pia']);
+            self::assertSame([11], $this->ids($client, $model));
+            self::assertSame(1, $model->getTotal());
+            $model = $this->model($client, 1, -2, $input);
+            $ids = $this->ids($client, $model);
+            self::assertSame(11, end($ids));
+        }
+    }
+
+    public function testGlobalGuestSearchAndOrdering(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/models/attendeeregistrations.php';
+        $this->db->setQuery('ALTER TABLE t_jem_events ADD COLUMN title TEXT')->execute();
+        $this->db->setQuery("UPDATE t_jem_register SET uid=NULL, guest_name='zia pia' WHERE id=11")->execute();
+        foreach ([0, 1, 2] as $filter) {
+            Factory::$application = new AdminSearchApplication([
+                'filter_search' => 'pia', 'filter' => $filter, 'filter_order' => 'u.name', 'filter_order_Dir' => 'ASC',
+            ]);
+            $model = new JemModelAttendeeregistrations();
+            self::assertSame(1, (int) $model->getTotal());
+            $order = (new ReflectionMethod($model, 'buildOrderBy'))->invoke($model);
+            $ids = $this->db->setQuery('SELECT r.id FROM #__jem_register r LEFT JOIN #__users u ON u.id = r.uid ORDER BY ' . $order)->loadColumn();
+            self::assertSame(11, (int) end($ids));
+        }
+    }
+
     public static function clients(): array
     {
         return [['admin'], ['site']];
