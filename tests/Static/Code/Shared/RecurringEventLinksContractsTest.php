@@ -35,6 +35,17 @@ final class RecurringEventLinksContractsTest extends TestCase
         self::assertStringContainsString('self::copyEventLinks((int) $ref_event->id, (int) $new_event->id)', $helper);
     }
 
+    public function testNewOccurrencesCopyOnlyJoomlaEventFieldValues(): void
+    {
+        $helper = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
+        $start = strpos($helper, 'static public function copyEventLinks(');
+        $method = substr($helper, $start, strpos($helper, "\n    }", $start) - $start);
+        self::assertStringContainsString('INSERT INTO #__fields_values (field_id, item_id, value)', $method);
+        self::assertStringContainsString('INNER JOIN #__fields AS f ON f.id = v.field_id', $method);
+        self::assertStringContainsString("f.context = ' . \$db->quote('com_jem.event')", $method);
+        self::assertStringContainsString('v.item_id = \' . $db->quote((string) $sourceEventId)', $method);
+    }
+
     public function testCustomSeriesCopyAndSynchroniseLinks(): void
     {
         $model = file_get_contents(JEM_TEST_ROOT . '/admin/models/event.php');

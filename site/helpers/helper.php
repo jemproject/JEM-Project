@@ -3019,6 +3019,13 @@ class JemHelper
 
         $result = $db->execute();
         if ($result) {
+            // The three callers create new occurrences. Keep multi-value Joomla fields
+            // together and never copy values from another context with the same item ID.
+            $db->setQuery('INSERT INTO #__fields_values (field_id, item_id, value)'
+                . ' SELECT v.field_id, ' . $db->quote((string) $targetEventId) . ', v.value'
+                . ' FROM #__fields_values AS v INNER JOIN #__fields AS f ON f.id = v.field_id'
+                . ' WHERE f.context = ' . $db->quote('com_jem.event')
+                . ' AND v.item_id = ' . $db->quote((string) $sourceEventId))->execute();
             require_once JPATH_SITE . '/components/com_jem/classes/invitationservice.class.php';
             (new JemInvitationService($db))->propagate($sourceEventId, $targetEventId);
         }
