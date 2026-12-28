@@ -380,7 +380,7 @@ class JemViewEvent extends JemView
                 if (preg_match("/[\/[\/]/", $keyword)) {
                     $keyword = trim(str_replace("[", "", str_replace("]", "", $keyword)));
                     $buffer = $this->keyword_switcher($keyword, $this->item, $categories, $jemsettings->formattime, $jemsettings->formatdate);
-                    if (!empty($buffer)) {
+                    if (!empty($buffer) || $buffer === '0') {
                         $meta_keywords[] = $buffer;
                     }
                 } else {
@@ -492,9 +492,12 @@ class JemViewEvent extends JemView
             case 'categories':
                 $catnames = array();
                 foreach ($categories as $category) {
-                    $catnames[] = $this->escape($category->catname);
+                    $name = (string) ($category->catname ?? '');
+                    if ($name !== '') {
+                        $catnames[] = $name;
+                    }
                 }
-                $content = implode(', ', array_filter($catnames));
+                $content = implode(', ', $catnames);
                 break;
 
             case 'a_name':

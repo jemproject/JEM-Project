@@ -128,7 +128,7 @@ $buildTooltip = function ($row, $timeRange = '') {
         $parts[] = $this->escape($row->venue);
     }
 
-    $categories = trim(strip_tags(implode(', ', JemOutput::getCategoryList($row->categories, false))));
+    $categories = trim(implode(', ', array_column($row->categories, 'catname')));
     if ($categories !== '') {
         $parts[] = $this->escape($categories);
     }
