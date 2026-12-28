@@ -1142,9 +1142,13 @@ class JemModelEvent extends ItemModel
         $obj->places = (int)$places;
         $obj->waiting = $onwaiting;
         $obj->uid = (int)$uid;
-        $obj->uregdate = gmdate('Y-m-d H:i:s');
-        $obj->uip = $uip;
-        $obj->comment = $comment;
+        // Add users only changes places/status on an existing row. The writer merges
+        // omitted fields from the locked registration, including its queue timestamp.
+        if (!$regid) {
+            $obj->uregdate = gmdate('Y-m-d H:i:s');
+            $obj->uip = $uip;
+            $obj->comment = $comment;
+        }
 
         try {
             if ($regid) {
