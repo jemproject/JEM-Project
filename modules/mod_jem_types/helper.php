@@ -61,6 +61,7 @@ class ModJemTypesHelper
                 ' AND ' . $db->quoteName('a.access') . ' IN (' . $levelsList . ')' .
                 $eventLanguageCondition .
                 ' AND (' . $notFinishedWhere . ')' .
+                ' AND ' . JemHelper::getVenueHierarchyVisibilityWhere('a', $levels) .
                 $eventTreeCondition .
                 $eventParentCondition
             )
@@ -83,7 +84,6 @@ class ModJemTypesHelper
             ->where($db->quoteName('t.published') . ' = 1')
             ->where($db->quoteName('t.entity') . ' = 1')
             ->where($db->quoteName('t.access') . ' IN (' . $levelsList . ')')
-            ->where('(' . $db->quoteName('a.id') . ' IS NULL OR ' . JemHelper::getVenueHierarchyVisibilityWhere('a', $levels) . ')')
             ->group('t.id, t.name, t.alias, t.icon, t.color, t.description, t.base_language, t.translation_languages, t.translations')
             ->order($db->quoteName('t.ordering') . ' ASC, ' . $db->quoteName('t.name') . ' ASC');
 

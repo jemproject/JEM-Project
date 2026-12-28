@@ -252,6 +252,17 @@ final class TypesModuleEligibilityTest extends TestCase
         self::assertSame(1, (int) $summary[0]->event_count);
     }
 
+    public function testInvisibleVenueDoesNotRemoveAnEmptyType(): void
+    {
+        $this->insert(1, ['dates' => '2026-10-30', 'locid' => 2]);
+        $params = new Registry(['hide_empty' => 0]);
+        $summary = ModJemTypesHelper::getTypeSummary($params);
+        self::assertCount(2, $summary);
+        self::assertSame([0, 0], array_map('intval', array_column($summary, 'event_count')));
+        $params->set('hide_empty', 1);
+        self::assertSame([], ModJemTypesHelper::getTypeSummary($params));
+    }
+
     /** @return void Keep #2382 date/time/ID ordering, deduplication and recurring type inheritance. */
     public function testOrderingDeduplicationAndInheritedType(): void
     {
