@@ -96,7 +96,7 @@ $statusText = static function ($status) use ($statusLabels) {
                     <input type="date" name="filter_end" id="filter_end" class="form-control" value="<?php echo $this->escape($this->state->get('filter_end')); ?>" />
                 </div>
                 <div class="col-lg-2 col-md-3 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary"><?php echo Text::_('JFILTER'); ?></button>
+                    <button type="submit" class="btn btn-primary"><?php echo Text::_('COM_JEM_FILTER'); ?></button>
                     <button type="button" class="btn btn-secondary"
                             onclick="['filter_search','filter_action','filter_status','filter_source','filter_orphaned','filter_event_id','filter_actor_id','filter_begin','filter_end'].forEach(function(id){document.getElementById(id).value='';});this.form.filter_registration_id.value='';this.form.submit();">
                         <?php echo Text::_('JSEARCH_FILTER_CLEAR'); ?>

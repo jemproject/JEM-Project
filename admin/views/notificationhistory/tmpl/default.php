@@ -27,7 +27,7 @@ $listDirn = $this->escape($this->state->get('list.direction'));
         <?php foreach (array('state' => $this->states, 'type' => $this->types, 'language' => $this->languages) as $filter => $options) : ?>
         <div class="col-lg-2"><label class="form-label" for="filter_<?php echo $filter; ?>"><?php echo Text::_('COM_JEM_NOTIFICATION_' . strtoupper($filter)); ?></label><select class="form-select" id="filter_<?php echo $filter; ?>" name="filter_<?php echo $filter; ?>" onchange="this.form.submit()"><option value=""><?php echo Text::_('JALL'); ?></option><?php foreach ($options as $option) : ?><option value="<?php echo $this->escape($option); ?>" <?php echo $this->state->get('filter_' . $filter) === $option ? 'selected' : ''; ?>><?php echo $this->escape($filter === 'state' ? JemHtml::getNotificationStateText((string) $option) : $option); ?></option><?php endforeach; ?></select></div>
         <?php endforeach; ?>
-        <div class="col-lg-2 d-flex gap-2"><button class="btn btn-primary" type="submit"><?php echo Text::_('JFILTER'); ?></button><a class="btn btn-secondary" href="<?php echo Route::_('index.php?option=com_jem&view=notificationhistory&filter_search=&filter_state=&filter_type=&filter_language='); ?>"><?php echo Text::_('JSEARCH_FILTER_CLEAR'); ?></a></div>
+        <div class="col-lg-2 d-flex gap-2"><button class="btn btn-primary" type="submit"><?php echo Text::_('COM_JEM_FILTER'); ?></button><a class="btn btn-secondary" href="<?php echo Route::_('index.php?option=com_jem&view=notificationhistory&filter_search=&filter_state=&filter_type=&filter_language='); ?>"><?php echo Text::_('JSEARCH_FILTER_CLEAR'); ?></a></div>
     </div>
 
     <div class="table-responsive"><table class="table table-striped itemList"><thead><tr>

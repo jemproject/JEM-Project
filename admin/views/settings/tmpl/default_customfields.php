@@ -124,7 +124,7 @@ $renderTable = function ($context) use ($languages, $config, $legacyValues, $typ
         </div>
         <div class="jem-custom-fields-language-pane">
             <div class="d-flex justify-content-between align-items-end gap-2 mb-2 flex-wrap">
-                <div class="nav nav-tabs jem-custom-fields-language-tabs" role="tablist" aria-label="<?php echo htmlspecialchars(Text::_('JLANGUAGE'), ENT_QUOTES, 'UTF-8'); ?>">
+                <div class="nav nav-tabs jem-custom-fields-language-tabs" role="tablist" aria-label="<?php echo htmlspecialchars(Text::_('JFIELD_LANGUAGE_LABEL'), ENT_QUOTES, 'UTF-8'); ?>">
                     <?php foreach ($displayLanguages as $language) : ?>
                         <button type="button"
                                 class="nav-link py-1 px-3 jem-custom-fields-language-tab <?php echo $language === $activeLanguage ? 'active' : ''; ?>"
@@ -144,7 +144,7 @@ $renderTable = function ($context) use ($languages, $config, $legacyValues, $typ
             </div>
             <table class="table table-striped table-sm align-middle jem-custom-fields-settings jem-custom-fields-language-table"
                    data-context="<?php echo htmlspecialchars($context, ENT_QUOTES, 'UTF-8'); ?>">
-                <caption class="visually-hidden"><?php echo htmlspecialchars($contextLabel, ENT_QUOTES, 'UTF-8'); ?> <?php echo Text::_('JLANGUAGE'); ?></caption>
+                <caption class="visually-hidden"><?php echo htmlspecialchars($contextLabel, ENT_QUOTES, 'UTF-8'); ?> <?php echo Text::_('JFIELD_LANGUAGE_LABEL'); ?></caption>
             <colgroup>
                 <?php foreach ($displayLanguages as $language) :
                     $languageClass = preg_replace('/[^a-z0-9_-]/i', '-', $language);

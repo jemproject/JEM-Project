@@ -25,6 +25,44 @@ final class ViewLanguageKeysTest extends TestCase
         ),
     );
 
+    public function testArchiveMessagesSupportBothCounts(): void
+    {
+        $language = parse_ini_file(JEM_TEST_ROOT . '/admin/language/en-GB/com_jem.ini', false, INI_SCANNER_RAW);
+        foreach (['TYPES', 'VENUES', 'CATEGORIES', 'GROUPS', 'EVENTS', 'SPECIAL_DAYS'] as $resource) {
+            foreach (['', '_1'] as $suffix) {
+                $key = 'COM_JEM_' . $resource . '_N_ITEMS_ARCHIVED' . $suffix;
+                self::assertArrayHasKey($key, $language);
+                self::assertSame(1, substr_count($language[$key], '%d'), $key);
+            }
+        }
+    }
+
+    public function testCustomFieldLanguageTabsAndCaptionsUseCoreLabel(): void
+    {
+        $template = file_get_contents(JEM_TEST_ROOT . '/admin/views/settings/tmpl/default_customfields.php');
+        self::assertSame(2, substr_count($template, "Text::_('JFIELD_LANGUAGE_LABEL')"));
+    }
+
+    public function testNotificationAndHistoryFiltersUseJemLabel(): void
+    {
+        foreach (['notificationtemplates', 'reminders', 'notificationhistory', 'registrationhistory'] as $view) {
+            $template = file_get_contents(JEM_TEST_ROOT . '/admin/views/' . $view . '/tmpl/default.php');
+            self::assertStringContainsString("Text::_('COM_JEM_FILTER')", $template, $view);
+        }
+    }
+
+    public function testCategoryPermissionDescriptionsResolveInJem(): void
+    {
+        $language = parse_ini_file(JEM_TEST_ROOT . '/admin/language/en-GB/com_jem.ini', false, INI_SCANNER_RAW);
+        $access = simplexml_load_file(JEM_TEST_ROOT . '/admin/access.xml');
+        $actions = $access->xpath('/access/section[@name="category"]/action');
+        self::assertNotEmpty($actions);
+        foreach ($actions as $action) {
+            $key = (string) $action['description'];
+            self::assertNotEmpty($language[$key] ?? '', $key);
+        }
+    }
+
     public function testAdminViewLanguageKeysExistOrAreInBaseline(): void
     {
         $this->assertViewLanguageKeysAreCovered(

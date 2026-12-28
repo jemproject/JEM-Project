@@ -134,7 +134,7 @@ $variantLabels = array(
                     </select>
                 </div>
                 <div class="col-lg-2 col-md-3 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary"><?php echo Text::_('JFILTER'); ?></button>
+                    <button type="submit" class="btn btn-primary"><?php echo Text::_('COM_JEM_FILTER'); ?></button>
                     <button type="button" class="btn btn-secondary"
                             onclick="['filter_search','filter_workflow','filter_recipient','filter_customized'].forEach(function(id){document.getElementById(id).value='';});this.form.submit();">
                         <?php echo Text::_('JSEARCH_FILTER_CLEAR'); ?>
