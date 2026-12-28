@@ -5259,7 +5259,8 @@ class JemControllerImport extends BaseController
 
         $matches = array();
         $city = mb_strtolower(trim((string) ($data['city'] ?? '')));
-        $country = mb_strtolower(trim((string) ($data['country'] ?? '')));
+        $country = trim((string) ($data['country'] ?? ''));
+        $country = mb_strtolower(JemImportVenueHelper::normaliseCountry($country) ?: $country);
 
         foreach ($venues as $venue) {
             if (mb_strtolower(trim((string) $venue->venue)) !== $name) {
