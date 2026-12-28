@@ -25,6 +25,24 @@ final class ViewLanguageKeysTest extends TestCase
         ),
     );
 
+    public function testArchiveMessagesSupportBothCounts(): void
+    {
+        $language = parse_ini_file(JEM_TEST_ROOT . '/admin/language/en-GB/com_jem.ini', false, INI_SCANNER_RAW);
+        foreach (['TYPES', 'VENUES', 'CATEGORIES', 'GROUPS', 'EVENTS', 'SPECIAL_DAYS'] as $resource) {
+            foreach (['', '_1'] as $suffix) {
+                $key = 'COM_JEM_' . $resource . '_N_ITEMS_ARCHIVED' . $suffix;
+                self::assertArrayHasKey($key, $language);
+                self::assertSame(1, substr_count($language[$key], '%d'), $key);
+            }
+        }
+    }
+
+    public function testCustomFieldLanguageTabsAndCaptionsUseCoreLabel(): void
+    {
+        $template = file_get_contents(JEM_TEST_ROOT . '/admin/views/settings/tmpl/default_customfields.php');
+        self::assertSame(2, substr_count($template, "Text::_('JFIELD_LANGUAGE_LABEL')"));
+    }
+
     public function testAdminViewLanguageKeysExistOrAreInBaseline(): void
     {
         $this->assertViewLanguageKeysAreCovered(
