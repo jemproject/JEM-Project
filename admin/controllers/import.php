@@ -4030,6 +4030,11 @@ class JemControllerImport extends BaseController
         $location = trim((string) $this->getExternalIcsValue($event, 'LOCATION'));
         $uid = trim((string) $this->getExternalIcsValue($event, 'UID'));
         $title = JemImportSecurityHelper::sanitiseValue('title', $title, 'events', $line);
+        // ICS descriptions are normally plain text, but some calendars already provide HTML.
+        if ($description !== '' && !preg_match('#<(?:/?[a-z][a-z0-9:-]*\b[^>]*|!--.*?--)>#is', $description)) {
+            JemImportSecurityHelper::assertRecordSafe(array('introtext' => $description), 'events', $line);
+            $description = nl2br(htmlspecialchars($description, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        }
         $description = JemImportSecurityHelper::sanitiseValue('introtext', $description, 'events', $line);
         $location = JemImportSecurityHelper::sanitiseValue('location', $location, 'events', $line);
         $uid = JemImportSecurityHelper::sanitiseValue('uid', $uid, 'events', $line);
