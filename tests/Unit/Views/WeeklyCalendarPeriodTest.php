@@ -237,6 +237,17 @@ final class WeeklyCalendarPeriodTest extends TestCase
         self::assertSame(1, $model->getState('filter.published'));
     }
 
+    public function testSundayStartsTheDisplayedWeekAcrossAnIsoYearBoundary(): void
+    {
+        Clock::$now = '2027-01-03 12:00:00';
+        $period = $this->model([], ['firstweekday' => 0])->getCalendarPeriod();
+        self::assertSame('2027-01-03', $period['today']);
+        self::assertSame('2027-01-03', $period['start']->format('Y-m-d'));
+        self::assertSame('2027-01-09', $period['end']->format('Y-m-d'));
+        self::assertSame(2027, $period['year']);
+        self::assertSame(1, $period['week']);
+    }
+
     /** @return void Out-of-range values cannot overflow ISO date arithmetic. */
     public function testMalformedRangesAndStableSnapshot(): void
     {
