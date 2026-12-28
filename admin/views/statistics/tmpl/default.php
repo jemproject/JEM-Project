@@ -477,7 +477,7 @@ $renderChart = static function ($card) {
                     </tr></thead>
                     <tbody><?php foreach ($this->statistics->programmes as $programme) : ?><tr>
                         <td><a href="<?php echo Route::_('index.php?option=com_jem&task=event.edit&id=' . (int) $programme->id); ?>"><?php echo $this->escape($programme->title); ?></a></td>
-                        <td class="text-nowrap"><?php echo $programme->dates ? HTMLHelper::_('date', $programme->dates, Text::_('DATE_FORMAT_LC4')) : '&mdash;'; ?></td>
+                        <td class="text-nowrap"><?php echo $programme->dates ? HTMLHelper::_('date', $programme->dates, Text::_('DATE_FORMAT_LC4'), null) : '&mdash;'; ?></td>
                         <td class="text-end"><?php echo (int) $programme->child_events; ?></td>
                         <td class="text-end"><?php echo (int) $programme->confirmed_orders; ?></td>
                         <td class="text-end"><?php echo (int) $programme->confirmed_places; ?></td>
@@ -525,7 +525,7 @@ $renderChart = static function ($card) {
                                 <?php endif; ?>
                                 <a href="<?php echo Route::_('index.php?option=com_jem&task=event.edit&id=' . (int) $event->id); ?>"><?php echo $this->escape($event->title); ?></a>
                             </td>
-                            <td class="text-nowrap"><?php echo HTMLHelper::_('date', $event->dates, Text::_('DATE_FORMAT_LC4')); ?></td>
+                            <td class="text-nowrap"><?php echo HTMLHelper::_('date', $event->dates, Text::_('DATE_FORMAT_LC4'), null); ?></td>
                             <td class="text-end"><?php echo (int) $event->confirmed_orders; ?></td>
                             <td class="text-end"><?php echo (int) $event->confirmed_places; ?></td>
                             <td class="text-end"><?php echo (int) $event->reservedplaces; ?></td>

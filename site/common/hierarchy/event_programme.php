@@ -33,7 +33,7 @@ if (!empty($hierarchy['parent_event_id']) && !empty($hierarchy['parent_event_tit
             <?php if ($currentDate !== $programmeItem->dates) : ?>
                 <?php $currentDate = $programmeItem->dates; ?>
                 <h3 class="jem-programme-day">
-                    <?php echo $currentDate ? HTMLHelper::_('date', $currentDate, Text::_('DATE_FORMAT_LC1')) : Text::_('COM_JEM_OPEN_DATE'); ?>
+                    <?php echo $currentDate ? HTMLHelper::_('date', $currentDate, Text::_('DATE_FORMAT_LC1'), null) : Text::_('COM_JEM_OPEN_DATE'); ?>
                 </h3>
             <?php endif; ?>
             <article class="jem-programme-item jem-programme-item--<?php echo htmlspecialchars($programmeItem->event_status ?: 'scheduled', ENT_QUOTES, 'UTF-8'); ?>">

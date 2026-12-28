@@ -1381,7 +1381,7 @@ class JemPdfView
             return '';
         }
 
-        return HTMLHelper::_('date', $date, Text::_('DATE_FORMAT_LC3'));
+        return HTMLHelper::_('date', $date, Text::_('DATE_FORMAT_LC3'), null);
     }
 
     private static function buildTimelinePdfImage(string $imageFile, string $type, string $alt, int $maxWidth, int $maxHeight, string $folderPath = ''): string

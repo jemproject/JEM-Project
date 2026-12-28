@@ -241,9 +241,9 @@ HTMLHelper::_('bootstrap.popover', '.jem-annual-day-popover', array('trigger' =>
         <div class="jem-annual-period">
             <span class="jem-annual-period-title"><?php echo $this->escape($this->periodLabel); ?></span>
             <span class="jem-annual-period-range">
-                <?php echo HTMLHelper::_('date', $this->periodStart->format('Y-m-d'), 'F Y'); ?>
+                <?php echo HTMLHelper::_('date', $this->periodStart->format('Y-m-d'), 'F Y', null); ?>
                 -
-                <?php echo HTMLHelper::_('date', $this->periodEnd->format('Y-m-d'), 'F Y'); ?>
+                <?php echo HTMLHelper::_('date', $this->periodEnd->format('Y-m-d'), 'F Y', null); ?>
             </span>
         </div>
         <?php if ($this->next_link !== null) : ?>
@@ -302,7 +302,7 @@ HTMLHelper::_('bootstrap.popover', '.jem-annual-day-popover', array('trigger' =>
                 <section class="jem-annual-agenda-month">
                     <h2 class="jem-annual-agenda-month-title">
                         <a<?php echo JemHelper::calendarNavigationAttributes(Route::_('index.php?option=com_jem&view=calendar&yearID=' . (int) $monthStart->format('Y') . '&monthID=' . (int) $monthStart->format('n') . $dayLinkItemid . $dayLinkArchived), $monthStart, $monthStart->modify('last day of this month')); ?>>
-                            <?php echo HTMLHelper::_('date', $monthStart->format('Y-m-d'), 'F Y'); ?>
+                            <?php echo HTMLHelper::_('date', $monthStart->format('Y-m-d'), 'F Y', null); ?>
                         </a>
                     </h2>
 
@@ -337,7 +337,7 @@ HTMLHelper::_('bootstrap.popover', '.jem-annual-day-popover', array('trigger' =>
                             <div class="jem-annual-agenda-day<?php echo empty($dayEvents) ? ' is-empty' : ' has-events'; ?><?php echo $specialClass; ?>"<?php echo $specialStyle ? ' style="' . $this->escape($specialStyle) . '"' : ''; ?><?php echo $dayTitle ? ' title="' . $this->escape($dayTitle) . '"' : ''; ?><?php echo $specialLayerData; ?>>
                                 <a class="jem-annual-agenda-date" href="<?php echo $dayLink; ?>" rel="nofollow">
                                     <span class="jem-annual-agenda-day-number"><?php echo (int) $dayDate->format('j'); ?></span>
-                                    <span class="jem-annual-agenda-weekday"><?php echo HTMLHelper::_('date', $date, 'D'); ?></span>
+                                    <span class="jem-annual-agenda-weekday"><?php echo HTMLHelper::_('date', $date, 'D', null); ?></span>
                                 </a>
 
                                 <?php if (!empty($dayEvents)) : ?>
@@ -393,7 +393,7 @@ HTMLHelper::_('bootstrap.popover', '.jem-annual-day-popover', array('trigger' =>
             <section class="jem-annual-month">
                 <h2 class="jem-annual-month-title">
                     <a <?php echo JemHelper::calendarNavigationAttributes($monthLink, $monthStart, $monthStart->modify('last day of this month')); ?>>
-                        <?php echo HTMLHelper::_('date', $monthStart->format('Y-m-d'), 'F Y'); ?>
+                        <?php echo HTMLHelper::_('date', $monthStart->format('Y-m-d'), 'F Y', null); ?>
                     </a>
                 </h2>
                 <div class="jem-annual-weekdays" aria-hidden="true">

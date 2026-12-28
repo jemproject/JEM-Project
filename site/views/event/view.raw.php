@@ -444,7 +444,7 @@ class JemViewEvent extends HtmlView
             if ($date !== $currentDate) {
                 $currentDate = $date;
                 $day = $date !== ''
-                    ? HTMLHelper::_('date', $date, Text::_('DATE_FORMAT_LC1'))
+                    ? HTMLHelper::_('date', $date, Text::_('DATE_FORMAT_LC1'), null)
                     : Text::_('COM_JEM_OPEN_DATE');
                 $html[] = '<tr><td colspan="2"><strong>' . htmlspecialchars((string) $day, ENT_COMPAT, 'UTF-8') . '</strong></td></tr>';
             }

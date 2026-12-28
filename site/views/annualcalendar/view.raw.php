@@ -386,7 +386,7 @@ class JemViewAnnualcalendar extends HtmlView
         $cellCount = (int) (ceil(($offset + $daysInMonth) / 7) * 7);
         $html = array();
 
-        $html[] = '<h2>' . HTMLHelper::_('date', $monthStart->format('Y-m-d'), 'F Y') . '</h2>';
+        $html[] = '<h2>' . HTMLHelper::_('date', $monthStart->format('Y-m-d'), 'F Y', null) . '</h2>';
         $weekWidth = '7%';
         $dayWidth = '13%';
 

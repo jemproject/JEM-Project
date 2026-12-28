@@ -2758,7 +2758,7 @@ class JemHelper
 
                 if ($date !== '') {
                     $timestamp = strtotime($date);
-                    $dateLabel = $timestamp ? HTMLHelper::_('date', $date, Text::_('DATE_FORMAT_LC4')) : $date;
+                    $dateLabel = $timestamp ? HTMLHelper::_('date', $date, Text::_('DATE_FORMAT_LC4'), null) : $date;
                     $legendItem['titles'][] = $dateLabel . ' - ' . $title;
                 } else {
                     $legendItem['titles'][] = $title;
