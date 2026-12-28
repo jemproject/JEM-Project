@@ -249,9 +249,9 @@ class JemControllerFrontendmenu extends BaseController
             $ordering,
             $db->quote('menu'),
             0,
-            $db->quote('0000-00-00 00:00:00'),
-            $db->quote('0000-00-00 00:00:00'),
-            $db->quote('0000-00-00 00:00:00'),
+            'NULL', // checked_out_time
+            'NULL', // publish_up
+            'NULL', // publish_down
             1,
             $db->quote('mod_menu'),
             1,
