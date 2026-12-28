@@ -2184,6 +2184,10 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 $title = trim((string) ($event['title'] ?? ''));
                 $prefix = $title !== '' ? $title . ' [ID:' . (int) $event['id'] . ']: ' : '[ID:' . (int) $event['id'] . ']: ';
                 $this->setError($prefix . $this->getError());
+                Factory::getApplication()->enqueueMessage(
+                    htmlspecialchars((string) $this->getError(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+                    'error'
+                );
 
                 return false;
             }
