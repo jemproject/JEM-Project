@@ -126,6 +126,11 @@ final class OnlineMeetingAccessTest extends TestCase
         $row = $this->booking(0);
         $key = JemOnlineMeeting::guestKey($row, 'synthetic-secret');
         self::assertSame(64, strlen($key));
+        $guestBooking = clone $row;
+        $guestBooking->uid = null;
+        self::assertSame($key, JemOnlineMeeting::guestKey($guestBooking, 'synthetic-secret'));
+        unset($guestBooking->uid);
+        self::assertSame('', JemOnlineMeeting::guestKey($guestBooking, 'synthetic-secret'));
         self::assertTrue(JemOnlineMeeting::verifyGuest($row, $key, 'synthetic-secret'));
         self::assertFalse(JemOnlineMeeting::verifyGuest($row, $key, 'different-secret'));
         $guest = $this->user(0, [1]);

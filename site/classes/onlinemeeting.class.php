@@ -142,7 +142,7 @@ final class JemOnlineMeeting
      */
     public static function guestKey(object $row, string $secret): string
     {
-        if ($secret === '' || (int) ($row->uid ?? -1) !== 0
+        if ($secret === '' || !property_exists($row, 'uid') || !in_array($row->uid, [null, 0, '0'], true)
             || empty($row->invitation_key) || empty($row->reference)
             || !self::confirmed($row, (int) ($row->event ?? 0))) {
             return '';
