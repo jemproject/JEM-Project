@@ -128,20 +128,8 @@ class jem_venues extends Table
                 return false;
             }
 
-            // convert IDN Domain to punycode for validation
-            $urlToValidate = $this->url;
             $parsed = parse_url($this->url);
-            
-            if (isset($parsed['host']) && function_exists('idn_to_ascii')) {
-                // convert host to ASCII/punycode
-                $asciiHost = idn_to_ascii($parsed['host'], IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
-                
-                if ($asciiHost !== false) {
-                    $urlToValidate = str_replace($parsed['host'], $asciiHost, $this->url);
-                }
-            }
-
-            // validate with converted URL
+            $urlToValidate = JemHelper::encodeWebUrl($this->url);
             if (filter_var($urlToValidate, FILTER_VALIDATE_URL) === false) {
                 $this->setError(Text::_('COM_JEM_VENUE_ERROR_URL_FORMAT'));
                 return false;

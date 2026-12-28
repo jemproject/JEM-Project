@@ -3399,7 +3399,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             return false;
         }
 
-        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+        if (!filter_var(JemHelper::encodeWebUrl($url), FILTER_VALIDATE_URL)) {
             $this->setError(Text::sprintf('COM_JEM_EVENT_ERROR_INVALID_URL', htmlspecialchars($url, ENT_QUOTES, 'UTF-8')));
             return false;
         }
@@ -3461,7 +3461,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             }
 
             // Validate URL format using PHP's filter_var
-            if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            if (!filter_var(JemHelper::encodeWebUrl($url), FILTER_VALIDATE_URL)) {
                 $this->setError(Text::sprintf('COM_JEM_EVENT_ERROR_INVALID_URL', htmlspecialchars($url)));
                 return false;
             }
