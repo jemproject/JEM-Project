@@ -78,6 +78,7 @@ Text::script('COM_JEM_ZIP');
 Text::script('COM_JEM_CITY');
 Text::script('COM_JEM_DISTRICT');
 Text::script('COM_JEM_STATE');
+Text::script('COM_JEM_REGION');
 Text::script('COM_JEM_COUNTRY');
 Text::script('JCANCEL');
 ?>
@@ -387,7 +388,8 @@ Text::script('JCANCEL');
                 postalCode: getAddressPart(address, ['postcode']),
                 city: city,
                 district: getAddressPart(address, ['city_district', 'borough', 'suburb', 'quarter']),
-                state: getAddressPart(address, ['state', 'region']),
+                region: getAddressPart(address, ['state', 'region']),
+                state: getAddressPart(address, ['county', 'state_district']),
                 countryCode: address.country_code ? address.country_code.toUpperCase() : ''
             };
         }
@@ -398,6 +400,7 @@ Text::script('JCANCEL');
             setFieldValue('jform_city', osmAddress.city);
             setFieldValue('jform_district', osmAddress.district);
             setFieldValue('jform_state', osmAddress.state);
+            setFieldValue('jform_region', osmAddress.region);
             setCountryFieldValue(osmAddress.countryCode);
         }
 
@@ -410,6 +413,7 @@ Text::script('JCANCEL');
                 {label: Joomla.Text ? Joomla.Text._('COM_JEM_CITY') : 'City', current: getFieldValue('jform_city'), suggested: osmAddress.city, relaxed: false},
                 {label: Joomla.Text ? Joomla.Text._('COM_JEM_DISTRICT') : 'District', current: getFieldValue('jform_district'), suggested: osmAddress.district, relaxed: true},
                 {label: Joomla.Text ? Joomla.Text._('COM_JEM_STATE') : 'County', current: getFieldValue('jform_state'), suggested: osmAddress.state, relaxed: true},
+                {label: Joomla.Text ? Joomla.Text._('COM_JEM_REGION') : 'State / Region', current: getFieldValue('jform_region'), suggested: osmAddress.region, relaxed: true},
                 {label: Joomla.Text ? Joomla.Text._('COM_JEM_COUNTRY') : 'Country', current: getFieldValue('jform_country'), suggested: osmAddress.countryCode, relaxed: false}
             ];
 
@@ -823,7 +827,8 @@ Text::script('JCANCEL');
         var geoFields = {
             tmp_form_postalCode: "postal_code",
             tmp_form_city: "locality",
-            tmp_form_state: "administrative_area_level_1",
+            tmp_form_region: "administrative_area_level_1",
+            tmp_form_state: "administrative_area_level_2",
             tmp_form_street: "street_address",
             tmp_form_route: "route",
             tmp_form_streetnumber: "street_number",
@@ -949,6 +954,7 @@ Text::script('JCANCEL');
             document.getElementById("jform_postalCode").value = document.getElementById("tmp_form_postalCode").value;
             document.getElementById("jform_city").value = document.getElementById("tmp_form_city").value;
             document.getElementById("jform_state").value = document.getElementById("tmp_form_state").value;
+            document.getElementById("jform_region").value = document.getElementById("tmp_form_region").value;
             document.getElementById("jform_country").value = document.getElementById("tmp_form_country").value;
         });
 
@@ -1074,6 +1080,8 @@ Text::script('JCANCEL');
                     <dd><?php echo $this->form->getInput('district'); ?></dd>
                     <dt><?php echo $this->form->getLabel('state'); ?></dt>
                     <dd><?php echo $this->form->getInput('state'); ?></dd>
+                    <dt><?php echo $this->form->getLabel('region'); ?></dt>
+                    <dd><?php echo $this->form->getInput('region'); ?></dd>
                     <dt><?php echo $this->form->getLabel('country'); ?></dt>
                     <dd><?php echo $this->form->getInput('country'); ?></dd>
                     <dt<?php echo $showWhenTopLevelVenueAttribute; ?>><?php echo $this->form->getLabel('timezone'); ?></dt>
@@ -1152,6 +1160,8 @@ Text::script('JCANCEL');
                             <dd><input type="text" class="inputbox" id="tmp_form_city" /></dd>
                             <dt><label><?php echo Text::_('COM_JEM_STATE'); ?></label></dt>
                             <dd><input type="text" class="inputbox" id="tmp_form_state" /></dd>
+                            <dt><label><?php echo Text::_('COM_JEM_REGION'); ?></label></dt>
+                            <dd><input type="text" class="inputbox" id="tmp_form_region" /></dd>
                             <dt><label><?php echo Text::_('COM_JEM_VENUE'); ?></label></dt>
                             <dd><input type="text" class="inputbox" id="tmp_form_venue" /></dd>
                             <dt><label><?php echo Text::_('COM_JEM_COUNTRY'); ?></label></dt>
