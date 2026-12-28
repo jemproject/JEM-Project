@@ -75,6 +75,17 @@ final class JemFilterInput
         }
 
         $value = self::read($input, $request, null, $type);
+        if ($request === 'filter_search' && $type === 'string') {
+            // Compare and persist the same text that the list will search for.
+            $saved = $current;
+            $current = is_string($current) ? trim($current) : $current;
+            $value = is_string($value) ? trim($value) : $value;
+
+            if ($value === null && $current !== $saved) {
+                $app->setUserState($key, $current);
+            }
+        }
+
         if ($value === null) {
             return $current;
         }
