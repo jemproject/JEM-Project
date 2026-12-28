@@ -38,10 +38,14 @@ class JemModelWeekcal extends JemModelEventslist
             $params = $app->getParams();
             $today = JemHelper::getJoomlaDate();
             $now = new DateTimeImmutable($today);
+            $firstWeekday = JemHelper::firstWeekDay($params);
+            if ($firstWeekday === 0 && $now->format('w') === '0') {
+                // A Sunday-first week takes its ISO year and week from the following Monday.
+                $now = $now->modify('+1 day');
+            }
             $year = (int) $app->input->getInt('yearID', (int) $now->format('o'));
             $week = (int) $app->input->getInt('weekID', (int) $now->format('W'));
             $weeks = max(1, (int) $params->get('nrweeks', 1));
-            $firstWeekday = JemHelper::firstWeekDay($params);
             if ($year < 1 || $year > 9999 || $week < -520000 || $week > 520000) {
                 $year = (int) $now->format('o');
                 $week = (int) $now->format('W');
