@@ -88,6 +88,9 @@ final class JemGpx
                     $point[2] = self::number(trim($reader->readString()), 12000);
                 }
             }
+            // Pausing a recorder can leave empty or isolated points. Keep the
+            // original input limits and never join tracks across these breaks.
+            $segments = array_values(array_filter($segments, static fn (array $segment): bool => count($segment) >= 2));
             self::check(libxml_get_last_error() === false && $segments !== []);
         } finally {
             $reader->close();

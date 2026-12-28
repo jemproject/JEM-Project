@@ -16,6 +16,22 @@ final class GpxRouteTest extends TestCase
 {
     private const HEAD = '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1" creator="Unit">';
 
+    public function testImportSkipsShortSegmentsWithoutBridgingSeparateTracks(): void
+    {
+        $xml = self::HEAD . '<rte/><trk><trkseg/><trkseg><trkpt lat="0" lon="0"/><trkpt lat="0" lon="0.01"/></trkseg>'
+            . '<trkseg><trkpt lat="30" lon="30"/></trkseg>'
+            . '<trkseg><trkpt lat="45" lon="12"/><trkpt lat="45.01" lon="12"/></trkseg></trk></gpx>';
+        $route = JemGpx::parse($xml);
+        self::assertSame([0, 1], array_keys($route['segments']));
+        self::assertEqualsWithDelta(2224, $route['metres'], 2);
+    }
+
+    public function testImportStillRequiresAUsableSegment(): void
+    {
+        $this->expectExceptionMessage('COM_JEM_GPX_INVALID');
+        JemGpx::parse(self::HEAD . '<trk><trkseg/><trkseg><trkpt lat="0" lon="0"/></trkseg></trk></gpx>');
+    }
+
     public function testDrawingRoundTripDoesNotBridgeSegments(): void
     {
         $segments = [[[0,0,100],[0,0.01,120]], [[45,12,900],[45.01,12,880]]];
