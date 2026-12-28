@@ -1407,7 +1407,7 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
                             if($showCancellationInfo && $this->dateUnregistationUntil) {
                                 echo '<dt>' . ($this->allowAnnulation? Text::_('COM_JEM_EVENT_ANNULATION_NOTWILLBE_FROM') : Text::_('COM_JEM_EVENT_ANNULATION_ISNOT_FROM')) . '</dt><dd>' . HTMLHelper::_('date', $this->dateUnregistationUntil, Text::_('DATE_FORMAT_LC2')) . '</dd>';
                             }
-                        }else if($this->dateRegistationUntil !== false && $this->dateRegistationUntil < $timeNow) {
+                        } elseif ($this->dateRegistationUntil > 0 && $this->dateRegistationUntil <= $timeNow) {
                             echo '<dt>' . Text::_('COM_JEM_EVENT_REGISTRATION_WAS_UNTIL') . '</dt><dd>' . HTMLHelper::_('date', $this->dateRegistationUntil, Text::_('DATE_FORMAT_LC2')) .  '</dd>';
                             echo $this->loadTemplate('attendees');
 
