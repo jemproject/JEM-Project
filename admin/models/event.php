@@ -1450,10 +1450,12 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             }
         } else {
             // Prepare complete rows before saving: a projected list is not an event record.
-            $fieldAllow = ['title', 'locid', 'cats', 'dates', 'enddates', 'times', 'endtimes', 'timezone_mode', 'timezone', 'title', 'alias', 'modified', 'modified_by', 'version', 'author_ip', 'created', 'introtext', 'meta_keywords', 'meta_description', 'datimage', 'fullimage', 'fullimage_layout', 'checked_out', 'checked_out_time', 'registra', 'registra_from', 'registra_until', 'reginvitedonly', 'unregistra', 'unregistra_until', 'maxplaces', 'minbookeduser', 'maxbookeduser', 'reservedplaces', 'waitinglist', 'requestanswer', 'seriesbooking', 'singlebooking', 'published', 'event_status', 'ticket_availability', 'type_id', 'article_id', 'online_meeting_url', 'online_meeting_label', 'contactid', 'custom1', 'custom2', 'custom3', 'custom4', 'custom5', 'custom6', 'custom7', 'custom8', 'custom9', 'custom10', 'fulltext', 'created_by_alias', 'access', 'featured', 'language'];
+            $fieldAllow = ['title', 'locid', 'cats', 'dates', 'enddates', 'times', 'endtimes', 'timezone_mode', 'timezone', 'title', 'alias', 'modified', 'modified_by', 'version', 'author_ip', 'created', 'introtext', 'meta_keywords', 'meta_description', 'datimage', 'fullimage', 'fullimage_layout', 'checked_out', 'checked_out_time', 'registra', 'registra_from', 'registra_until', 'reginvitedonly', 'unregistra', 'unregistra_until', 'maxplaces', 'minbookeduser', 'maxbookeduser', 'reservedplaces', 'waitinglist', 'requestanswer', 'seriesbooking', 'singlebooking', 'published', 'publish_up', 'publish_down', 'event_status', 'ticket_availability', 'type_id', 'article_id', 'online_meeting_url', 'online_meeting_label', 'contactid', 'custom1', 'custom2', 'custom3', 'custom4', 'custom5', 'custom6', 'custom7', 'custom8', 'custom9', 'custom10', 'fulltext', 'created_by_alias', 'access', 'featured', 'language'];
             $events = [$data];
             if (empty($data['recurrence_first_id'])) {
-                $changes = array_intersect_key($diff, array_flip($fieldAllow));
+                // Use the normalised values (an empty finish date becomes null).
+                $changes = array_intersect_key($data, $diff, array_flip($fieldAllow));
+                $presentation = JemSeriesInheritance::presentationChanges($eventdb, $data);
                 $allRecurrenceEvents = $this->getListRecurrenceEventsbyId($data['id'], $data['id'], time());
                 if ($allRecurrenceEvents === false) {
                     throw new RuntimeException((string) $this->getError());
@@ -1472,6 +1474,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                     }
                     $event['cats'] = $this->getEventCategoryIds((int) $row->id);
                     $event = JemSeriesInheritance::propagate($event, $changes);
+                    $event = JemSeriesInheritance::mergePresentation($event, $presentation);
                     if (isset($data['event_links'])) {
                         $event['event_links'] = $data['event_links'];
                     }

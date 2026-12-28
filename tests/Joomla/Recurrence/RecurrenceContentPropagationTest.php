@@ -11,6 +11,24 @@ final class RecurrenceContentPropagationTest extends TestCase
         require_once JEM_TEST_ROOT . '/site/classes/seriesinheritance.class.php';
     }
 
+    public function testPresentationChangesPreserveOccurrenceSettingsAndSupportReset(): void
+    {
+        $before = ['metadata' => '{"robots":"index"}', 'attribs' => ['event_show_ical_icon' => 1]];
+        $submitted = [
+            'metadata' => ['robots' => '', 'jem_ics_import' => 'parent'],
+            'attribs' => ['event_show_ical_icon' => '1', 'event_show_description' => '0', 'guest_booking' => 1],
+        ];
+        $changes = JemSeriesInheritance::presentationChanges($before, $submitted);
+        $child = [
+            'metadata' => '{"robots":"noindex","jem_ics_import":"child"}',
+            'attribs' => ['event_show_ical_icon' => '0', 'guest_booking' => 0],
+        ];
+        $actual = JemSeriesInheritance::mergePresentation($child, $changes);
+        self::assertSame(['robots' => '', 'jem_ics_import' => 'child'], $actual['metadata']);
+        self::assertSame(['event_show_ical_icon' => '0', 'guest_booking' => 0, 'event_show_description' => '0'], $actual['attribs']);
+        self::assertSame([], JemSeriesInheritance::presentationChanges($before, []));
+    }
+
     public function testCompleteOccurrenceReceivesVenueStatusAndOnlineFields(): void
     {
         $child = ['id'=>20,'alias'=>'own','dates'=>'2030-02-03','enddates'=>null,'times'=>'10:00:00',
