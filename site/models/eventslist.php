@@ -205,12 +205,23 @@ class JemModelEventslist extends ListModel
     }
 
     /**
-     * Preserve the list context while the explicit load-more task is running.
+     * Resolve the same archive context for the query, list controls and incremental pages.
      */
-    private function getEffectiveRequestTask(): string
+    public function getEffectiveRequestTask(): string
     {
-        $input = Factory::getApplication()->input;
+        $app = Factory::getApplication();
+        $input = $app->input;
         $task = $input->getCmd('task', '');
+
+        // Calendar models share this query but use the option to include archived events.
+        if (static::class === self::class && $input->getCmd('view', 'eventslist') === 'eventslist') {
+            $menu = $app->getMenu()->getActive();
+            if (($menu->query['option'] ?? '') === 'com_jem'
+                && ($menu->query['view'] ?? '') === 'eventslist'
+                && $menu->getParams()->get('show_archived_events', 0)) {
+                return 'archive';
+            }
+        }
 
         if ($task === 'loadmore') {
             return $input->getCmd('loadmore_context', '') === 'archive' ? 'archive' : '';

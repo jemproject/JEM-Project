@@ -48,7 +48,7 @@ class JemViewEventslist extends HtmlView
                 $title = Text::_('COM_JEM_EVENTS');
             }
 
-            if ($app->input->getCmd('task', '') === 'archive') {
+            if ($model->getEffectiveRequestTask() === 'archive') {
                 $title .= ' - ' . Text::_('COM_JEM_ARCHIVE');
             }
 
