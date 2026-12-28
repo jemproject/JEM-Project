@@ -11,6 +11,47 @@ use Joomla\Registry\Registry;
 /** Content inheritance is independent of recurrence membership and occurrence identity. */
 final class JemSeriesInheritance
 {
+    /** Only the presentation settings changed on the root belong to other dates. */
+    public static function presentationChanges(array $before, array $submitted): array
+    {
+        $fields = [
+            'metadata' => ['robots', 'author', 'rights'],
+            'attribs' => [
+                'event_details_layout', 'event_show_timezone', 'event_show_venue_name', 'event_show_category',
+                'event_link_category', 'event_show_author', 'event_link_author', 'event_show_contact',
+                'event_link_contact', 'event_show_contact_category', 'event_show_contact_description',
+                'event_show_hits', 'event_show_publish_state', 'event_show_availability', 'event_show_print_icon',
+                'event_show_email_icon', 'event_show_ical_icon', 'event_show_detailstitle', 'event_venue_layout',
+                'event_show_locdescription', 'event_show_detailsadress', 'event_show_detlinkvenue',
+                'event_show_mapserv', 'event_show_description', 'attachments_layout', 'attachments_icon_size',
+                'attachments_frame', 'links_layout', 'links_order',
+            ],
+        ];
+        $changes = [];
+        foreach ($fields as $column => $keys) {
+            $stored = (new Registry($before[$column] ?? []))->toArray();
+            $values = (new Registry($submitted[$column] ?? []))->toArray();
+            foreach ($keys as $key) {
+                if (isset($values[$key]) && is_scalar($values[$key])
+                    && (string) $values[$key] !== (string) ($stored[$key] ?? '')) {
+                    $changes[$column][$key] = $values[$key];
+                }
+            }
+        }
+
+        return $changes;
+    }
+
+    /** Preserve each occurrence's import metadata, registration and meeting policies. */
+    public static function mergePresentation(array $child, array $changes): array
+    {
+        foreach ($changes as $column => $values) {
+            $child[$column] = array_replace((new Registry($child[$column] ?? []))->toArray(), $values);
+        }
+
+        return $child;
+    }
+
     public const GROUPS = [
         'title' => ['title'],
         'description' => ['introtext', 'fulltext', 'article_id'],
