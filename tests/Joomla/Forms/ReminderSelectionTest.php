@@ -194,6 +194,44 @@ final class ReminderSelectionTest extends TestCase
         self::assertSame([1], array_map(static fn ($row) => (int) $row->id, $rows), 'An explicitly selected ID 1 remains valid.');
     }
 
+    /** Check the stored time before and after the Joomla time field adds seconds. */
+    public function testAllDayReminderAcceptsBothSettingsTimeFormats(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/notificationservice.class.php';
+        require_once JEM_TEST_ROOT . '/tests/Support/cancellation_window_methods.php';
+        $helper = new class {
+            use JemCancellationWindowFixtureMethods;
+        };
+        class_alias($helper::class, 'JemHelper');
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $db->setQuery('CREATE TABLE #__jem_config (keyname TEXT PRIMARY KEY, value TEXT)')->execute();
+        $service = new JemReminderService($db);
+        $definition = (object) ['minutes' => 1440];
+        $event = (object) ['dates' => '2027-01-24', 'times' => null,
+            'timezone_mode' => 'custom', 'timezone' => 'Europe/Amsterdam'];
+
+        foreach ([
+            '18:00' => '2027-01-23 17:00:00',
+            '18:00:00' => '2027-01-23 17:00:00',
+            '18:30:59' => '2027-01-23 17:30:00',
+            '00:00:00' => '2027-01-22 23:00:00',
+            '23:59:00' => '2027-01-23 22:59:00',
+            '24:00:00' => '2027-01-23 08:00:00',
+            '18:60:00' => '2027-01-23 08:00:00',
+            '18:00:60' => '2027-01-23 08:00:00',
+            '18:00:00:00' => '2027-01-23 08:00:00',
+            '' => '2027-01-23 08:00:00',
+        ] as $stored => $utc) {
+            $db->setQuery("INSERT OR REPLACE INTO #__jem_config VALUES ('reminder_all_day_time', "
+                . $db->quote($stored) . ')')->execute();
+            self::assertSame($utc, $service->calculateDueUtc($event, $definition), $stored);
+        }
+
+        $event->times = '12:30:15';
+        self::assertSame('2027-01-23 11:30:15', $service->calculateDueUtc($event, $definition));
+    }
+
     /** @return void Updates without reminder fields keep the existing feature-policy behaviour. */
     public function testMissingReminderFieldsDoNotRequireTheFeature(): void
     {

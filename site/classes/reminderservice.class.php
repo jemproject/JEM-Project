@@ -624,7 +624,10 @@ final class JemReminderService
         $this->db->setQuery($query);
         $value = (string) ($this->db->loadResult() ?: '09:00');
 
-        return preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', $value) ? $value : '09:00';
+        // Joomla renders a saved time with seconds. Reminder intervals use minute precision.
+        return preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/D', $value)
+            ? substr($value, 0, 5)
+            : '09:00';
     }
 
     /**
