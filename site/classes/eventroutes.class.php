@@ -178,8 +178,25 @@ final class JemEventRoutes
         $app->close();
     }
 
-    /** Only explicit edits reach this method, inside the event transaction. */
-    public static function save(int $eventId, array $changes, array $files): void
+    /** Copy stored tracks in order without loading GPX payloads into PHP. */
+    private static function copyRoutes(int $sourceId, int $eventId, int $uid): array
+    {
+        $db = self::db();
+        $ids = $db->setQuery('SELECT id FROM #__jem_event_routes WHERE event_id = ' . $sourceId
+            . ' ORDER BY id FOR UPDATE')->loadColumn();
+        $map = [];
+        foreach ($ids as $id) {
+            $db->setQuery('INSERT INTO #__jem_event_routes (event_id, created_by, title, settings, geometry, original)'
+                . ' SELECT ' . $eventId . ', ' . $uid . ', title, settings, geometry, original'
+                . ' FROM #__jem_event_routes WHERE event_id = ' . $sourceId . ' AND id = ' . (int) $id)->execute();
+            $map[(int) $id] = (int) $db->insertid();
+        }
+
+        return $map;
+    }
+
+    /** Apply edits to the new, independently owned routes inside the event transaction. */
+    public static function save(int $eventId, array $changes, array $files, int $copySource = 0): void
     {
         $app = Factory::getApplication();
         $uid = (int) $app->getIdentity()->id;
@@ -188,6 +205,13 @@ final class JemEventRoutes
         }
         $db = self::db();
         $existing = $db->setQuery('SELECT id FROM #__jem_event_routes WHERE event_id = ' . $eventId . ' FOR UPDATE')->loadColumn();
+        if ($copySource > 0) {
+            if ($existing || $copySource === $eventId) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_GPX_INVALID'));
+            }
+            $map = self::copyRoutes($copySource, $eventId, $uid);
+            $existing = array_values($map);
+        }
         $levels = array_map('intval', $db->setQuery('SELECT id FROM #__viewlevels')->loadColumn());
         $processed = [];
         foreach ($changes as $key => $change) {
@@ -195,6 +219,9 @@ final class JemEventRoutes
                 throw new InvalidArgumentException(Text::_('COM_JEM_GPX_INVALID'));
             }
             $id = (int) ($change['id'] ?? 0);
+            if ($copySource > 0 && $id) {
+                $id = $map[$id] ?? -1;
+            }
             if ($id && (!in_array($id, $existing) || isset($processed[$id]))) {
                 throw new InvalidArgumentException(Text::_('COM_JEM_GPX_INVALID'));
             }

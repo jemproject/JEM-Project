@@ -25,6 +25,8 @@ require_once (JPATH_COMPONENT_SITE.'/classes/controller.form.class.php');
  */
 class JemControllerEvent extends JemControllerForm
 {
+    private int $routeCopySource = 0;
+
     /** Validate and preview a route without writing an event. */
     public function gpxPreview(): void
     {
@@ -221,7 +223,12 @@ class JemControllerEvent extends JemControllerForm
      * @return object The model.
      */
     public function getModel($name = 'editevent', $prefix = '', $config = array('ignore_request' => true)) {
-        return parent::getModel($name, $prefix, $config);
+        $model = parent::getModel($name, $prefix, $config);
+        if ($model && $this->routeCopySource > 0) {
+            $model->setState('routes.copy_source', $this->routeCopySource);
+        }
+
+        return $model;
     }
 
     /**
@@ -416,6 +423,8 @@ class JemControllerEvent extends JemControllerForm
             Factory::getApplication()->input->post->set('jform', $data);
         }
 
+        // The source has passed the frontend edit and category checks above.
+        $this->routeCopySource = $this->getTask() === 'save2copy' ? $recordId : 0;
         $result = parent::save($key, $urlVar);
 
         if (!$result) {

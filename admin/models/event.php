@@ -1782,6 +1782,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         }
 
         // Route edits apply only to the event being edited, never implicitly to siblings.
+        $routeCopySource = $new && $task === 'save2copy' && JemFeaturePolicy::current()->isAdvanced()
+            ? (int) $this->getState('routes.copy_source', 0) : 0;
         $routeChanges = [];
         $routeInput = $jinput->post->get('jem_gpx_changes', '', 'raw');
         if ($routeInput !== '') {
@@ -1803,7 +1805,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $seriesDb = Factory::getContainer()->get('DatabaseDriver');
             $seriesDb->transactionStart();
             $seriesTransactionActive = true;
-        } elseif (!empty($pricingContext['active']) || $routeChanges) {
+        } elseif (!empty($pricingContext['active']) || $routeChanges || $routeCopySource > 0) {
             $pricingDb = Factory::getContainer()->get('DatabaseDriver');
             $pricingDb->transactionStart();
             $pricingTransactionActive = true;
@@ -2169,10 +2171,10 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             }
         }
 
-        if ($saved && $routeChanges) {
+        if ($saved && ($routeChanges || $routeCopySource > 0)) {
             require_once JPATH_SITE . '/components/com_jem/classes/eventroutes.class.php';
             $routeEvent = (int) $this->getState($this->getName() . '.id');
-            JemEventRoutes::save($routeEvent, $routeChanges, $jinput->files->get('jem_tracks', [], 'array'));
+            JemEventRoutes::save($routeEvent, $routeChanges, $jinput->files->get('jem_tracks', [], 'array'), $routeCopySource);
         }
 
         if ($saved && $pricingContext !== null) {
@@ -2286,7 +2288,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             if ($pricingTransactionActive) {
                 $pricingDb->transactionRollback();
                 $pricingTransactionActive = false;
-                $this->setError($routeChanges && $error instanceof InvalidArgumentException
+                $this->setError(($routeChanges || $routeCopySource > 0) && $error instanceof InvalidArgumentException
                     ? $error->getMessage() : Text::sprintf('COM_JEM_EVENT_VENUE_CAPACITY_SAVE_FAILED', $error->getMessage()));
             }
             return false;

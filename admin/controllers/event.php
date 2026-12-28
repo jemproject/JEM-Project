@@ -24,6 +24,19 @@ require_once (JPATH_COMPONENT_SITE.'/classes/controller.form.class.php');
 */
 class JemControllerEvent extends JemControllerForm
 {
+    private int $routeCopySource = 0;
+
+    /** Joomla obtains a fresh model after checking the original event. */
+    public function getModel($name = '', $prefix = '', $config = ['ignore_request' => true])
+    {
+        $model = parent::getModel($name, $prefix, $config);
+        if ($model && $this->routeCopySource > 0) {
+            $model->setState('routes.copy_source', $this->routeCopySource);
+        }
+
+        return $model;
+    }
+
     /** Validate and preview a route without writing an event. */
     public function gpxPreview(): void
     {
@@ -265,6 +278,7 @@ class JemControllerEvent extends JemControllerForm
         // Joomla resets the ID for Save as Copy; retain a permission-checked source.
         if ($isCopy && $recordId > 0 && $this->allowEdit(array('id' => $recordId))) {
             $model->setState('image_metadata.copy_source', $recordId);
+            $this->routeCopySource = $recordId;
         }
 
         $result = parent::save($key, $urlVar);
