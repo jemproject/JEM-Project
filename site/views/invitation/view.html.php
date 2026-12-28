@@ -44,10 +44,12 @@ class JemViewInvitation extends JemView
                         'digest' => $owner ? 'owner:' . (int) $app->getIdentity()->id . ':' . $this->invitationId : JemInvitationPolicy::digest($this->invitationToken),
                         'fingerprint' => JemInvitationService::responseFingerprint($preview),
                     ]);
-                    foreach ($rows as $index => $row) {
-                        $row->preview_total = $preview[$index]->grand_total ?? '0.00';
-                        $row->preview_currency = $preview[$index]->currency ?? '';
-                        $row->preview_waiting = (bool) $preview[$index]->waiting;
+                    // A series preview can omit earlier sessions. Only show the dates being accepted.
+                    $rows = $preview;
+                    foreach ($rows as $row) {
+                        $row->preview_total = $row->grand_total ?? '0.00';
+                        $row->preview_currency = $row->currency ?? '';
+                        $row->preview_waiting = (bool) $row->waiting;
                     }
                 } catch (Throwable $error) {
                     $this->canAccept = false;

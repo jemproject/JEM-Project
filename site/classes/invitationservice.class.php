@@ -57,6 +57,27 @@ final class JemInvitationService
      */
     public function dates(int $eventId, string $scope): array
     {
+        $events = $this->loadDates($eventId, $scope);
+
+        // Always validate the selected date itself, even when it is no longer open.
+        return array_filter($events, fn ($event) => (int) $event->id === $eventId || !$this->isPastOrTrashed($event));
+    }
+
+    private function isPastOrTrashed(object $event): bool
+    {
+        if ((int) $event->published === -2) {
+            return true;
+        }
+
+        // Registration closes at the start, including for sessions without a recorded end.
+        $start = JemHelper::getEventStartTimestamp($event);
+
+        return $start > 0 && $start <= time();
+    }
+
+    /** Inheritance needs the complete series, including historical invitations. */
+    private function loadDates(int $eventId, string $scope): array
+    {
         $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=' . $eventId)->loadObject();
         if (!$event || !in_array($scope, ['single', 'series'], true)) {
             throw new DomainException('COM_JEM_INV_INVALID_EVENT');
@@ -467,12 +488,20 @@ final class JemInvitationService
             $this->lockEvents(array_map(static fn ($row) => (int) $row->event, $rows));
             $rows = $resolve(true);
             $results = [];
+            $skipped = [];
             foreach ($rows as $row) {
                 if ((int) $row->status !== 0) {
                     throw new DomainException('COM_JEM_INV_ALREADY_ANSWERED');
                 }
                 $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=' . (int) $row->event)->loadObject();
+                if (!$event) {
+                    throw new DomainException('COM_JEM_INV_INVALID_EVENT');
+                }
                 if ($accept) {
+                    if ($row->invitation_scope === 'series' && $this->isPastOrTrashed($event)) {
+                        $skipped[] = $row;
+                        continue;
+                    }
                     if ($row->uid && (new JemInvitationAccess($this->db))->message((int) $row->event, (int) $row->uid) !== '') {
                         throw new DomainException(JemInvitationAccess::ACCESS_CHANGED);
                     }
@@ -492,11 +521,17 @@ final class JemInvitationService
                 }
                 $results[] = $this->store($row, $after, $event, (int) $row->uid, $accept ? 'invitation_accepted' : 'invitation_declined')->after;
             }
+            if (!$results) {
+                throw new DomainException('COM_JEM_INV_EVENT_CLOSED');
+            }
             $fingerprint = self::responseFingerprint($results);
             if ($accept && !$preview && $expected !== '' && !hash_equals($expected, $fingerprint)) {
                 throw new DomainException('COM_JEM_INV_PREVIEW_AGAIN');
             }
             if (!$preview) {
+                foreach ($skipped as $pending) {
+                    $this->expirePending($pending);
+                }
                 $this->cancelQueuedLinks($rows);
                 $this->notify($results, '', $accept ? 'accepted' : 'declined');
             }
@@ -531,6 +566,7 @@ final class JemInvitationService
             $this->lockEvents(array_map(static fn ($item) => (int) $item->event, $rows));
             $token = JemInvitationPolicy::token();
             $results = [];
+            $skipped = [];
             foreach ($rows as $item) {
                 $before = $this->db->setQuery('SELECT * FROM #__jem_register WHERE id=' . (int) $item->id . ' FOR UPDATE')->loadObject();
                 if (!$revoke && ((int) $before->status !== 0 || $before->invitation_revoked
@@ -545,6 +581,13 @@ final class JemInvitationService
                 }
                 $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=' . (int) $item->event)->loadObject();
                 if (!$revoke) {
+                    if (!$event) {
+                        throw new DomainException('COM_JEM_INV_INVALID_EVENT');
+                    }
+                    if ($before->invitation_scope === 'series' && $this->isPastOrTrashed($event)) {
+                        $skipped[] = $before;
+                        continue;
+                    }
                     $this->assertOpen($event);
                     if ($before->uid && (new JemInvitationAccess($this->db))->message((int) $before->event, (int) $before->uid) !== '') {
                         throw new DomainException(JemInvitationAccess::NO_ACCESS);
@@ -553,6 +596,12 @@ final class JemInvitationService
                 $results[] = (new JemRegistrationService($this->db))->saveLocked($before, $after, [
                     'invitationWrite' => true, 'invitationResponse' => true, 'actorId' => (int) $actor->id,
                     'source' => 'invitation', 'action' => $revoke ? 'invitation_revoked' : 'invitation_resent'])->after;
+            }
+            if ($skipped && !$results) {
+                throw new DomainException('COM_JEM_INV_EVENT_CLOSED');
+            }
+            foreach ($skipped as $pending) {
+                $this->expirePending($pending);
             }
             $this->cancelQueuedLinks($results);
             if ($results && !$revoke) {
@@ -573,7 +622,7 @@ final class JemInvitationService
      */
     public function propagate(int $sourceId, int $targetId): void
     {
-        $dates = $this->dates($sourceId, 'series');
+        $dates = $this->loadDates($sourceId, 'series');
         $ids = array_keys($dates);
         $ids[] = $targetId;
         $this->lockEvents($ids);
@@ -694,14 +743,7 @@ final class JemInvitationService
                 $before = $this->db->setQuery('SELECT * FROM #__jem_register WHERE id=' . (int) $candidate->id . ' FOR UPDATE')->loadObject();
                 if ($before && (int) $before->status === 0 && !$before->invitation_revoked
                     && JemInvitationPolicy::expired($before, gmdate('Y-m-d H:i:s'))) {
-                    $after = clone $before;
-                    $after->status = -1;
-                    $after->invitation_revoked = 1;
-                    $after->invitation_token_hash = null;
-                    (new JemRegistrationService($this->db))->saveLocked($before, $after, [
-                        'invitationWrite' => true, 'invitationResponse' => true, 'actorId' => 0,
-                        'source' => 'invitation.expiry', 'action' => 'invitation_expired']);
-                    $this->cancelQueuedLinks([$before]);
+                    $this->expirePending($before);
                     ++$count;
                 }
                 $this->db->transactionCommit(true);
@@ -711,6 +753,19 @@ final class JemInvitationService
             }
         }
         return $count;
+    }
+
+    /** Release the pending allocation and retire its link inside the caller's transaction. */
+    private function expirePending(object $before): void
+    {
+        $after = clone $before;
+        $after->status = -1;
+        $after->invitation_revoked = 1;
+        $after->invitation_token_hash = null;
+        (new JemRegistrationService($this->db))->saveLocked($before, $after, [
+            'invitationWrite' => true, 'invitationResponse' => true, 'actorId' => 0,
+            'source' => 'invitation.expiry', 'action' => 'invitation_expired']);
+        $this->cancelQueuedLinks([$before]);
     }
 
     /**

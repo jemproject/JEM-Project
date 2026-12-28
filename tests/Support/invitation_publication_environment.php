@@ -102,6 +102,12 @@ final class JemHelper
     public static function config(): object { return (object) ['access_level_locked_venues' => '["1"]']; }
     /** @param object $event Ancestor. @return bool Fixture publication state. */
     public static function isEventPublishedNow($event): bool { return (int) $event->published === 1; }
+    /** @param object $event Fixture date. @return int Session start in UTC. */
+    public static function getEventStartTimestamp($event): int
+    {
+        return empty($event->dates) ? 0 : (int) strtotime($event->dates . ' ' . ($event->times ?: '00:00:00') . ' UTC');
+    }
+
     /** @param object $event Fixture date. @return string Registration availability. */
     public static function getEventRegistrationWindowState($event): string
     {

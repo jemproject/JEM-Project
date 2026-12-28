@@ -34,9 +34,14 @@ class JemFactory {
 class JemHelper {
     public static function addLogEntry(...$arguments): void {}
     public static function config(): object { return (object) []; }
+    public static function getEventStartTimestamp($event): int
+    {
+        return empty($event->dates) ? 0 : (int) strtotime($event->dates . ' ' . ($event->times ?: '00:00:00') . ' UTC');
+    }
+
     public static function getEventRegistrationWindowState($event): string {
         return JemRegistrationAccessPolicy::registrationWindowState((int)$event->registra,
-            $event->dates ? strtotime($event->dates.' '.($event->times ?: '00:00:00').' UTC') : 0,
+            self::getEventStartTimestamp($event),
             (int)strtotime($event->registra_from??''), (int)strtotime($event->registra_until??''), time());
     }
 }
