@@ -631,7 +631,7 @@ class JemViewEvent extends JemView
 
         $mdata = $this->item->metadata->toArray();
         foreach ($mdata as $k => $v) {
-            if ($v) {
+            if ($v && is_scalar($v) && !str_starts_with((string) $k, 'jem_ics_')) {
                 $this->document->setMetadata($k, $v);
             }
         }
