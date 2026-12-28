@@ -130,6 +130,11 @@ final class JemEmbedEndpointSecurityTest extends TestCase
 
         self::assertIsString($php);
         self::assertIsString($javascript);
+        self::assertStringContainsString('template.content.textContent', $javascript);
+        self::assertStringContainsString('escapeHTML(descriptionText)', $javascript);
+        self::assertStringContainsString("date_display_mode !== 'off'", $javascript);
+        self::assertStringContainsString("time_display_mode !== 'off'", $javascript);
+        self::assertStringContainsString('safeURL(dates.date_url)', $javascript);
         self::assertIsString($readme);
         self::assertStringContainsString("'Authorization: Bearer ' . \$this->token", $php);
         self::assertStringNotContainsString("['token' => \$this->token]", $php);
