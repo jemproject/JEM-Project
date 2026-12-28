@@ -49,7 +49,7 @@ final class ReminderSchedulerContractsTest extends TestCase
         self::assertStringContainsString('$definition->minutes', $reminders);
         self::assertStringContainsString('getEventTimeZoneName', $reminders);
         self::assertStringContainsString("'09:00'", $reminders);
-        self::assertStringContainsString('if (empty($event->dates))', $reminders);
+        self::assertStringContainsString("if (empty(\$event->dates) || \$event->dates === '0000-00-00')", $reminders);
         self::assertStringContainsString("array(10, 30, 120)", $notifications);
         self::assertStringContainsString('$completedAt = Factory::getDate(time())', $notifications);
         self::assertStringContainsString('$completedAt->toUnix() + ($delayMinutes * 60)', $notifications);

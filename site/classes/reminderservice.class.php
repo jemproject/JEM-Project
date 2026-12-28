@@ -337,22 +337,37 @@ final class JemReminderService
 
     public function calculateDueUtc($event, $definition)
     {
-        if (empty($event->dates)) {
+        $start = $this->reminderStartUtc($event);
+        if (!$start) {
             return null;
         }
 
         try {
-            if (!empty($event->times) && !empty($event->start_utc)) {
-                $start = new DateTimeImmutable((string) $event->start_utc, new DateTimeZone('UTC'));
-            } else {
-                $time = !empty($event->times) ? substr((string) $event->times, 0, 8) : $this->allDayTime() . ':00';
-                $timeZone = new DateTimeZone(JemHelper::getEventTimeZoneName($event, $event->venue_timezone ?? null));
-                $start = (new DateTimeImmutable((string) $event->dates . ' ' . $time, $timeZone))
-                    ->setTimezone(new DateTimeZone('UTC'));
-            }
             $minutes = max(1, (int) $definition->minutes);
 
             return $start->sub(new DateInterval('PT' . $minutes . 'M'))->format('Y-m-d H:i:s');
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** Scheduling and delivery must agree on the local reference time for all-day events. */
+    private function reminderStartUtc($event): ?DateTimeImmutable
+    {
+        if (empty($event->dates) || $event->dates === '0000-00-00') {
+            return null;
+        }
+
+        try {
+            $utc = new DateTimeZone('UTC');
+            if (!empty($event->times) && !empty($event->start_utc) && $event->start_utc !== '0000-00-00 00:00:00') {
+                return new DateTimeImmutable((string) $event->start_utc, $utc);
+            }
+
+            $time = !empty($event->times) ? substr((string) $event->times, 0, 8) : $this->allDayTime() . ':00';
+            $timeZone = new DateTimeZone(JemHelper::getEventTimeZoneName($event, $event->venue_timezone ?? null));
+
+            return (new DateTimeImmutable((string) $event->dates . ' ' . $time, $timeZone))->setTimezone($utc);
         } catch (Throwable $e) {
             return null;
         }
@@ -469,6 +484,7 @@ final class JemReminderService
                 'r.status', 'r.waiting', 'r.places', 'r.modified', 'r.uid AS user_id',
                 'u.name AS user_name', 'u.email AS user_email', 'u.block AS user_block', 'u.activation AS user_activation',
                 'e.id AS event_id', 'e.title AS event_title', 'e.dates', 'e.times', 'e.start_utc',
+                'e.published', 'e.publish_up', 'e.publish_down',
                 'e.timezone_mode', 'e.timezone', 'e.locid', 'e.event_status', 'e.introtext AS event_description', 'e.venue_snapshot',
                 'e.datimage', 'e.image_path', 'v.venue', 'v.city', 'v.timezone AS venue_timezone', 'v.locimage', 'v.image_path AS venue_image_path',
             ))
@@ -494,13 +510,20 @@ final class JemReminderService
             && JemRegistrationAccessPolicy::eventStatusMessage($registration) === '';
     }
 
-    private function notificationStillEligible($notification)
+    /** Recheck the live event at dispatch, including retries of a stored reminder. */
+    public function notificationStillEligible(object $notification): bool
     {
         $registration = $this->loadRegistration((int) $notification->registration_id);
-        if (!$this->isEnabled() || !$this->isEligible($registration)) {
+        if (!$this->isEnabled() || !$this->isEligible($registration)
+            || (int) $registration->event_id !== (int) $notification->event_id
+            || !JemHelper::isEventPublishedNow($registration)) {
             return false;
         }
-        $selected = $this->getEventDefinitionIds((int) $notification->event_id);
+
+        $start = $this->reminderStartUtc($registration);
+        if (!$start || $start->getTimestamp() <= time()) {
+            return false;
+        }
 
         $query = $this->db->getQuery(true)
             ->select('COUNT(*)')
@@ -510,8 +533,7 @@ final class JemReminderService
             ->where($this->db->quoteName('published') . ' = 1');
         $this->db->setQuery($query);
 
-        return in_array((int) $notification->reminder_definition_id, $selected, true)
-            && (int) $this->db->loadResult() === 1;
+        return (int) $this->db->loadResult() === 1;
     }
 
     private function getSelectedDefinitions($eventId)

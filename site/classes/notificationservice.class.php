@@ -295,7 +295,15 @@ final class JemNotificationService
             return false;
         }
 
-        if (!$this->invitationStillDeliverable($notification) || !$this->meetingSnapshotStillPublic($notification)) {
+        // A manual retry goes directly to the journal, outside the scheduler's due queue.
+        $reminderEligible = true;
+        if ($notification->notification_type === 'reminder') {
+            require_once __DIR__ . '/reminderservice.class.php';
+            $reminderEligible = (new JemReminderService($this->db))->notificationStillEligible($notification);
+        }
+
+        if (!$reminderEligible || !$this->invitationStillDeliverable($notification)
+            || !$this->meetingSnapshotStillPublic($notification)) {
             $query = $this->db->getQuery(true)
                 ->update($this->db->quoteName('#__jem_notifications'))
                 ->set($this->db->quoteName('state') . ' = ' . $this->db->quote(self::STATE_CANCELLED))

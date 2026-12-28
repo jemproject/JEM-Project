@@ -5,7 +5,7 @@ declare(strict_types=1);
 $jemCancellationFixtureSource = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
 $jemCancellationFixtureMethods = [];
 foreach (['isEventUnregistrationOpen', 'getEventUnregistrationWindowState', 'getEventStartTimestamp',
-    'getUtcTimestamp', 'getEventTimeZoneName', 'isValidTimeZone', 'getJoomlaTimeZoneName'] as $jemCancellationFixtureName) {
+    'isEventPublishedNow', 'getUtcTimestamp', 'getEventTimeZoneName', 'isValidTimeZone', 'getJoomlaTimeZoneName'] as $jemCancellationFixtureName) {
     if (!preg_match('/    (?:static public|public static) function ' . $jemCancellationFixtureName . '\(.*?^    }/ms', $jemCancellationFixtureSource, $jemCancellationFixtureMatch)) {
         throw new RuntimeException('Missing production cancellation method: ' . $jemCancellationFixtureName);
     }

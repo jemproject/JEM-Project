@@ -194,8 +194,7 @@ final class ReminderSelectionTest extends TestCase
         self::assertSame([1], array_map(static fn ($row) => (int) $row->id, $rows), 'An explicitly selected ID 1 remains valid.');
     }
 
-    /** Check the stored time before and after the Joomla time field adds seconds. */
-    public function testAllDayReminderAcceptsBothSettingsTimeFormats(): void
+    private function loadDeliveryServices(): void
     {
         require_once JEM_TEST_ROOT . '/site/classes/notificationservice.class.php';
         require_once JEM_TEST_ROOT . '/tests/Support/cancellation_window_methods.php';
@@ -203,6 +202,72 @@ final class ReminderSelectionTest extends TestCase
             use JemCancellationWindowFixtureMethods;
         };
         class_alias($helper::class, 'JemHelper');
+    }
+
+    /** Exercise both scheduler delivery and direct retry without a mail transport. */
+    public function testReminderDeliveryRechecksCurrentEvent(): void
+    {
+        $this->loadDeliveryServices();
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $db->setQuery('CREATE TABLE #__jem_config (keyname TEXT PRIMARY KEY, value TEXT)')->execute();
+        Factory::$language = new class ('en-GB', false) extends \Joomla\CMS\Language\Language {
+            public function getTag(): string
+            {
+                return 'en-GB';
+            }
+        };
+        Factory::getContainer()->set(\Joomla\Database\DatabaseInterface::class, $db);
+        $db->setQuery("INSERT INTO #__jem_config VALUES ('reminders_enabled','1'),('reminder_all_day_time','18:00')")->execute();
+        $db->setQuery('CREATE TABLE #__jem_events (id, title, dates, times, start_utc, published, publish_up, publish_down,
+            timezone_mode, timezone, locid, event_status, introtext, venue_snapshot, datimage, image_path)')->execute();
+        $db->setQuery("INSERT INTO #__jem_events (id, dates, times, timezone_mode, timezone, event_status)
+            VALUES (42,'2099-12-01','10:00:00','custom','Europe/Madrid','scheduled')")->execute();
+        $db->setQuery('CREATE TABLE #__jem_venues (id, venue, city, timezone, locimage, image_path)')->execute();
+        $db->setQuery('CREATE TABLE #__users (id, name, email, block, activation)')->execute();
+        $db->setQuery("INSERT INTO #__users VALUES (1,'User','test@example.invalid',0,'')")->execute();
+        $db->setQuery('CREATE TABLE #__jem_register (id, event, uid, status, waiting, places, reference, revision, modified)')->execute();
+        $db->setQuery("INSERT INTO #__jem_register VALUES (7,42,1,1,0,1,'R',1,NULL)")->execute();
+        $db->setQuery('CREATE TABLE #__jem_notifications (id, registration_id, event_id, reminder_definition_id,
+            notification_type, state, attempt_count, max_attempts, next_attempt_at, queued_at, processing_started_at,
+            scheduled_at, modified, cancelled_at)')->execute();
+        $db->setQuery("INSERT INTO #__jem_notifications VALUES (9,7,42,4,'reminder','queued',0,3,NULL,NULL,NULL,NULL,NULL,NULL)")->execute();
+        $service = new JemReminderService($db);
+        $journal = new JemNotificationService($db);
+        foreach ([
+            'published=0' => false,
+            'published=-2' => false,
+            'published=2' => false,
+            "publish_up='2099-01-01 00:00:00'" => false,
+            "publish_down='2000-01-01 00:00:00'" => false,
+            "start_utc='2000-01-01 10:00:00'" => false,
+            "start_utc='2099-12-01 09:00:00'" => true,
+            "dates='2000-01-01'" => false,
+            'dates=NULL' => false,
+            "dates='0000-00-00'" => false,
+            "start_utc='0000-00-00 00:00:00'" => true,
+            "dates='2000-01-01', times=NULL" => false,
+            'times=NULL' => true,
+            'start_utc=NULL' => true,
+        ] as $change => $allowed) {
+            $db->setQuery("UPDATE #__jem_events SET published=1, publish_up=NULL, publish_down=NULL,
+                dates='2099-12-01', times='10:00:00', start_utc=NULL")->execute();
+            $db->setQuery('UPDATE #__jem_events SET ' . $change)->execute();
+            $db->setQuery("UPDATE #__jem_notifications SET state='queued', cancelled_at=NULL")->execute();
+            $result = $service->processDue(static fn (int $id): bool => $id === 9);
+            self::assertSame((int) $allowed, $result->sent, $change);
+            self::assertSame((int) !$allowed, $result->cancelled, $change);
+            if (!$allowed) {
+                $db->setQuery("UPDATE #__jem_notifications SET state='failed', cancelled_at=NULL")->execute();
+                self::assertFalse($journal->retryStored(9, static fn (): bool => true), $change);
+                self::assertSame('cancelled', $journal->getById(9)->state, $change);
+            }
+        }
+    }
+
+    /** Check the stored time before and after the Joomla time field adds seconds. */
+    public function testAllDayReminderAcceptsBothSettingsTimeFormats(): void
+    {
+        $this->loadDeliveryServices();
 
         $db = Factory::getContainer()->get('DatabaseDriver');
         $db->setQuery('CREATE TABLE #__jem_config (keyname TEXT PRIMARY KEY, value TEXT)')->execute();
