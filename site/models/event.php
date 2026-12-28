@@ -346,6 +346,15 @@ class JemModelEvent extends ItemModel
             return array();
         }
 
+        $levels = array_filter(
+            array_map('intval', JemFactory::getUser()->getAuthorisedViewLevels()),
+            static fn (int $level): bool => $level > 0
+        );
+        if (!$levels) {
+            return array();
+        }
+
+        $levelsList = implode(',', array_unique($levels));
         $db = Factory::getContainer()->get('DatabaseDriver');
 
         // Get contacts of event
@@ -367,7 +376,11 @@ class JemModelEvent extends ItemModel
         $query->from($db->quoteName('#__contact_details', 'con'));
         $query->join('LEFT', $db->quoteName('#__categories', 'cat') . ' ON ' . $db->quoteName('cat.id') . ' = ' . $db->quoteName('con.catid'));
         $query->where('FIND_IN_SET(con.id, ' . $db->quote($contactIdsPath) . ')');
+        $query->where($db->quoteName('con.published') . ' = 1');
+        $query->where($db->quoteName('con.access') . ' IN (' . $levelsList . ')');
         $query->where($db->quoteName('cat.extension') . ' = ' . $db->quote('com_contact'));
+        $query->where($db->quoteName('cat.published') . ' = 1');
+        $query->where($db->quoteName('cat.access') . ' IN (' . $levelsList . ')');
         $query->order('cat_ordering ASC');
         $query->order('con.name ASC');
         $db->setQuery($query);
