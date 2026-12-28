@@ -120,6 +120,7 @@ final class JemDeskSale
         }
         $buyer = $holder ?: Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById(0);
         $this->assertBuyer($buyer, $event);
+        $this->deskRegistration($event, (int) $buyer->id);
         $now = gmdate('Y-m-d H:i:s');
         $operation = (object) ['operation_reference' => JemRegistrationIdentity::generateOperationReference(),
             'actor_user_id' => (int) $actor->id, 'event_id' => (int) $event->id,
@@ -228,8 +229,10 @@ final class JemDeskSale
         }
         $event = $this->event((int) $operation->event_id, $actor);
         $holder = $this->assertHolder($operation, $event);
+        $before = $this->deskRegistration($event, (int) $holder->id);
         if (in_array((string) $event->pricing_mode, ['single', 'multiple', 'priced'], true)) {
-            $context = JemPricingQuoteContext::fromDesk($holder, (int) $event->id, (int) $event->pricing_revision);
+            $context = JemPricingQuoteContext::fromDesk($holder, (int) $event->id,
+                (int) $event->pricing_revision, (int) ($before->id ?? 0));
             $review = (new JemFrontendOrder($this->db))->preview($event, $holder, $input, $context);
             if ($review['quote']['inventory_state'] !== 'available') {
                 throw new DomainException('COM_JEM_SEATING_UNAVAILABLE');
@@ -237,6 +240,9 @@ final class JemDeskSale
         } else {
             $review = $this->freeReview($event, $input);
         }
+        // Pin the reviewed state on the server. Never infer a replacement from the submitted form.
+        $review['registration_id'] = (int) ($before->id ?? 0);
+        $review['registration_revision'] = (int) ($before->revision ?? 0);
         $review['operation'] = $operation->operation_reference;
         $review['key'] = bin2hex(random_bytes(24));
         // Event then operation is the same lock order used by confirmation.
@@ -282,11 +288,13 @@ final class JemDeskSale
         if (($review['kind'] ?? '') === 'free') {
             return $this->confirmFree($operation, $review, $actor);
         }
-        $context = JemPricingQuoteContext::fromDesk($holder, (int) $event->id, (int) $review['quote']['pricing_revision']);
+        $context = JemPricingQuoteContext::fromDesk($holder, (int) $event->id,
+            (int) $review['quote']['pricing_revision'], (int) ($review['registration_id'] ?? 0));
         $result = (new JemPricedRegistrationService($this->db))->confirm((int) $event->id, $review['selections'], $context,
             $review['quote']['quote_fingerprint'], $operation->operation_reference,
             ['comment' => $review['comment'], 'guest_name' => $operation->guest_name, 'guest_email' => $operation->guest_email],
             ['actorId' => (int) $actor->id, 'source' => 'ticket.desk.sale', 'respectPlaces' => true, 'allowWaiting' => false,
+                'expectedRevision' => (int) ($review['registration_revision'] ?? 0),
                 'expectedInventoryState' => 'available', 'seatSelection' => $review['seats'], 'seatPriceSelection' => $review['seat_prices'],
                 'reasonCode' => $operation->user_id ? 'holder_email_verified' : 'walk_in_sale'],
             fn (object $row) => $this->completeLocked($operation, $key, $actor, $row));
@@ -432,6 +440,22 @@ final class JemDeskSale
         return $holder;
     }
 
+    /** Load only the registered buyer's own response. Walk-in sales have no account to match. */
+    private function deskRegistration(object $event, int $uid, bool $lock = false): ?object
+    {
+        if ($uid < 1) {
+            return null;
+        }
+        $row = $this->db->setQuery('SELECT * FROM #__jem_register WHERE event=' . (int) $event->id
+            . ' AND uid=' . $uid . ($lock ? ' FOR UPDATE' : ''))->loadObject() ?: null;
+        JemRegistrationRebooking::assertDeskEligible($this->db, (int) $event->id, $uid, $row);
+        if ($row && in_array($row->pricing_mode, ['single', 'multiple', 'priced'], true)
+            && !in_array($event->pricing_mode, ['single', 'multiple', 'priced'], true)) {
+            throw new DomainException('COM_JEM_DESK_EXISTING');
+        }
+        return $row;
+    }
+
     /** @param object $holder Actual buyer. @param object $event Current event. @return void Check buyer policy before OTP and each write. */
     private function assertBuyer(object $holder, object $event): void
     {
@@ -468,9 +492,10 @@ final class JemDeskSale
                 if (in_array((string) $event->pricing_mode, ['single', 'multiple', 'priced'], true)) {
                     throw new DomainException('COM_JEM_ORDER_REVIEW_CHANGED');
                 }
-                if ($operation->user_id && $this->db->setQuery('SELECT id FROM #__jem_register WHERE event='
-                    . (int) $event->id . ' AND uid=' . (int) $operation->user_id)->loadResult()) {
-                    throw new DomainException('COM_JEM_ORDER_EXISTING');
+                $before = $this->deskRegistration($event, (int) $operation->user_id, true);
+                if ((int) ($before->id ?? 0) !== (int) ($review['registration_id'] ?? 0)
+                    || (int) ($before->revision ?? 0) !== (int) ($review['registration_revision'] ?? 0)) {
+                    throw new DomainException('COM_JEM_ORDER_REVIEW_CHANGED');
                 }
                 $input = ['areas' => $review['areas'], 'places' => (string) $review['places'], 'comment' => $review['comment']];
                 if ($review['seats'] !== null) {
@@ -480,13 +505,14 @@ final class JemDeskSale
                 $data = ['event' => (int) $event->id, 'uid' => $operation->user_id, 'status' => 1, 'waiting' => 0,
                     'places' => $checked['places'], 'guest_name' => $operation->guest_name,
                     'guest_email' => $operation->guest_email, 'comment' => $checked['comment']];
-                $options = ['actorId' => (int) $actor->id, 'source' => 'ticket.desk.sale', 'requireNew' => true,
+                $options = ['actorId' => (int) $actor->id, 'source' => 'ticket.desk.sale', 'requireNew' => !$before,
+                    'action' => $before ? 'reactivated' : 'created',
                     'respectPlaces' => true, 'allowWaiting' => false, 'deskWrite' => true,
                     'operationReference' => $operation->operation_reference, 'capacityAllocations' => $checked['areas']];
                 if ($checked['seats'] !== null) {
                     $options['seatSelection'] = $checked['seats'];
                 }
-                $row = (new JemRegistrationService($this->db))->saveLocked(null, $data, $options)->after;
+                $row = (new JemRegistrationService($this->db))->saveLocked($before, $data, $options)->after;
                 $this->completeLocked($operation, $review['key'], $actor, $row);
             }
             $this->db->transactionCommit();

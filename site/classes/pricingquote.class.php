@@ -119,12 +119,13 @@ final class JemPricingQuoteContext
     /**
      * Construct only after desk permission and holder verification, never from request ACL values.
      * @param object $identity Actual holder or public guest. @param int $eventId Authorised event.
-     * @param int $revision Current price revision. @return self Desk-scoped quote context.
+     * @param int $revision Current price revision. @param int $registerId Reviewed inactive response, if any.
+     * @return self Desk-scoped quote context.
      */
-    public static function fromDesk(object $identity, int $eventId, int $revision): self
+    public static function fromDesk(object $identity, int $eventId, int $revision, int $registerId = 0): self
     {
         $base = self::fromIdentity($identity, $revision);
-        return new self($base->userId, $revision, $base->accessLevels, $base->userGroups, 0, 0, 0, $eventId);
+        return new self($base->userId, $revision, $base->accessLevels, $base->userGroups, $registerId, 0, 0, $eventId);
     }
 
     /** @param int $eventId Event being quoted. @return bool Whether this context belongs to its desk sale. */

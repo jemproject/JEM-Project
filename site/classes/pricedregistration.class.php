@@ -226,6 +226,13 @@ final class JemPricedRegistrationService
             ? JemRegistrationTransition::logicalStatus($before)
             : null;
 
+        if ($context->isDesk((int) $quote['event_id']) && $context->userId() > 0) {
+            if ((int) ($before->id ?? 0) !== $context->excludedRegisterId()
+                || (int) ($before->revision ?? 0) !== (int) ($options['expectedRevision'] ?? 0)) {
+                throw new DomainException('COM_JEM_ORDER_REVIEW_CHANGED');
+            }
+            JemRegistrationRebooking::assertDeskEligible($this->db, (int) $quote['event_id'], $context->userId(), $before);
+        }
         if ($context->excludedRegisterId() < 1 && is_object($before)) {
             throw new RuntimeException('The booking holder already has a registration for this event.', 1062);
         }

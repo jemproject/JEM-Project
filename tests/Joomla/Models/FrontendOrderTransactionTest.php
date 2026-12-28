@@ -29,7 +29,11 @@ final class FrontendOrderTransactionTest extends TestCase
         $loader->addPsr4('Joomla\\CMS\\', $joomla . '/libraries/src');
         require_once $joomla . '/configuration.php';
         require_once JEM_TEST_ROOT . '/tests/Support/cancellation_window_methods.php';
-        eval('final class JemHelper { use JemCancellationWindowFixtureMethods; }');
+        eval('final class JemHelper { use JemCancellationWindowFixtureMethods;
+            public static function config(): object { return (object) ["showfroregistra" => 1]; }
+            public static function isEventPublishedNow($event): bool { return true; }
+            public static function isEventRegistrationOpen($event): bool { return true; }
+        }');
         Factory::$config = new Joomla\Registry\Registry(['offset' => 'UTC']);
         require_once JEM_TEST_ROOT . '/site/classes/frontendorder.class.php';
         require_once JEM_TEST_ROOT . '/site/classes/featurepolicy.class.php';
@@ -39,7 +43,7 @@ final class FrontendOrderTransactionTest extends TestCase
             'prefix' => 'qmove_' . bin2hex(random_bytes(4)) . '_']);
         $schema = file_get_contents(JEM_TEST_ROOT . '/admin/sql/install.mysql.utf8.sql');
         foreach (['events', 'register', 'config', 'register_history', 'register_capacity_allocations',
-            'ticket_operations', 'register_items', 'event_prices', 'capacity_pools', 'tax_rates'] as $name) {
+            'ticket_sales', 'ticket_operations', 'register_items', 'event_prices', 'capacity_pools', 'tax_rates'] as $name) {
             self::assertSame(1, preg_match('/CREATE TABLE IF NOT EXISTS `#__jem_' . $name . '`\s*\(.*?\)\s*ENGINE=[^;]+;/s', $schema, $matches));
             $this->db->setQuery(str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE', $matches[0]))->execute();
         }
@@ -519,6 +523,150 @@ final class FrontendOrderTransactionTest extends TestCase
             'commercialLinesByEvent' => [7 => $commercial['lines']], 'source' => 'site.event.registration_response', 'actorId' => 15])[0];
     }
 
+    /** Set up the ticket desk after account verification, with an open event and no outgoing mail. */
+    private function deskFixture(): JemDeskSale
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/desksale.class.php';
+        require_once JEM_TEST_ROOT . '/site/classes/invitationaccess.class.php';
+        foreach ([
+            'CREATE TEMPORARY TABLE #__jem_venues (id INT, age_level_id INT)',
+            'CREATE TEMPORARY TABLE #__jem_age_levels (id INT, min_age INT, max_age INT)',
+            'CREATE TEMPORARY TABLE #__jem_categories (id INT, access INT, published INT)',
+            'CREATE TEMPORARY TABLE #__jem_cats_event_relations (itemid INT, catid INT)',
+            'INSERT INTO #__jem_categories VALUES (1,1,1)',
+            'INSERT INTO #__jem_cats_event_relations VALUES (7,1)',
+            'CREATE TEMPORARY TABLE IF NOT EXISTS #__users (id INT PRIMARY KEY, block TINYINT, activation VARCHAR(100))',
+            'ALTER TABLE #__users ADD email VARCHAR(100), ADD username VARCHAR(100)',
+            "REPLACE INTO #__users VALUES (15,0,'','buyer@example.invalid','buyer')",
+        ] as $statement) {
+            $this->db->setQuery($statement)->execute();
+        }
+        $this->owner->email = 'buyer@example.invalid';
+        $this->owner->block = 0;
+        $this->owner->activation = '';
+        return new JemDeskSale($this->db);
+    }
+
+    private function verifiedSale(JemDeskSale $desk): object
+    {
+        $now = gmdate('Y-m-d H:i:s');
+        $reference = JemRegistrationIdentity::generateOperationReference();
+        $this->insert('ticket_sales', ['operation_reference' => $reference, 'user_id' => 15,
+            'actor_user_id' => 99, 'event_id' => 7, 'created' => $now, 'verified_at' => $now,
+            'consumed_at' => $now, 'email_hash' => hash('sha256', $this->owner->email)]);
+        return $desk->load($reference, $this->actor);
+    }
+
+    public function testFreeDeskRebookingReusesTheCancelledResponseOnce(): void
+    {
+        $desk = $this->deskFixture();
+        $this->db->setQuery('UPDATE #__jem_register SET status=-1 WHERE id=41')->execute();
+        $sale = $this->verifiedSale($desk);
+        $review = $desk->preview($sale, ['areas' => ['area:1' => 2]], $this->actor);
+        $saved = $desk->confirm($sale, $review['key'], $this->actor);
+        self::assertSame(41, (int) $saved->id);
+        self::assertSame(1, (int) $saved->status);
+        self::assertSame(2, (int) $saved->places);
+        self::assertSame(2, (int) $desk->confirm($sale, $review['key'], $this->actor)->revision);
+        self::assertSame(['reactivated'], $this->db->setQuery('SELECT action FROM #__jem_register_history')->loadColumn());
+        self::assertSame(1, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register')->loadResult());
+    }
+
+    public function testPricedDeskRebookingUsesNewPriceAndSeatWithoutReusingPayment(): void
+    {
+        $event = $this->orderFixture();
+        $desk = $this->deskFixture();
+        $order = new JemFrontendOrder($this->db);
+        $first = $order->confirm($event, $this->owner, $order->preview($event, $this->owner,
+            ['prices' => [1 => 2], 'seats' => '[2,3]']));
+        $this->reduceOrder($event, $first->after, [1 => 2], []);
+        $this->db->setQuery("UPDATE #__jem_event_prices SET amount='12.00' WHERE id=1")->execute();
+        $sale = $this->verifiedSale($desk);
+        $review = $desk->preview($sale, ['prices' => [1 => 1], 'seats' => '[4]'], $this->actor);
+        $saved = $desk->confirm($sale, $review['key'], $this->actor);
+        self::assertSame((int) $first->after->id, (int) $saved->id);
+        self::assertSame('12.00', $saved->grand_total);
+        self::assertSame(3, (int) $desk->confirm($sale, $review['key'], $this->actor)->revision);
+        self::assertSame([4], array_map('intval', $this->db->setQuery('SELECT seat_id FROM #__jem_event_seats')->loadColumn()));
+        self::assertSame(['created', 'cancelled', 'reactivated'],
+            $this->db->setQuery('SELECT action FROM #__jem_register_history ORDER BY id')->loadColumn());
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_ticket_operations')->loadResult());
+    }
+
+    public function testDeskRejectsIneligibleBuyersBeforeSendingACode(): void
+    {
+        $desk = $this->deskFixture();
+        foreach (['status=1', 'status=1,waiting=1', 'status=0', "status=-1,waiting=0,invitation_key='held'",
+            "status=-1,invitation_key=NULL,payment_state='refund_pending'"] as $change) {
+            $this->db->setQuery('UPDATE #__jem_register SET ' . $change . ' WHERE id=41')->execute();
+            try {
+                $desk->begin(['event_id' => 7, 'identity' => 'buyer'], $this->actor);
+                self::fail('An ineligible sale should stop before code delivery.');
+            } catch (DomainException $error) {
+                self::assertSame(str_contains($change, 'refund_pending')
+                    ? 'COM_JEM_TK_SETTLEMENT_REVIEW' : 'COM_JEM_DESK_EXISTING', $error->getMessage());
+            }
+        }
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_ticket_sales')->loadResult());
+    }
+
+    public function testFreeDeskRebookingRejectsAChangedRevision(): void
+    {
+        $desk = $this->deskFixture();
+        $this->db->setQuery('UPDATE #__jem_register SET status=-1 WHERE id=41')->execute();
+        $sale = $this->verifiedSale($desk);
+        $review = $desk->preview($sale, ['areas' => ['area:1' => 1]], $this->actor);
+        $this->db->setQuery('UPDATE #__jem_register SET revision=revision+1 WHERE id=41')->execute();
+        $this->expectExceptionMessage('COM_JEM_ORDER_REVIEW_CHANGED');
+        $desk->confirm($sale, $review['key'], $this->actor);
+    }
+
+    public function testDeskAllowsANewSaleAndRejectsAnotherReviewAfterConfirmation(): void
+    {
+        $this->orderFixture();
+        $desk = $this->deskFixture();
+        $first = $this->verifiedSale($desk);
+        $second = $this->verifiedSale($desk);
+        $review = $desk->preview($first, ['prices' => [1 => 1], 'seats' => '[2]'], $this->actor);
+        $other = $desk->preview($second, ['prices' => [1 => 1], 'seats' => '[4]'], $this->actor);
+        $desk->confirm($first, $review['key'], $this->actor);
+        try {
+            $desk->confirm($second, $other['key'], $this->actor);
+            self::fail('A second review must not replace the first sale.');
+        } catch (DomainException $error) {
+            self::assertSame('COM_JEM_ORDER_REVIEW_CHANGED', $error->getMessage());
+        }
+        self::assertSame([2], array_map('intval', $this->db->setQuery('SELECT seat_id FROM #__jem_event_seats')->loadColumn()));
+        self::assertSame(['created'], $this->db->setQuery('SELECT action FROM #__jem_register_history')->loadColumn());
+    }
+
+    public function testDeskReviewsPriorTicketOperationsEvenWithoutAPaymentFlag(): void
+    {
+        $desk = $this->deskFixture();
+        $this->db->setQuery('UPDATE #__jem_register SET status=-1 WHERE id=41')->execute();
+        $this->insert('ticket_operations', ['operation_reference' => JemRegistrationIdentity::generateOperationReference(),
+            'registration_id' => 41, 'registration_reference' => $this->db->setQuery('SELECT reference FROM #__jem_register WHERE id=41')->loadResult(),
+            'event_id' => 7, 'action' => 'admission', 'quantity' => 1, 'allocations' => '{}',
+            'occurred' => '2026-11-16 10:00:00', 'actor_user_id' => 99, 'fingerprint' => str_repeat('a', 64), 'registration_revision' => 1]);
+        $this->expectExceptionMessage('COM_JEM_TK_SETTLEMENT_REVIEW');
+        $desk->preview($this->verifiedSale($desk), ['areas' => ['area:1' => 1]], $this->actor);
+    }
+
+    public function testDeskRechecksSettlementAfterPriceReview(): void
+    {
+        $event = $this->orderFixture();
+        $desk = $this->deskFixture();
+        $order = new JemFrontendOrder($this->db);
+        $first = $order->confirm($event, $this->owner, $order->preview($event, $this->owner,
+            ['prices' => [1 => 1], 'seats' => '[2]']));
+        $this->reduceOrder($event, $first->after, [1 => 1], []);
+        $sale = $this->verifiedSale($desk);
+        $review = $desk->preview($sale, ['prices' => [1 => 1], 'seats' => '[4]'], $this->actor);
+        $this->db->setQuery("UPDATE #__jem_register SET payment_state='paid'")->execute();
+        $this->expectExceptionMessage('COM_JEM_TK_SETTLEMENT_REVIEW');
+        $desk->confirm($sale, $review['key'], $this->actor);
+    }
+
     /** @return void A cancelled public order renews at current prices while retaining every old revision. */
     public function testCancelledOrderCanBeBookedAgainAtCurrentPrices(): void
     {
@@ -554,6 +702,13 @@ final class FrontendOrderTransactionTest extends TestCase
             self::fail('A fourth cycle was allowed');
         } catch (DomainException $error) {
             self::assertSame('COM_JEM_REBOOKING_LIMIT', $error->getMessage());
+        }
+        $desk = $this->deskFixture();
+        try {
+            $desk->begin(['event_id' => 7, 'identity' => 'buyer'], $this->actor);
+            self::fail('The desk must respect the same limit before sending a code.');
+        } catch (DomainException $error) {
+            self::assertSame('COM_JEM_DESK_REBOOKING_LIMIT', $error->getMessage());
         }
         // The final writer check also protects the classic form and direct submissions.
         $this->db->setQuery("UPDATE #__jem_register SET pricing_mode='classic'")->execute();

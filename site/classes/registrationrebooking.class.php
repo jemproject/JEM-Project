@@ -11,6 +11,22 @@ final class JemRegistrationRebooking
 {
     public const LIMIT = 3;
 
+    /** A desk sale can reactivate an inactive response, never replace an active order or an invitation. */
+    public static function assertDeskEligible(object $db, int $eventId, int $uid, ?object $row): void
+    {
+        if ($row && ((int) $row->status !== -1 || !empty($row->waiting) || !empty($row->invitation_key))) {
+            throw new DomainException('COM_JEM_DESK_EXISTING');
+        }
+        if (self::cancellations($db, $eventId, $uid) >= self::LIMIT) {
+            throw new DomainException('COM_JEM_DESK_REBOOKING_LIMIT');
+        }
+        if ($row && (in_array((string) $row->payment_state, ['paid', 'refund_pending'], true)
+            || $db->setQuery('SELECT id FROM #__jem_ticket_operations WHERE registration_reference='
+                . $db->quote($row->reference) . ' LIMIT 1')->loadResult())) {
+            throw new DomainException('COM_JEM_TK_SETTLEMENT_REVIEW');
+        }
+    }
+
     /**
      * Count completed cancellations by the holder, never partial reductions or declined invitations.
      * @param object $db Database connection. @param int $eventId Event. @param int $uid Holder.
