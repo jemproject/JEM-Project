@@ -4030,10 +4030,15 @@ class JemControllerImport extends BaseController
         $location = trim((string) $this->getExternalIcsValue($event, 'LOCATION'));
         $uid = trim((string) $this->getExternalIcsValue($event, 'UID'));
         $title = JemImportSecurityHelper::sanitiseValue('title', $title, 'events', $line);
-        // ICS descriptions are normally plain text, but some calendars already provide HTML.
-        if ($description !== '' && !preg_match('#<(?:/?[a-z][a-z0-9:-]*\b[^>]*|!--.*?--)>#is', $description)) {
-            JemImportSecurityHelper::assertRecordSafe(array('introtext' => $description), 'events', $line);
-            $description = nl2br(htmlspecialchars($description, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        if ($description !== '') {
+            // Require a tag delimiter so <user@example.org> and <https://example.org> remain plain text.
+            if (preg_match('#<(?:/?[a-z][a-z0-9:-]*(?:\s[^<>]*)?/?|!--.*?--)>#is', $description)) {
+                // Joomla's HTML filter drops compact breaks without a space before the slash.
+                $description = str_ireplace('<br/>', '<br />', $description);
+            } else {
+                JemImportSecurityHelper::assertRecordSafe(array('introtext' => $description), 'events', $line);
+                $description = nl2br(htmlspecialchars($description, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+            }
         }
         $description = JemImportSecurityHelper::sanitiseValue('introtext', $description, 'events', $line);
         $location = JemImportSecurityHelper::sanitiseValue('location', $location, 'events', $line);

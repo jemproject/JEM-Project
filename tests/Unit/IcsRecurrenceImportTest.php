@@ -55,6 +55,20 @@ final class IcsRecurrenceImportTest extends TestCase
         yield 'special characters' => ['5 < 10 & 8 > 2\NMore text', "5 &lt; 10 &amp; 8 &gt; 2<br />\nMore text"];
         yield 'existing HTML' => ['<p>First</p><p>Second &amp; third</p>', '<p>First</p><p>Second &amp; third</p>'];
         yield 'other HTML' => ['<h2>Heading</h2>', '<h2>Heading</h2>'];
+        yield 'contact in angle brackets' => [
+            'Alice <alice@example.org>\nEntry',
+            "Alice &lt;alice@example.org&gt;<br />\nEntry",
+        ];
+        yield 'link in angle brackets' => [
+            '<https://example.org>\nEntry',
+            "&lt;https://example.org&gt;<br />\nEntry",
+        ];
+        yield 'compact HTML break' => ['One<br/>Two', 'One<br />Two'];
+        yield 'mixed HTML breaks' => [
+            '<p class="lead">One<BR/>Two<br>Three<br />Four</p>',
+            '<p class="lead">One<br />Two<br />Three<br />Four</p>',
+        ];
+        yield 'literal line break markup' => ['One&lt;br/&gt;Two', 'One&amp;lt;br/&amp;gt;Two'];
         yield 'empty' => ['', ''];
     }
 
