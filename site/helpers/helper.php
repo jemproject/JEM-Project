@@ -932,6 +932,11 @@ class JemHelper
             return 0;
         }
 
+        // Joomla's site timezone can change after the stored UTC dates were calculated.
+        if (($event->timezone_mode ?? '') === 'joomla' && property_exists($event, 'times')) {
+            $event = clone $event;
+            self::setEventUtcDates($event);
+        }
         $start = self::getUtcTimestamp($event->start_utc ?? '');
         if ($start > 0) {
             return $start;
