@@ -48,6 +48,41 @@ final class IcsRecurrenceImportTest extends TestCase
         }
     }
 
+    /** @return iterable Plain text line breaks and existing HTML descriptions. */
+    public static function descriptions(): iterable
+    {
+        yield 'line breaks' => ['First line\nSecond line\n\nNew paragraph', "First line<br />\nSecond line<br />\n<br />\nNew paragraph"];
+        yield 'special characters' => ['5 < 10 & 8 > 2\NMore text', "5 &lt; 10 &amp; 8 &gt; 2<br />\nMore text"];
+        yield 'existing HTML' => ['<p>First</p><p>Second &amp; third</p>', '<p>First</p><p>Second &amp; third</p>'];
+        yield 'other HTML' => ['<h2>Heading</h2>', '<h2>Heading</h2>'];
+        yield 'empty' => ['', ''];
+    }
+
+    /** @param string $description Source DESCRIPTION. @param string $expected Stored HTML. @return void */
+    #[DataProvider('descriptions')]
+    public function testDescriptionPreservesLineBreaks(string $description, string $expected): void
+    {
+        $p = $this->preview($this->event("DTSTART:20270405T190000\nDTEND:20270405T213000\nDESCRIPTION:" . $description));
+        self::assertSame(1, $p['valid_count']);
+        self::assertSame($expected, $p['records'][0][5]);
+    }
+
+    /** @return void Existing unsafe-markup rejection applies to ICS descriptions. */
+    public function testUnsafeDescriptionStillRejected(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('blocked HTML tags [script]');
+        $this->preview($this->event("DTSTART:20270405T190000\nDESCRIPTION:<script>test</script>"));
+    }
+
+    /** @return void Raw source security validation precedes plain-text HTML encoding. */
+    public function testUnsafePlainDescriptionStillRejected(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('PHP code markers');
+        $this->preview($this->event("DTSTART:20270405T190000\nDESCRIPTION:<?php code ?>"));
+    }
+
     /** @return void RRULE/RDATE union, exceptions and duplicate additional dates. */
     public function testWeeklyRuleAndAdditionalDatesRespectExclusions(): void
     {
