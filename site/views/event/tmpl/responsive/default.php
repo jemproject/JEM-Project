@@ -1165,7 +1165,7 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
         <?php
         $showContactCategory = $params->get('event_show_contact_category');
         $showContactDesc     = $params->get('event_show_contact_description');
-        $selectedFields      = $params->get('contact_fields', ['position', 'website', 'country']);
+        $selectedFields      = array_keys(JemHelper::eventContactFields($params));
 
         if (JemHelper::isContactComponentEnabled() && $params->get('event_show_contact') && !empty($this->contacts)) :
 

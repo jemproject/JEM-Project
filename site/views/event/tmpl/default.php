@@ -1234,8 +1234,7 @@ $renderVenueCompact = function ($venueaccess, $includeAddress = true) use ($para
         $showContactCategory = $params->get('event_show_contact_category');
         $showContactDesc     = $params->get('event_show_contact_description');
 
-        $rawFields = $params->get('contact_fields', ['position', 'website', 'country']);
-        $selectedFields = array_map('trim', is_string($rawFields) ? explode(',', $rawFields) : (array) $rawFields);
+        $selectedFields = array_keys(JemHelper::eventContactFields($params));
 
         if (JemHelper::isContactComponentEnabled() && $params->get('event_show_contact') && !empty($this->contacts)) :
             $displayGroups = array($this->contacts);
