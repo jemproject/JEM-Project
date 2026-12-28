@@ -5514,6 +5514,21 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         ArrayHelper::toInteger($pks);
         $pks = array_values(array_filter($pks));
 
+        // Room layouts belong to the source venue. Never detach seats or prices in a batch move.
+        if ($pks) {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            $query = $db->getQuery(true)
+                ->select('1')
+                ->from($db->quoteName('#__jem_event_space_layouts', 's'))
+                ->join('INNER', $db->quoteName('#__jem_events', 'e') . ' ON e.id = s.event_id')
+                ->where('s.event_id IN (' . implode(',', $pks) . ')')
+                ->where('(e.locid IS NULL OR e.locid <> ' . $venueId . ')');
+            if ($db->setQuery($query, 0, 1)->loadResult()) {
+                $this->setError(Text::_('COM_JEM_EVENTS_MOVE_VENUE_ROOMS'));
+                return false;
+            }
+        }
+
         foreach ($pks as $pk) {
             $event = $this->getTable();
 
