@@ -940,6 +940,17 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         }
         $metakeywords         = $jinput->get('meta_keywords', '', '');
         $metadescription      = $jinput->get('meta_description', '', '');
+        // The frontend edits only part of the stored event settings.
+        if (!$backend && $task !== 'save2copy' && !empty($existingEvent->id)) {
+            $storedAttribs = new Registry($existingEvent->attribs ?? '');
+            $data['metadata'] ??= $existingEvent->metadata ?? '';
+            $data['attribs'] = array_replace(
+                $storedAttribs->toArray(),
+                (new Registry($data['attribs'] ?? []))->toArray()
+            );
+            $data['registration_intro'] ??= $storedAttribs->get('registration_intro', '');
+            $data['registration_footer'] ??= $storedAttribs->get('registration_footer', '');
+        }
         $data['metadata']     = $data['metadata'] ?? '';
         $data['attribs']      = $data['attribs'] ?? '';
         $data['ordering']     = $data['ordering'] ?? '';

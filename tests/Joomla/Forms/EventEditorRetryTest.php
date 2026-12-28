@@ -48,6 +48,37 @@ final class EventEditorRetryTest extends TestCase
         };
     }
 
+    public function testFrontendEditPreservesOmittedSettingsAndAcceptsExplicitClears(): void
+    {
+        $source = file_get_contents(JEM_TEST_ROOT . '/admin/models/event.php');
+        $start = strpos($source, "        \$metadescription      = \$jinput->get('meta_description'");
+        $end = strpos($source, "        \$registrationFooter   =", $start);
+        self::assertIsInt($start);
+        self::assertIsInt($end);
+        $block = substr($source, $start, strpos($source, ';', $end) - $start + 1);
+        $existingEvent = (object) [
+            'id' => 14,
+            'metadata' => '{"robots":"noindex","author":"Staff"}',
+            'attribs' => '{"registration_intro":"Hello","registration_footer":"End","show_ical":0}',
+        ];
+        $backend = false;
+        $task = 'save';
+        $jinput = new Input([]);
+        $data = ['attribs' => ['show_title' => 1], 'registration_footer' => ''];
+        eval('use Joomla\\Registry\\Registry;' . $block);
+        self::assertSame($existingEvent->metadata, $data['metadata']);
+        self::assertSame(0, $data['attribs']['show_ical']);
+        self::assertSame(1, $data['attribs']['show_title']);
+        self::assertSame('Hello', $registrationIntro);
+        self::assertSame('', $registrationFooter);
+
+        $task = 'save2copy';
+        $data = [];
+        eval('use Joomla\\Registry\\Registry;' . $block);
+        self::assertSame('', $data['metadata']);
+        self::assertSame('', $registrationIntro);
+    }
+
     public function testRetryKeepsMetadataTimesAndSubmittedFieldsTogether(): void
     {
         $app = Factory::getApplication();
