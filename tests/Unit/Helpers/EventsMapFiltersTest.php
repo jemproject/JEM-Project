@@ -127,6 +127,44 @@ final class EventsMapFiltersTest extends TestCase
         }
     }
 
+    /** Relative filters start on the site date even when UTC is on a different day. */
+    public function testMapModuleUsesSiteDateAcrossCalendarBoundaries(): void
+    {
+        $source = file_get_contents(JEM_TEST_ROOT . '/modules/mod_jem_map/mod_jem_map.php');
+        $start = strpos($source, '$now = ');
+        self::assertNotFalse($start);
+        $end = strpos($source, "\n}", $start);
+        self::assertNotFalse($end);
+        $code = str_replace(
+            ['JemHelper::getJoomlaDate()', 'Factory::getDate()'],
+            ['$siteDate', '$utc'],
+            substr($source, $start, $end - $start)
+        );
+
+        foreach ([
+            ['2026-12-31T12:30:00Z', 'Pacific/Kiritimati', 'today', '2027-01-01', '2027-01-01'],
+            ['2027-01-01T04:30:00Z', 'America/New_York', 'tomorrow', '2027-01-01', '2027-01-01'],
+            ['2027-01-01T04:30:00Z', 'America/New_York', 'year', '2026-12-31', '2026-12-31'],
+            ['2028-03-01T01:00:00Z', 'America/New_York', 'month', '2028-02-29', '2028-02-29'],
+            ['2026-07-05T22:30:00Z', 'Europe/Amsterdam', 'week', '2026-07-06', '2026-07-12'],
+            ['2026-03-29T00:30:00Z', 'Europe/Berlin', 'tomorrow', '2026-03-30', '2026-03-30'],
+        ] as [$instant, $zone, $filterMode, $startDate, $endDate]) {
+            $utc = new \DateTimeImmutable($instant);
+            $siteDate = $utc->setTimezone(new \DateTimeZone($zone))->format('Y-m-d');
+            $filterStartDate = $filterEndDate = null;
+            eval($code);
+            self::assertSame([$startDate, $endDate], [$filterStartDate, $filterEndDate], $zone . ' ' . $filterMode);
+        }
+    }
+
+    public function testUpcomingMapFiltersUseTheJoomlaDate(): void
+    {
+        $helper = file_get_contents(JEM_TEST_ROOT . '/site/helpers/map.php');
+        $view = file_get_contents(JEM_TEST_ROOT . '/site/views/venuesmap/view.html.php');
+        self::assertMatchesRegularExpression('/\$today\s*=\s*\\\\JemHelper::getJoomlaDate\(\);/', $helper);
+        self::assertStringContainsString('$selectedCategoryId > 0 ? JemHelper::getJoomlaDate() : null', $view);
+    }
+
     /** The module uses the same scalar reader and keeps hidden defaults authoritative. */
     public function testMapModuleCountryInput(): void
     {

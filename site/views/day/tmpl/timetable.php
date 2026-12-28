@@ -179,7 +179,7 @@ $getEventBackgroundColor = static function ($row) use ($eventBackgroundMode, $cu
     return $getCategoryColor($row);
 };
 $useStrongVenueHeader = ($eventBackgroundMode === 'venue');
-$currentDate = new DateTimeImmutable($this->day ?? date('Y-m-d'));
+$currentDate = new DateTimeImmutable($this->day ?? JemHelper::getJoomlaDate());
 $showEmptyDays = (int) $this->params->get('show_empty_days', 0) === 1;
 $showWeekNavigation = (int) $this->params->get('show_week_navigation', 1) === 1;
 $previousWeekDate = $currentDate->modify('-1 week');

@@ -475,7 +475,7 @@ class JemMapHelper
         $eventAccess = self::accessList($levels, $settings->access_level_locked_events ?? '["1"]');
         $venueAccess = self::accessList($levels, $settings->access_level_locked_venues ?? '["1"]');
         $categoryAccess = self::accessList($levels, $settings->access_level_locked_categories ?? '["1"]');
-        $today  = Factory::getDate()->format('Y-m-d');
+        $today  = \JemHelper::getJoomlaDate();
         $query  = $db->getQuery(true);
 
         $query->select('DISTINCT ' . implode(', ', $db->quoteName(['c.id', 'c.catname', 'c.lft'])))

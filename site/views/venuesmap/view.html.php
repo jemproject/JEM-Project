@@ -138,7 +138,7 @@ class JemViewVenuesMap extends JemView
             $selectedCategoryId = 0;
         }
 
-        $categoryStartDate = $selectedCategoryId > 0 ? Factory::getDate()->format('Y-m-d') : null;
+        $categoryStartDate = $selectedCategoryId > 0 ? JemHelper::getJoomlaDate() : null;
         $venueslist = JemMapHelper::getVenues($params, $categoryStartDate, null, $selectedCategoryId, $selectedCountry, $selectedCity, $venueOrder);
 
         // Pagination over the filtered venueslist

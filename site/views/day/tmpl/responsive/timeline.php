@@ -374,7 +374,7 @@ $alternateDayBackgroundColor = trim((string) $this->params->get('timeline_altern
 if ($alternateDayBackgroundColor === '' || !preg_match('/^#[0-9a-f]{3,6}$/i', $alternateDayBackgroundColor)) {
     $alternateDayBackgroundColor = '#f3f4f6';
 }
-$currentDate = new DateTimeImmutable($this->day ?? date('Y-m-d'));
+$currentDate = new DateTimeImmutable($this->day ?? JemHelper::getJoomlaDate());
 $rangeEndDate = $currentDate->modify('+' . ($timelineDaysToShow - 1) . ' days');
 $timelineSpecialDays = in_array($dayBackground, array('special_day', 'alternate_special_day'), true)
     ? JemHelper::calendarSpecialDays($currentDate->format('Y-m-d'), $rangeEndDate->format('Y-m-d'))
@@ -433,7 +433,7 @@ $previousWeekLink = Route::_('index.php?option=com_jem&view=day&layout=timeline&
 $nextWeekLink = Route::_('index.php?option=com_jem&view=day&layout=timeline&id=' . $nextWeekDate->format('Ymd') . $extraLink);
 $previousLink = Route::_('index.php?option=com_jem&view=day&layout=timeline&id=' . $previousDate->format('Ymd') . $extraLink);
 $nextLink = Route::_('index.php?option=com_jem&view=day&layout=timeline&id=' . $nextDate->format('Ymd') . $extraLink);
-$todayLink = Route::_('index.php?option=com_jem&view=day&layout=timeline&id=' . date('Ymd') . $extraLink);
+$todayLink = Route::_('index.php?option=com_jem&view=day&layout=timeline&id=' . str_replace('-', '', JemHelper::getJoomlaDate()) . $extraLink);
 $windowAction = Route::_('index.php?option=com_jem&view=day&layout=timeline&id=' . $currentDate->format('Ymd') . $baseExtraLink);
 $layoutToggleParts = $baseLinkParts;
 $layoutToggleParts[] = 'timeline_days_to_show=' . $timelineDaysToShow;

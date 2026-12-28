@@ -58,8 +58,8 @@ if ($showDateFilter) {
         $filterMode = 'all';
     }
 
-    // Get the current date
-    $now = Factory::getDate();
+    // Anchor relative periods to the Joomla site date.
+    $now = new DateTimeImmutable(JemHelper::getJoomlaDate());
 
     switch ($filterMode){
         case 'date':
