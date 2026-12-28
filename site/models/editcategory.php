@@ -140,7 +140,7 @@ class JemModelEditcategory extends JemModelCategory
             $stored->image_path ?? ''
         );
 
-        if (strlen($data['catname']) > 100 || strlen($data['alias']) > 100) {
+        if (mb_strlen($data['catname'], 'UTF-8') > 100 || mb_strlen($data['alias'], 'UTF-8') > 100) {
             $this->setError(Text::_('COM_JEM_CATEGORY_ERROR_INVALID_TEXT'));
 
             return false;
