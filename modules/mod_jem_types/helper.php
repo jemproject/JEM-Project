@@ -47,7 +47,7 @@ class ModJemTypesHelper
         $query = $db->getQuery(true)
             ->select(array(
                 't.id', 't.name', 't.alias', 't.icon', 't.color', 't.description', 't.base_language', 't.translation_languages', 't.translations',
-                'COUNT(DISTINCT CASE WHEN c.id IS NOT NULL THEN a.id END) AS event_count',
+                'COUNT(DISTINCT CASE WHEN c.id IS NOT NULL AND (a.locid IS NULL OR a.locid = 0 OR v.id IS NOT NULL) THEN a.id END) AS event_count',
             ))
             ->from($db->quoteName('#__jem_types', 't'))
             ->join('LEFT',
@@ -75,13 +75,12 @@ class ModJemTypesHelper
             ->where($db->quoteName('t.published') . ' = 1')
             ->where($db->quoteName('t.entity') . ' = 1')
             ->where($db->quoteName('t.access') . ' IN (' . $levelsList . ')')
-            ->where('(' . $db->quoteName('a.id') . ' IS NULL OR ' . $db->quoteName('a.locid') . ' IS NULL OR ' . $db->quoteName('a.locid') . ' = 0 OR ' . $db->quoteName('v.id') . ' IS NOT NULL)')
             ->group('t.id, t.name, t.alias, t.icon, t.color, t.description, t.base_language, t.translation_languages, t.translations')
             ->order($db->quoteName('t.ordering') . ' ASC, ' . $db->quoteName('t.name') . ' ASC');
 
 
         if ($params->get('hide_empty', 0)) {
-            $query->having('COUNT(DISTINCT CASE WHEN c.id IS NOT NULL THEN a.id END) > 0');
+            $query->having('COUNT(DISTINCT CASE WHEN c.id IS NOT NULL AND (a.locid IS NULL OR a.locid = 0 OR v.id IS NOT NULL) THEN a.id END) > 0');
         }
 
         $db->setQuery($query);
