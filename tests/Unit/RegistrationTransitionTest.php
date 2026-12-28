@@ -74,6 +74,18 @@ final class RegistrationTransitionTest extends TestCase
         self::assertSame('onUserOnOffWaitinglist', $dispatcher->events[0][0]);
     }
 
+    public function testLeavingTheWaitingListOnlyAnnouncesPromotionForAttendance(): void
+    {
+        $before = $this->registration(41, 7, 15, 1, 1);
+        foreach ([-1, 0, 1] as $status) {
+            $dispatcher = new RegistrationTransitionDispatcherStub();
+            $after = $this->registration(41, 7, 15, $status, 0);
+            $transition = JemRegistrationTransition::create($before, $after, 9, 'backend.batch');
+            JemRegistrationTransition::dispatchStatusMail($dispatcher, $after, $transition);
+            self::assertSame($status === 1 ? 'onUserOnOffWaitinglist' : 'onEventUserRegistered', $dispatcher->events[0][0]);
+        }
+    }
+
     public function testNoOpIsSilentUnlessRenotifyIsExplicit(): void
     {
         $dispatcher = new RegistrationTransitionDispatcherStub();
