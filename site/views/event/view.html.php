@@ -369,8 +369,13 @@ class JemViewEvent extends JemView
         }
 
         // Timecheck for registration
-        $eventStart = JemHelper::getUtcTimestamp($item->start_utc ?? '');
-        $eventEnd   = JemHelper::getUtcTimestamp($item->end_utc ?? '');
+        $registrationEvent = $item;
+        if (($item->timezone_mode ?? '') === 'joomla') {
+            $registrationEvent = clone $item;
+            JemHelper::setEventUtcDates($registrationEvent);
+        }
+        $eventStart = JemHelper::getUtcTimestamp($registrationEvent->start_utc ?? '');
+        $eventEnd   = JemHelper::getUtcTimestamp($registrationEvent->end_utc ?? '');
         $date       = empty($item->dates) || !$eventStart ? $timeNow : $eventStart;
         $enddate    = !$eventEnd ? $date : $eventEnd;
         $timecheck  = $timeNow - $date; // on open date $timecheck is 0
