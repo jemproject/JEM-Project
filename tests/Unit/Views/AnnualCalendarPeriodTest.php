@@ -21,6 +21,27 @@ use PHPUnit\Framework\TestCase;
 /** Execute production date policy, model initialization, view preparation and raw dispatch. */
 final class AnnualCalendarPeriodTest extends TestCase
 {
+    public function testCalendarDatesAreFormattedWithoutTimeZoneConversion(): void
+    {
+        foreach ([
+            'site/views/annualcalendar/tmpl/default.php',
+            'site/views/annualcalendar/view.raw.php',
+            'site/views/day/tmpl/timeline.php',
+            'site/views/day/tmpl/responsive/timeline.php',
+            'site/views/specialdays/tmpl/default.php',
+            'admin/views/specialdays/tmpl/default.php',
+            'site/views/mytimeline/tmpl/default.php',
+            'site/views/myattendances/tmpl/timeline_attendances.php',
+        ] as $path) {
+            $source = file_get_contents(JEM_TEST_ROOT . '/' . $path);
+            preg_match_all("/HTMLHelper::_\\('date', .*?, (?:Text::_\\('DATE_FORMAT_LC\\d'\\)|'D'|'F Y')(, null)?\\)/", $source, $calls);
+            self::assertNotEmpty($calls[0], $path);
+            foreach ($calls[1] as $argument) {
+                self::assertSame(', null', $argument, $path);
+            }
+        }
+    }
+
     private string $serverZone;
     private static string $navigation;
     private const NS = 'JemProject\\Tests\\AnnualCalendar';

@@ -233,7 +233,7 @@ $showAxisDate = (int) $this->params->get('timeline_show_axis_date', 1);
             <?php foreach ($this->attending as $row) : ?>
                 <?php
                 $hasDate  = JemHelper::isValidDate($row->dates);
-                $dateText = $hasDate ? HTMLHelper::_('date', $row->dates, Text::_('DATE_FORMAT_LC3')) : Text::_('COM_JEM_OPEN_DATE');
+                $dateText = $hasDate ? HTMLHelper::_('date', $row->dates, Text::_('DATE_FORMAT_LC3'), null) : Text::_('COM_JEM_OPEN_DATE');
                 $timeText = '';
 
                 if ($hasDate && $this->jemsettings->showtime && !empty($row->times)) {

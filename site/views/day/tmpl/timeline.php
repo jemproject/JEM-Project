@@ -440,7 +440,7 @@ $layoutToggleParts[] = 'timeline_days_to_show=' . $timelineDaysToShow;
 $layoutToggleParts[] = 'jem_timeline_layout=' . $layoutToggleTarget;
 $layoutToggleLink = Route::_('index.php?option=com_jem&view=day&layout=timeline&id=' . $currentDate->format('Ymd') . (empty($layoutToggleParts) ? '' : '&' . implode('&', $layoutToggleParts)));
 $navigationTitle = $timelineDaysToShow > 1
-    ? HTMLHelper::_('date', $currentDate->format('Y-m-d'), Text::_('DATE_FORMAT_LC3')) . ' - ' . HTMLHelper::_('date', $rangeEndDate->format('Y-m-d'), Text::_('DATE_FORMAT_LC3'))
+    ? HTMLHelper::_('date', $currentDate->format('Y-m-d'), Text::_('DATE_FORMAT_LC3'), null) . ' - ' . HTMLHelper::_('date', $rangeEndDate->format('Y-m-d'), Text::_('DATE_FORMAT_LC3'), null)
     : $this->daydate;
 $pageHeading = trim((string) $this->params->get('page_heading'));
 if ($pageHeading === '' || $pageHeading === 'Day') {
@@ -1472,7 +1472,7 @@ document.addEventListener('keydown', function (event) {
             ?>
             <section class="<?php echo $this->escape(implode(' ', $dayClasses)); ?>" style="--jem-timeline-width: <?php echo (int) $timelineWidth; ?>%; --jem-timeline-alternate-day-background: <?php echo $this->escape($alternateDayBackgroundColor); ?>;<?php echo $specialDayColor !== '' ? ' --jem-timeline-special-day-background: ' . $this->escape($specialDayColor) . ';' : ''; ?>">
                 <div class="jem-day-timeline-day-label">
-                    <span class="jem-day-timeline-day-date"><?php echo HTMLHelper::_('date', $dayDate, Text::_('DATE_FORMAT_LC3')); ?></span>
+                    <span class="jem-day-timeline-day-date"><?php echo HTMLHelper::_('date', $dayDate, Text::_('DATE_FORMAT_LC3'), null); ?></span>
                     <?php echo JemHelper::renderCalendarSpecialDayBadges($dayDate, $timelineBadgeSpecialDays[$dayDate] ?? array()); ?>
                 </div>
 

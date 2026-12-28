@@ -48,9 +48,9 @@ $renderRule = static function ($item) use ($weekdayLabels) {
     }
 
     if (!empty($item->start_date) && $item->start_date !== '0000-00-00') {
-        $range = HTMLHelper::_('date', $item->start_date, Text::_('DATE_FORMAT_LC4'));
+        $range = HTMLHelper::_('date', $item->start_date, Text::_('DATE_FORMAT_LC4'), null);
         if (!empty($item->end_date) && $item->end_date !== '0000-00-00') {
-            $range .= ' - ' . HTMLHelper::_('date', $item->end_date, Text::_('DATE_FORMAT_LC4'));
+            $range .= ' - ' . HTMLHelper::_('date', $item->end_date, Text::_('DATE_FORMAT_LC4'), null);
         }
         $parts[] = $range;
     }
