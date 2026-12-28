@@ -42,6 +42,8 @@ final class CategoryCustomFieldsJoomlaIntegrationTest extends JoomlaTestCase
         self::assertSame('event', JemHelper::validateSection('event'));
         self::assertSame('venue', JemHelper::validateSection('venue'));
         self::assertNull(JemHelper::validateSection('category'));
+        self::assertSame(['com_jem', 'event'], FieldsHelper::extract('com_jem.editevent'));
+        self::assertSame(['com_jem', 'venue'], FieldsHelper::extract('com_jem.editvenue'));
         self::assertArrayHasKey('com_jem.event', JemHelper::getContexts());
         self::assertArrayHasKey('com_jem.venue', JemHelper::getContexts());
 

@@ -5428,7 +5428,12 @@ class JemHelper
      */
     static public function validateSection($section, $item = null)
     {
-        return in_array($section, array('event', 'venue'), true) ? $section : null;
+        // Frontend edit models save the same Joomla fields as the administrator forms.
+        return match ($section) {
+            'event', 'editevent' => 'event',
+            'venue', 'editvenue' => 'venue',
+            default => null,
+        };
     }
 
     /**
