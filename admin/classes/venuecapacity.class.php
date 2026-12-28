@@ -596,7 +596,7 @@ class JemVenueCapacityService
             $profileId = (int) $current['profile_id'];
             $keptAssignmentIds = array();
 
-            foreach ($configurationChanged ? $configuration['spaces'] : array() as $ordering => $spaceData) {
+            foreach ($configurationChanged ? $configuration['spaces'] : array() as $spaceOrdering => $spaceData) {
                 $spaceId = (int) ($spaceData['space_id'] ?? 0);
                 $currentSpace = $spaceId > 0 ? ($currentBySpaceId[$spaceId] ?? null) : null;
                 $referenceSpace = $currentSpace ?: ($spaceId > 0
@@ -621,7 +621,7 @@ class JemVenueCapacityService
                         'color'       => $spaceData['space_color'],
                         'description' => $spaceData['space_description'],
                         'published'   => 1,
-                        'ordering'    => (int) $ordering,
+                        'ordering'    => (int) $spaceOrdering,
                         'created'     => $now,
                         'created_by'  => $userId,
                     );
@@ -673,7 +673,7 @@ class JemVenueCapacityService
                     $assignment = (object) array(
                         'id'              => $assignmentId,
                         'venue_layout_id' => $layoutId,
-                        'ordering'         => (int) $ordering,
+                        'ordering'         => (int) $spaceOrdering,
                     );
                     $db->updateObject('#__jem_venue_profile_spaces', $assignment, 'id');
                 } else {
@@ -681,7 +681,7 @@ class JemVenueCapacityService
                         'venue_profile_id' => $profileId,
                         'venue_space_id'   => $spaceId,
                         'venue_layout_id'  => $layoutId,
-                        'ordering'         => (int) $ordering,
+                        'ordering'         => (int) $spaceOrdering,
                     );
                     $db->insertObject('#__jem_venue_profile_spaces', $assignment, 'id');
                     $assignmentId = (int) $assignment->id;
