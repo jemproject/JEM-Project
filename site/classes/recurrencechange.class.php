@@ -122,10 +122,10 @@ final class JemRecurrenceChange
         $past = 0;
         $keepAllowed = true;
         $deleteAllowed = true;
-        foreach ($snapshot['children'] as $child) {
-            $past += !empty($child['dates']) && ($child['enddates'] ?: $child['dates']) < $today ? 1 : 0;
-            $keepAllowed = $can('edit', $child) && $keepAllowed;
-            $deleteAllowed = $can('delete', $child) && $deleteAllowed;
+        foreach ($snapshot['children'] as $occurrence) {
+            $past += !empty($occurrence['dates']) && ($occurrence['enddates'] ?: $occurrence['dates']) < $today ? 1 : 0;
+            $keepAllowed = $can('edit', $occurrence) && $keepAllowed;
+            $deleteAllowed = $can('delete', $occurrence) && $deleteAllowed;
         }
         $active = count(array_filter($snapshot['registrations'], static function (array $row): bool {
             // Only an explicitly cancelled registration is safe to remove.
