@@ -45,6 +45,8 @@ $dateColumns = [
     'enddates' => ['COM_JEM_ENDDATE', 'fa-calendar-xmark'],
     'endtimes' => ['COM_JEM_ENDTIME', 'fa-hourglass-end'],
 ];
+$dateFormat = $params->get('formatdate', '') ?: (($settings->formatShortDate ?? '') ?: Text::_('COM_JEM_FORMAT_SHORT_DATE'));
+$timeFormat = $params->get('formattime', '');
 ?>
 
 <div class="jemmodulebasic<?php echo $params->get('moduleclass_sfx'); ?>" id="jemmodulebasic-tableadvanced">
@@ -99,7 +101,11 @@ $dateColumns = [
                             <?php elseif ($column === 'date') : ?>
                                 <?php foreach ($dateColumns as $field => $definition) : ?>
                                     <td><span class="<?php echo $eventClass; ?>">
-                                        <?php echo $item->$field; ?>
+                                        <?php if (!empty($item->$field)) : ?>
+                                            <?php echo str_ends_with($field, 'dates')
+                                                ? JemOutput::formatdate($item->$field, $dateFormat)
+                                                : JemOutput::formattime($item->$field, $timeFormat, !$timeFormat); ?>
+                                        <?php endif; ?>
                                         <?php if ($field === 'dates' && !$showtitle) : ?>
                                             <?php echo JemOutput::moduleEventStatusBadge($item); ?>
                                         <?php endif; ?>
