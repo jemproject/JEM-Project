@@ -2672,7 +2672,7 @@ class JemHelper
 
             if ($articleId > 0) {
                 $href = Route::_('index.php?option=com_content&view=article&id=' . $articleId);
-            } elseif ($externalUrl !== '' && filter_var($externalUrl, FILTER_VALIDATE_URL)) {
+            } elseif ($externalUrl !== '' && filter_var(self::encodeWebUrl($externalUrl), FILTER_VALIDATE_URL)) {
                 $href = $externalUrl;
                 $target = ' target="_blank" rel="noopener noreferrer"';
             } elseif ($externalUrl !== '' && (strpos($externalUrl, 'index.php?') === 0 || strpos($externalUrl, '/') === 0)) {
