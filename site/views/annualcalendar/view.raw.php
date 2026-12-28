@@ -81,7 +81,13 @@ class JemViewAnnualcalendar extends HtmlView
 
         $rows = $model->getItems();
         $categoryLegend = array();
-        $eventsByDate = $this->buildEventsByDate($rows, $periodStart, $periodEnd, $categoryLegend);
+        $eventsByDate = $this->buildEventsByDate(
+            $rows,
+            $periodStart,
+            $periodEnd,
+            $categoryLegend,
+            (bool) $params->get('show_only_start', false)
+        );
         $specialDaysByDate = JemHelper::calendarSpecialDays($periodStart->format('Y-m-d'), $periodEnd->format('Y-m-d'));
         $legend = (int) $params->get('show_types_of_days_legend', 1) === 1
             ? JemHelper::calendarSpecialDayLegend($periodStart->format('Y-m-d'), $periodEnd->format('Y-m-d'))
@@ -153,7 +159,7 @@ class JemViewAnnualcalendar extends HtmlView
     /**
      * Builds event markers for every date covered by the annual period.
      */
-    private function buildEventsByDate(array $rows, DateTimeImmutable $periodStart, DateTimeImmutable $periodEnd, array &$categoryLegend): array
+    private function buildEventsByDate(array $rows, DateTimeImmutable $periodStart, DateTimeImmutable $periodEnd, array &$categoryLegend, bool $startOnly = false): array
     {
         $eventsByDate = array();
 
@@ -171,6 +177,12 @@ class JemViewAnnualcalendar extends HtmlView
                 ? new DateTimeImmutable($row->enddates)
                 : $eventStartDate;
             $durationDays = max(1, (int) $eventStartDate->diff($eventEndDate)->days + 1);
+            if ($startOnly) {
+                if ($eventStartDate < $periodStart) {
+                    continue;
+                }
+                $eventEndDate = $eventStartDate;
+            }
             $eventStartDate = $eventStartDate < $periodStart ? $periodStart : $eventStartDate;
             $eventEndDate = $eventEndDate > $periodEnd ? $periodEnd : $eventEndDate;
             $categoryColors = array();
@@ -202,7 +214,7 @@ class JemViewAnnualcalendar extends HtmlView
                     'title' => $row->title,
                     'link' => !empty($row->slug) ? $this->buildAbsoluteUrl(Route::_(JemHelperRoute::getEventRoute($row->slug), false)) : '',
                     'colors' => array_values($categoryColors),
-                    'is_multiday' => $eventEndDate > $eventStartDate,
+                    'is_multiday' => $durationDays > 1,
                     'duration_days' => $durationDays,
                 );
             }

@@ -111,6 +111,12 @@ foreach ($this->rows as $row) {
     $eventEndDate = (isset($row->multi) && $row->multi !== 'first')
         ? new DateTimeImmutable($row->dates)
         : $baseEndDate;
+    if ($this->params->get('show_only_start', false)) {
+        if ($eventStartDate != $baseStartDate || $baseStartDate < $this->periodStart) {
+            continue;
+        }
+        $eventEndDate = $baseStartDate;
+    }
     $isMultidayEvent = $baseEndDate > $baseStartDate;
     $eventDurationDays = ((int) $baseStartDate->diff($baseEndDate)->days) + 1;
     $eventStartDate = $eventStartDate < $this->periodStart ? $this->periodStart : $eventStartDate;
