@@ -1386,8 +1386,8 @@ class JemCategoryCustomFields
     protected static function restoreMissingLegacyValues($form, $eventData, array $fieldNames)
     {
         $eventId = (int) ($eventData->id ?? 0);
-        $missing = array_values(array_filter($fieldNames, static function ($fieldName) use ($eventData) {
-            return !property_exists($eventData, $fieldName);
+        $missing = array_values(array_filter($fieldNames, static function ($fieldName) use ($eventData, $form) {
+            return !property_exists($eventData, $fieldName) && !$form->getData()->exists($fieldName);
         }));
 
         if ($eventId < 1 || !$missing) {

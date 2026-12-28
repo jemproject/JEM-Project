@@ -269,6 +269,10 @@ class JemControllerEvent extends JemControllerForm
 
         $result = parent::save($key, $urlVar);
 
+        if (!$result) {
+            JemHelper::rememberEventEditorInputs();
+        }
+
         if ($result && $model) {
             $this->handleCreatedArticleContentRedirect($model);
             $this->handleAssociatedArticleSyncNotice($model);

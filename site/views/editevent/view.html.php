@@ -326,7 +326,7 @@ class JemViewEditevent extends JemView
 
             if (is_array($attribs)) {
                 $this->form->bind(array(
-                    'attribs' => $attribs,
+                    'attribs' => array_diff_key($attribs, (array) $this->form->getValue('attribs', null, [])),
                 ));
             }
         }
