@@ -145,7 +145,8 @@ final class JemRegistrationTransition
             return false;
         }
 
-        if ($status === self::WAITING_LIST || (int) ($transition->oldStatus ?? 0) === self::WAITING_LIST) {
+        if ($status === self::WAITING_LIST
+            || ($status === self::ATTENDING && (int) ($transition->oldStatus ?? 0) === self::WAITING_LIST)) {
             $eventName = 'onUserOnOffWaitinglist';
             $arguments = array($registrationId);
             if ($userOnly || $resend) {
