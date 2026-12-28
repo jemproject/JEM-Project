@@ -629,11 +629,14 @@ class JemModelEventslist extends ListModel
             ->select('MIN(a.dates) AS first_date, MAX(' . $eventEnd . ') AS last_date')
             ->where('a.dates IS NOT NULL AND a.dates > ' . $this->_db->quote('0000-00-00'));
         $bounds = $this->_db->setQuery($query)->loadObject();
+        $settings = JemHelper::config();
         return JemCalendarNavigation::bounds(
             $bounds->first_date ?? null,
             $bounds->last_date ?? null,
             JemHelper::getJoomlaDate(),
-            (int) (JemHelper::config()->calendar_empty_months ?? 3)
+            (int) ($settings->calendar_empty_months ?? 3),
+            (int) ($settings->calendar_past_months ?? 0),
+            (int) ($settings->calendar_future_months ?? 0)
         );
     }
 
