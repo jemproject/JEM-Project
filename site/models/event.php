@@ -1938,6 +1938,11 @@ class JemModelEvent extends ItemModel
                 $this->setError(Text::_($e->getMessage()));
                 return false;
             }
+            if ($e->getMessage() === 'COM_JEM_INV_USE_RESPONSE') {
+                $this->setError(Text::_('COM_JEM_INV_USE_RESPONSE'));
+
+                return false;
+            }
             $this->setError(Text::_('COM_JEM_ERROR_REGISTRATION') . ': ' . $e->getMessage());
             return false;
         }
