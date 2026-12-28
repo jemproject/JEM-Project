@@ -294,8 +294,11 @@ abstract class ModJemCalHelper extends ModuleHelper
         JemOutput::prepareEventStatusItems((array) $events, (int) $params->get('show_status_indicators', 1) === 1);
         JemHelper::loadModuleStatusAssets();
 
-        // sort events by time
-        array_multisort(array_column($events, 'times'), SORT_NUMERIC, $events);
+        // SQL TIME is zero-padded. Empty starts sort before midnight, then ties use the event ID.
+        usort($events, static function ($left, $right): int {
+            return strcmp((string) $left->times, (string) $right->times)
+                ?: (int) ($left->id ?? 0) <=> (int) ($right->id ?? 0);
+        });
 
         # Create an array to catch days
         $days = array();
