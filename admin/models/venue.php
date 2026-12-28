@@ -498,7 +498,18 @@ class JemModelVenue extends JemModelAdmin
             unset($data['modified']);
             unset($data['modified_by']);
             unset($data['version']);
-        //    unset($data['hits']);
+
+            // Only the submitted profile is copied. Its spaces and layouts belong to the new venue.
+            $capacityProfileId = 0;
+            $capacityProfileAction = '';
+            $capacityProfileSetDefault = true;
+            foreach ($capacityConfiguration['spaces'] as $index => $space) {
+                $capacityConfiguration['spaces'][$index]['space_id'] = 0;
+                $capacityConfiguration['spaces'][$index]['layout_id'] = 0;
+                // Existing files live under the source venue. New uploads are processed separately.
+                $capacityConfiguration['spaces'][$index]['space_image'] = '';
+                $capacityConfiguration['spaces'][$index]['layout_image'] = '';
+            }
         }
 
         //uppercase needed by mapservices

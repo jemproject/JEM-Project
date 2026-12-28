@@ -111,7 +111,7 @@ class JemControllerVenue extends JemControllerForm
      */
     protected function _postSaveHook($model, $validData = array()) {
         $this->savedCapacityProfileId = (int) $model->getState('venue.capacity_profile_id', 0);
-        if ($this->getTask() === 'apply' && $this->savedCapacityProfileId > 0) {
+        if (in_array($this->getTask(), ['apply', 'save2copy'], true) && $this->savedCapacityProfileId > 0) {
             // Joomla builds its redirect before this hook; use the saved model's profile identity.
             $redirect = new Uri($this->redirect);
             $redirect->setVar('profile_id', $this->savedCapacityProfileId);

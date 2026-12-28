@@ -41,6 +41,24 @@ require_once JEM_TEST_ROOT . '/admin/classes/venuecapacity.class.php';
 
 final class VenueCapacityNormalisationTest extends TestCase
 {
+    public function testVenueCopyDoesNotReuseProfileOrRoomIdentifiers(): void
+    {
+        $source = file_get_contents(JEM_TEST_ROOT . '/admin/models/venue.php');
+        $start = strpos($source, "unset(\$data['version']);", strpos($source, '// Store as copy'));
+        $end = strpos($source, "\n        }", $start);
+        $data = ['version' => 3];
+        $capacityProfileId = 15;
+        $capacityConfiguration = ['spaces' => [
+            ['space_id' => 5, 'layout_id' => 7, 'areas' => [['capacity' => 10]]],
+            ['space_id' => 6, 'layout_id' => 8, 'areas' => []],
+        ]];
+        eval(substr($source, $start, $end - $start));
+        self::assertSame(0, $capacityProfileId);
+        self::assertSame([0, 0], array_column($capacityConfiguration['spaces'], 'space_id'));
+        self::assertSame([0, 0], array_column($capacityConfiguration['spaces'], 'layout_id'));
+        self::assertSame(10, $capacityConfiguration['spaces'][0]['areas'][0]['capacity']);
+    }
+
     public function testProfileNameDefaultsToMainAndRemainsEditable(): void
     {
         self::assertSame('Main', JemVenueCapacityService::normaliseProfileName(''));
