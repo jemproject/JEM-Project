@@ -3876,27 +3876,37 @@ class JemControllerImport extends BaseController
         );
     }
 
+    /**
+     * ICS DTEND is exclusive. Special Days store the last included local date.
+     * Keep the wall times intact and do calendar arithmetic only after conversion.
+     */
+    private function specialDaysIcsDates(array $event): array
+    {
+        $start = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTSTART'));
+        $end = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTEND'));
+        $dateOnly = $start['time'] === null && $end['time'] === null;
+
+        if ($start['date'] && !$end['date']) {
+            $end['date'] = $start['date'];
+        } elseif (($dateOnly || $end['time'] === '00:00:00')
+            && !$start['error'] && !$end['error']
+            && JemSpecialDayDate::normalise($start['date']) !== null
+            && JemSpecialDayDate::normalise($end['date']) !== null
+            && $end['date'] > $start['date']) {
+            // The dates are already local. Avoid applying the server's timezone a second time.
+            $lastDay = new \DateTimeImmutable($end['date'], new \DateTimeZone('UTC'));
+            $end['date'] = $lastDay->modify('-1 day')->format('Y-m-d');
+        }
+
+        return [$start, $end];
+    }
+
     protected function buildSpecialDaysIcsSourceRecords(array $events): array
     {
         $records = array();
 
         foreach ($events as $event) {
-            $start = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTSTART'));
-            $end = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTEND'));
-
-            if (JemSpecialDayDate::normalise($end['date']) !== null && !$end['time']
-                && JemSpecialDayDate::normalise($start['date']) !== null && !$start['time']) {
-                $endTimestamp = strtotime($end['date']);
-                $startTimestamp = strtotime($start['date']);
-
-                if ($endTimestamp && $startTimestamp && $endTimestamp > $startTimestamp) {
-                    $end['date'] = date('Y-m-d', strtotime('-1 day', $endTimestamp));
-                }
-            }
-
-            if ($start['date'] && !$end['date']) {
-                $end['date'] = $start['date'];
-            }
+            [$start, $end] = $this->specialDaysIcsDates($event);
 
             $records[] = array(
                 'SUMMARY' => JemImportSecurityHelper::sanitiseValue('SUMMARY', (string) $this->getExternalIcsValue($event, 'SUMMARY'), 'source'),
@@ -5797,22 +5807,7 @@ class JemControllerImport extends BaseController
         $description = trim((string) $this->getExternalIcsValue($event, 'DESCRIPTION'));
         $title = JemImportSecurityHelper::sanitiseValue('title', $title, 'specialdays', $line);
         $description = JemImportSecurityHelper::sanitiseValue('description', $description, 'specialdays', $line);
-        $start = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTSTART'));
-        $end = $this->normaliseExternalIcsDateProperty($this->getExternalIcsProperty($event, 'DTEND'));
-
-        if (JemSpecialDayDate::normalise($end['date']) !== null && !$end['time']
-            && JemSpecialDayDate::normalise($start['date']) !== null && !$start['time']) {
-            $endTimestamp = strtotime($end['date']);
-            $startTimestamp = strtotime($start['date']);
-
-            if ($endTimestamp && $startTimestamp && $endTimestamp > $startTimestamp) {
-                $end['date'] = date('Y-m-d', strtotime('-1 day', $endTimestamp));
-            }
-        }
-
-        if ($start['date'] && !$end['date']) {
-            $end['date'] = $start['date'];
-        }
+        [$start, $end] = $this->specialDaysIcsDates($event);
 
         $dayType = trim((string) ($options['day_type'] ?? ''));
         $dayTypeId = (int) ($options['day_type_id'] ?? 0);

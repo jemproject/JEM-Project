@@ -8,15 +8,35 @@ require_once dirname(__DIR__) . '/JoomlaTestCase.php';
 
 final class ImportIcsTimezoneTest extends JoomlaTestCase
 {
+    private string $logDirectory;
+    private string $originalLogPath;
+
     protected function setUp(): void
     {
         self::bootJoomlaSite();
+
+        $app = Factory::getApplication();
+        $app->loadIdentity(new \Joomla\CMS\User\User(0));
+        $this->originalLogPath = (string) $app->get('log_path');
+        $this->logDirectory = sys_get_temp_dir() . '/jem-ics-log-' . bin2hex(random_bytes(8));
+        mkdir($this->logDirectory);
+        $app->set('log_path', $this->logDirectory);
 
         if (!defined('JPATH_COMPONENT_ADMINISTRATOR')) {
             define('JPATH_COMPONENT_ADMINISTRATOR', JEM_TEST_ROOT . '/admin');
         }
 
         require_once JEM_TEST_ROOT . '/admin/controllers/import.php';
+    }
+
+    /** @return void Restore configuration and remove only this test's log files. */
+    protected function tearDown(): void
+    {
+        Factory::getApplication()->set('log_path', $this->originalLogPath);
+        foreach (glob($this->logDirectory . '/*') as $file) {
+            unlink($file);
+        }
+        rmdir($this->logDirectory);
     }
 
     public function testUtcAndForeignTzidAreConvertedToSiteWallTime(): void
