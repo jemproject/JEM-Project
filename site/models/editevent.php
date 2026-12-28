@@ -194,6 +194,9 @@ class JemModelEditevent extends JemModelEvent
 
         $properties = $table->getProperties(1);
         $value = ArrayHelper::toObject($properties, 'stdClass');
+        $value->cats = $itemId > 0
+            ? $this->getEventCategoryIds($itemId)
+            : array_filter(array((int) $this->getState('event.catid')));
 
         if ($doCopy) {
             $value->id = 0;

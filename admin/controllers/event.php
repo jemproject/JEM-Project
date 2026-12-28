@@ -78,6 +78,10 @@ class JemControllerEvent extends JemControllerForm
     public function save($key = null, $urlVar = 'id')
     {
         $result = parent::save($key, $urlVar);
+
+        if (!$result) {
+            JemHelper::rememberEventEditorInputs();
+        }
         $model = $this->getModel();
 
         if ($result && $model) {

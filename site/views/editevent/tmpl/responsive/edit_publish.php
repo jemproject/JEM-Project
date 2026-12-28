@@ -59,11 +59,7 @@ document.addEventListener('DOMContentLoaded', function () {
         <br>
         <br>
         <?php
-        if (!empty($this->item->meta_keywords)) {
-            $meta_keywords = $this->item->meta_keywords;
-        } else {
-            $meta_keywords = $this->jemsettings->meta_keywords;
-        }
+        $meta_keywords = JemHelper::eventEditorMeta('meta_keywords', $this->item, $this->jemsettings);
         ?>
         <dl class="jem-dl">
             <dt>
@@ -76,11 +72,7 @@ document.addEventListener('DOMContentLoaded', function () {
     </div>
     <div class="formelm-area">
         <?php
-        if (!empty($this->item->meta_description)) {
-            $meta_description = $this->item->meta_description;
-        } else {
-            $meta_description = $this->jemsettings->meta_description;
-        }
+        $meta_description = JemHelper::eventEditorMeta('meta_description', $this->item, $this->jemsettings);
         ?>
         <dl class="jem-dl">
             <dt>

@@ -3423,6 +3423,49 @@ class JemHelper
         return $groups;
     }
 
+    /**
+     * Joomla stores only jform on failure. Keep the separate editor controls
+     * with that same draft, whether validation or the model rejected it.
+     */
+    public static function rememberEventEditorInputs(): void
+    {
+        $app = Factory::getApplication();
+        $key = 'com_jem.edit.event.data';
+        $draft = $app->getUserState($key);
+
+        if (!is_array($draft) || !$draft) {
+            return;
+        }
+
+        $post = $app->input->post;
+        foreach (['times' => 'start', 'endtimes' => 'end'] as $name => $prefix) {
+            if (!$post->exists($prefix . 'hours') && !$post->exists($prefix . 'minutes')) {
+                continue;
+            }
+
+            $hour = $post->getString($prefix . 'hours', '');
+            $minute = $post->getString($prefix . 'minutes', '');
+            $draft[$name] = $hour === '' && $minute === '' ? '' : sprintf('%02d:%02d', $hour, $minute);
+        }
+
+        foreach (['meta_keywords', 'meta_description'] as $name) {
+            if ($post->exists($name)) {
+                $draft[$name] = $post->getString($name);
+            }
+        }
+
+        $app->setUserState($key, $draft);
+    }
+
+    /** Preserve deliberately cleared text when redisplaying a rejected event. */
+    public static function eventEditorMeta(string $name, $item, $settings): string
+    {
+        $draft = Factory::getApplication()->getUserState('com_jem.edit.event.data', []);
+        $value = $draft[$name] ?? (($item->$name ?? '') ?: ($settings->$name ?? ''));
+
+        return htmlspecialchars(is_string($value) ? $value : '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
     static public function buildtimeselect($max, $name, $selected, $class = array('class'=>'inputbox'))
     {
         $min = 0;
