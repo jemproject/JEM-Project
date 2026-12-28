@@ -41,11 +41,11 @@ final class CategoryIcalFilenameTest extends TestCase
      *
      * @return string Isolated production view class.
      */
-    private static function viewClass(): string
+    private static function viewClass(string $type = 'Category'): string
     {
-        $class = __NAMESPACE__ . '\\JemViewCategory';
+        $class = __NAMESPACE__ . '\\JemView' . $type;
         if (!class_exists($class, false)) {
-            $source = file_get_contents(JEM_TEST_ROOT . '/site/views/category/view.raw.php');
+            $source = file_get_contents(JEM_TEST_ROOT . '/site/views/' . strtolower($type) . '/view.raw.php');
             $source = preg_replace('/^use [^;]+;\R/m', '', substr($source, 5));
             eval('namespace ' . __NAMESPACE__ . ';' . $source);
             $helper = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
@@ -116,16 +116,52 @@ final class CategoryIcalFilenameTest extends TestCase
         self::assertSame(array_column($rows, 'id'), JemHelper::$ids);
         self::assertSame([true], JemFrontendAccess::$calls);
         self::assertSame(2, $view->categoryModel->id);
-        self::assertSame(2, $view->calendarModel->id);
-        self::assertSame($menuFallback ? '2026-11-01' : '2027-03-01', $view->calendarModel->date);
+        self::assertSame(2, $view->categoryModel->state['category.id']);
+        self::assertSame(2, $view->categoryModel->state['filter.req_catid']);
+        self::assertSame($menuFallback ? 0 : 2, $view->calendarModel->id);
+        self::assertSame($menuFallback ? '' : '2027-03-01', $view->calendarModel->date);
+        $export = $menuFallback ? $view->categoryModel : $view->calendarModel;
         self::assertSame([
             'list.start' => 0,
             'list.limit' => 100,
             'filter.calendar_multiday' => false,
-        ], $view->calendarModel->state);
+        ], array_intersect_key($export->state, array_flip(['list.start', 'list.limit', 'filter.calendar_multiday'])));
         self::assertSame(0, $view->calendarModel->relationLookups);
-        self::assertSame(['Category', 'CategoryCal'], $view->modelReads);
+        self::assertSame($menuFallback ? ['Category'] : ['Category', 'CategoryCal'], $view->modelReads);
         self::assertFalse(JemPdfView::$called);
+    }
+
+    /** @return iterable<string, array{string, array, string}> List and explicit calendar requests. */
+    public static function periods(): iterable
+    {
+        foreach (['Category', 'Venue'] as $type) {
+            yield $type . ' list' => [$type, [], ''];
+            yield $type . ' year' => [$type, ['yearID' => 2027], '2027-11-01'];
+            yield $type . ' month' => [$type, ['monthID' => 3], '2026-03-01'];
+            yield $type . ' calendar' => [$type, ['yearID' => 2027, 'monthID' => 3], '2027-03-01'];
+        }
+    }
+
+    #[DataProvider('periods')]
+    public function testExportPeriod(string $type, array $period, string $date): void
+    {
+        $class = self::viewClass($type);
+        Factory::$app = new Application(new Params(['layout' => 'ics', 'id' => 2] + $period));
+        JemHelper::$enabled = true;
+        JemHelper::$ids = [];
+        $item = (object) ['id' => 2, 'user_has_access_category' => true, 'user_has_access_venue' => true];
+        $list = new Model($item, [(object) ['id' => 101], (object) ['id' => 202]]);
+        $month = new Model(null, [(object) ['id' => 101]]);
+        $view = new $class($list, $month);
+        $view->display();
+
+        self::assertSame($date, $month->date);
+        self::assertSame($period ? [101] : [101, 202], JemHelper::$ids);
+        self::assertSame($period ? null : 0, $list->state['filter.opendates'] ?? null);
+        $export = $period ? $month : $list;
+        self::assertSame(0, $export->state['list.start']);
+        self::assertSame(100, $export->state['list.limit']);
+        self::assertFalse($export->state['filter.calendar_multiday']);
     }
 
     /** @return iterable<string, array{string}> Independent dispatch/access controls. */
@@ -183,6 +219,11 @@ final class Params
     public function get(string $key, mixed $default = null): mixed
     {
         return $this->values[$key] ?? $default;
+    }
+
+    public function exists(string $key): bool
+    {
+        return array_key_exists($key, $this->values);
     }
 
     /** @param string $key Key. @param int $default Fallback. @return int Integer value. */
@@ -338,11 +379,16 @@ class HtmlView
     {
     }
 
+    public function get(string $name): ?object
+    {
+        return $this->categoryModel->getCategory();
+    }
+
     /** @param string $name Model name. @return Model Corresponding fixture. */
     public function getModel(string $name): Model
     {
         $this->modelReads[] = $name;
-        return $name === 'Category' ? $this->categoryModel : $this->calendarModel;
+        return str_ends_with($name, 'Cal') ? $this->calendarModel : $this->categoryModel;
     }
 }
 

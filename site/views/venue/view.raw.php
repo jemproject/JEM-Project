@@ -120,15 +120,21 @@ class JemViewVenue extends HtmlView
                 return;
             }
 
-            // Get data from the model
-            $model = $this->getModel('VenueCal');
-            $model->setDate(sprintf('%04d-%02d-01', $year, $month));
+            // Only calendar links request a month. List exports keep the venue filters.
+            $byMonth = $jinput->exists('yearID') || $jinput->exists('monthID');
+            $model = $this->getModel($byMonth ? 'VenueCal' : 'Venue');
+            if ($byMonth) {
+                $model->setDate(sprintf('%04d-%02d-01', $year, $month));
+            }
             $model->getState();
-            $model->setState('list.start',0);
-            $model->setState('list.limit',$settings->ical_max_items);
+            if (!$byMonth) {
+                $model->setState('filter.opendates', 0);
+            }
+            $model->setState('list.start', 0);
+            $model->setState('list.limit', $settings->ical_max_items);
             $model->setState('filter.calendar_multiday', false);
             $rows = $model->getItems();
-            $venueid = $jinput->getInt('id');
+            $venueid = (int) $venue->id;
 
             // initiate new CALENDAR
             $vcal     = JemHelper::getCalendarTool();
