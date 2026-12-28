@@ -19,6 +19,9 @@ $firstWeekDay = JemHelper::firstWeekDay($this->params);
 $markerLimit = max(1, (int) $this->params->get('annual_marker_limit', 4));
 $showDayEventCount = (bool) $this->params->get('annual_show_day_event_count', 0);
 $eventUseCategoryBackground = !empty($this->params->get('eventbg_usecatcolor', 0));
+$addEventButton = !$this->print && $this->params->get('show_addevent_icon', 0) && !empty($this->permissions->canAddEvent)
+    ? JemOutput::prepareAddEventButton()
+    : '';
 $today = $this->today;
 $eventsByDate = array();
 $eventDateKeys = array();
@@ -341,10 +344,13 @@ HTMLHelper::_('bootstrap.popover', '.jem-annual-day-popover', array('trigger' =>
                             $dayLink = $createDayLink($dayDate);
                             ?>
                             <div class="jem-annual-agenda-day<?php echo empty($dayEvents) ? ' is-empty' : ' has-events'; ?><?php echo $specialClass; ?>"<?php echo $specialStyle ? ' style="' . $this->escape($specialStyle) . '"' : ''; ?><?php echo $dayTitle ? ' title="' . $this->escape($dayTitle) . '"' : ''; ?><?php echo $specialLayerData; ?>>
-                                <a class="jem-annual-agenda-date" href="<?php echo $dayLink; ?>" rel="nofollow">
-                                    <span class="jem-annual-agenda-day-number"><?php echo (int) $dayDate->format('j'); ?></span>
-                                    <span class="jem-annual-agenda-weekday"><?php echo HTMLHelper::_('date', $date, 'D', null); ?></span>
-                                </a>
+                                <div>
+                                    <a class="jem-annual-agenda-date" href="<?php echo $dayLink; ?>" rel="nofollow">
+                                        <span class="jem-annual-agenda-day-number"><?php echo (int) $dayDate->format('j'); ?></span>
+                                        <span class="jem-annual-agenda-weekday"><?php echo HTMLHelper::_('date', $date, 'D', null); ?></span>
+                                    </a>
+                                    <?php echo str_replace('{date}', $date, $addEventButton); ?>
+                                </div>
 
                                 <?php if (!empty($dayEvents)) : ?>
                                     <ul class="jem-annual-agenda-events">
@@ -463,6 +469,7 @@ HTMLHelper::_('bootstrap.popover', '.jem-annual-day-popover', array('trigger' =>
                             <a class="jem-annual-day-number" <?php echo JemHelper::calendarNavigationAttributes($dayLink, $cellDate); ?> aria-label="<?php echo $this->escape($date); ?>">
                                 <?php echo (int) $cellDate->format('j'); ?>
                             </a>
+                            <?php echo str_replace('{date}', $date, $addEventButton); ?>
                             <?php if (!empty($dayEvents)) : ?>
                                 <button type="button" class="jem-annual-day-popover" aria-label="<?php echo Text::plural('COM_JEM_ANNUALCALENDAR_EVENTS_COUNT', count($dayEvents)); ?>"<?php echo $popoverAttributes; ?>>
                                     <?php if ($showDayEventCount) : ?>

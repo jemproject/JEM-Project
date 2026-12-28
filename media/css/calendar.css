@@ -475,6 +475,12 @@ div#jem .rowcolor {
     text-decoration: none;
 }
 
+/* Keep the add link above the day link's stretched click target. */
+.jem-annual-calendar .jem-annual-day > .inline-button-right {
+    position: relative;
+    z-index: 2;
+}
+
 .jem-annual-calendar .jem-annual-day-number::after {
     content: "";
     inset: 0;
