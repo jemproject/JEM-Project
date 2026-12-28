@@ -1332,7 +1332,17 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $data['registration_intro'] ??= $storedAttribs->get('registration_intro', '');
             $data['registration_footer'] ??= $storedAttribs->get('registration_footer', '');
         }
-        $data['metadata']     = $data['metadata'] ?? '';
+        $data['metadata'] = $data['metadata'] ?? '';
+        if (!$new && $task !== 'save2copy' && !empty($existingEvent->metadata)) {
+            // Form metadata omits the calendar identity and last reviewed import baseline.
+            $tracking = array_intersect_key(
+                (new Registry($existingEvent->metadata))->toArray(),
+                array_flip(['jem_ics_uid_hash', 'jem_ics_time', 'jem_ics_import'])
+            );
+            if ($tracking) {
+                $data['metadata'] = $tracking + (new Registry($data['metadata']))->toArray();
+            }
+        }
         $data['attribs']      = $data['attribs'] ?? '';
         $data['ordering']     = $data['ordering'] ?? '';
         $registrationIntro    = $data['registration_intro'] ?? '';
