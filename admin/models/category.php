@@ -321,7 +321,8 @@ class JemModelCategory extends AdminModel
 
         // Alter the title for save as copy
         if ($jinput->get('task', '') == 'save2copy') {
-            list ($title, $alias) = $this->generateNewTitle($data['parent_id'], $data['alias'], $data['title']);
+            list ($title, $alias) = $this->generateNewTitle($data['parent_id'], $data['alias'], $data['catname']);
+            $data['catname'] = $title;
             $data['title'] = $title;
             $data['alias'] = $alias;
 
