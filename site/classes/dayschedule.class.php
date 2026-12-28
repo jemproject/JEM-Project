@@ -23,9 +23,9 @@ final class JemDaySchedule
             $last = !empty($source->enddates) && $source->enddates >= $source->dates
                 ? JemEventSchedule::date($source->enddates) : $first;
             $source->enddates = $last->format('Y-m-d');
-            // Preserve legacy daily hours, with the unambiguous next-day overnight exception.
+            // Earlier closing times on legacy multi-day events imply a continuous overnight span.
             if (
-                $first->diff($last)->days === 1 && !empty($source->times) && !empty($source->endtimes)
+                $last > $first && !empty($source->times) && !empty($source->endtimes)
                 && $source->endtimes < $source->times
             ) {
                 $parameters = JemEventSchedule::parameters($source->attribs ?? []);
