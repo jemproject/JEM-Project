@@ -1167,18 +1167,17 @@ class plgJemMailer extends CMSPlugin
         if (!empty($send_to['registered'])) {
             # get data
             $query = $db->getQuery(true);
-            $query->select(array('u.email'));
-            $query->from($db->quoteName('#__users').' AS u');
-            $query->where('u.block = 0');
-            $query->join('INNER', '#__jem_register AS reg ON reg.uid = u.id');
+            $query->select('CASE WHEN reg.uid IS NULL THEN reg.guest_email ELSE u.email END');
+            $query->from($db->quoteName('#__jem_register') . ' AS reg');
+            $query->join('LEFT', '#__users AS u ON reg.uid = u.id');
+            $query->join('INNER', '#__jem_events AS a ON reg.event = a.id');
+            $query->where("(u.block = 0 OR (reg.uid IS NULL AND reg.guest_verified_at IS NOT NULL AND reg.guest_email <> ''))");
+            $query->where(JemHelper::getEventPublicationWhere('a'));
             if (!empty($eventid)) {
-                $query->join('INNER', '#__jem_events AS a ON reg.event = a.id');
-                $query->where('reg.event = '.$eventid);
-                $query->where(JemHelper::getEventPublicationWhere('a'));
+                $query->where('reg.event = ' . $eventid);
             } elseif (!empty($venueid)) {
-                $query->join('INNER', '#__jem_events AS a ON a.locid = ' . $venueid . ' AND reg.event = a.id');
+                $query->where('a.locid = ' . $venueid);
                 $query->join('LEFT', '#__jem_venues AS l ON a.locid = l.id');
-                $query->where(JemHelper::getEventPublicationWhere('a'));
                 $query->where('l.published = 1');
             } else {
                 $query->where('0');
