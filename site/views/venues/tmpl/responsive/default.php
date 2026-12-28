@@ -92,6 +92,7 @@ use Joomla\String\StringHelper;
             </dd>
             <?php endif; ?>
 
+            <?php if ($this->settings->get('global_show_detailsadress', 1)) : ?>
             <?php if ($row->city) : ?>
             <dt class="venue_city hasTooltip" data-placement="bottom" data-original-title="<?php echo Text::_('COM_JEM_CITY'); ?>">
               <?php echo Text::_('COM_JEM_CITY').':'; ?>
@@ -121,6 +122,7 @@ use Joomla\String\StringHelper;
               endif; ?>
               <meta itemprop="addressCountry" content="<?php echo $this->escape($row->country); ?>" />
             </dd>
+            <?php endif; ?>
             <?php endif; ?>
           </dl>
         </div>
