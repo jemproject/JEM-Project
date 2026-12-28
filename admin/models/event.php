@@ -1824,10 +1824,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $pricingTransactionActive = true;
         }
 
-        $finderDeferred = $seriesTransactionActive || $pricingTransactionActive;
-        if ($finderDeferred) {
-            JemFinderDeferral::begin();
-        }
+        // A new event has no category relations when the parent save fires Finder.
+        JemFinderDeferral::begin();
 
         try {
         if ($recurrencePlan['required']) {
@@ -2286,6 +2284,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $this->setState($stateName . '.new', $new);
         }
 
+        $finderCommitted = $finderCommitted || (bool) $saved;
         return $saved;
         } catch (Throwable $error) {
             if (!$seriesTransactionActive && !$pricingTransactionActive) {
@@ -2314,9 +2313,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                     $pricingDb->transactionRollback();
                 }
             } finally {
-                if ($finderDeferred) {
-                    JemFinderDeferral::end($finderCommitted);
-                }
+                JemFinderDeferral::end($finderCommitted);
                 JemDeletedObjectCleanup::flush(Factory::getContainer()->get('DatabaseDriver'));
             }
         }
