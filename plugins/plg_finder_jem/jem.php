@@ -76,6 +76,9 @@ class plgFinderJEM extends Adapter
      */
     protected $state_field = 'published';
 
+    /** @var int|null Publication state before a category form save. */
+    private $oldCategoryState;
+
     /**
      * Indicates Joomla! version (2, 3, or 0).
      *
@@ -116,7 +119,7 @@ class plgFinderJEM extends Adapter
     public function onFinderCategoryChangeState($extension, $pks, $value)
     {
         if ($extension === 'com_jem') {
-            $this->categoryStateChange($pks, $value);
+            $this->refreshCategories($pks);
         }
     }
 
@@ -175,12 +178,11 @@ class plgFinderJEM extends Adapter
             $this->indexSavedEvent($row, $accessChanged);
         }
 
-        // Check for access changes in the category
-        if ($context === 'com_jem.category') {
-            // Check if the access levels are different
-            if (!$isNew && $this->old_cataccess != $row->access) {
-                $this->categoryAccessChange($row);
-            }
+        if (
+            $context === 'com_jem.category' && !$isNew
+            && ($this->old_cataccess != $row->access || $this->oldCategoryState !== (int) ($row->published ?? 0))
+        ) {
+            $this->refreshCategories([(int) $row->id]);
         }
 
         return true;
@@ -196,7 +198,7 @@ class plgFinderJEM extends Adapter
     private function indexSavedEvent(object $row, bool $accessChanged): void
     {
         if ($accessChanged) {
-            $this->itemAccessChange($row);
+            $this->invalidateLinks([(int) $row->id]);
         }
 
         $this->reindex((int) $row->id);
@@ -272,6 +274,20 @@ class plgFinderJEM extends Adapter
         if (ComponentHelper::isEnabled($this->extension) === false) {
             return;
         }
+
+        // Finder stores one view level per URL. Never combine unrelated levels by their numeric IDs.
+        $eventAccess = (int) $item->access;
+        $categoryAccess = (int) $item->cat_access;
+        if (
+            (int) $item->cat_state !== 1 || $eventAccess < 1 || $categoryAccess < 1
+            || ($eventAccess !== 1 && $categoryAccess !== 1 && $eventAccess !== $categoryAccess)
+        ) {
+            $this->remove((int) $item->id);
+
+            return;
+        }
+
+        $item->access = $eventAccess === 1 ? $categoryAccess : $eventAccess;
 
         $identity = Factory::getApplication()->getIdentity();
         $levels = $identity !== null ? $identity->getAuthorisedViewLevels() : array(1);
@@ -377,7 +393,11 @@ class plgFinderJEM extends Adapter
 
         $sql->select('a.id, a.access, a.title, a.alias, a.article_id, a.attribs, a.dates, a.enddates, a.times, a.endtimes, a.datimage, a.image_path');
         $sql->select('a.publish_up AS publish_start_date, a.publish_down AS publish_end_date, a.start_utc AS start_date, a.end_utc AS end_date');
-        $sql->select('a.created_by, a.modified, a.version, a.published AS state');
+        $sql->select('a.created_by, a.modified, a.version');
+        $sql->select(
+            'CASE WHEN a.parent_event_id IS NULL OR a.parent_event_id = 0 OR pe.published = 1'
+            . ' THEN a.published ELSE 0 END AS state'
+        );
         $sql->select('a.parent_event_id, a.event_tree_order, a.show_in_calendar, pe.title AS parent_event_title');
         $sql->select('a.fulltext, a.introtext, a.fulltext AS body, a.introtext AS summary');
         $sql->select('l.venue, l.city, l.state as loc_state, l.url, l.street');
@@ -417,10 +437,69 @@ class plgFinderJEM extends Adapter
         $sql->join('LEFT', '#__jem_venues AS l ON l.id = a.locid');
         $sql->join('LEFT', '#__jem_events AS pe ON pe.id = a.parent_event_id');
         $sql->join('LEFT', '#__jem_countries AS ct ON ct.iso2 = l.country');
-        $sql->join('LEFT', '#__jem_cats_event_relations AS cer ON cer.itemid = a.id');
-        $sql->join('LEFT', '#__jem_categories AS c ON cer.catid = c.id');
+        $this->joinIndexCategory($sql);
 
         return $sql;
+    }
+
+    /**
+     * Pick a single published route to the event, preferring a public category.
+     * With several restricted routes the lowest category ID breaks ties, never the level ID.
+     * Keep the event row if none qualify so index() can remove an obsolete link.
+     */
+    private function joinIndexCategory(QueryInterface $sql): void
+    {
+        $sql->join(
+            'LEFT',
+            '#__jem_categories AS c ON c.id = ('
+            . 'SELECT cat.id FROM #__jem_cats_event_relations AS rel'
+            . ' INNER JOIN #__jem_categories AS cat ON cat.id = rel.catid'
+            . ' WHERE rel.itemid = a.id AND cat.published = 1 AND cat.access > 0'
+            . ' AND (a.access = 1 OR cat.access = 1 OR cat.access = a.access)'
+            . ' ORDER BY CASE WHEN cat.access = 1 THEN 0 ELSE 1 END, cat.id LIMIT 1)'
+        );
+    }
+
+    /** Re-evaluate the entire event, including its other categories, once per affected URL. */
+    protected function refreshCategories(array $ids): void
+    {
+        $ids = array_filter(array_map('intval', $ids));
+        if (!$ids) {
+            return;
+        }
+
+        $query = $this->db->getQuery(true)
+            ->select('DISTINCT itemid')
+            ->from('#__jem_cats_event_relations')
+            ->where('catid IN (' . implode(',', $ids) . ')');
+        $events = array_map('intval', $this->db->setQuery($query)->loadColumn());
+
+        $this->invalidateLinks($events);
+        foreach ($events as $id) {
+            $this->reindex($id);
+        }
+    }
+
+    /**
+     * Hide old entries before rebuilding. Clear the signature so Finder also refreshes
+     * unchanged content and a failed refresh cannot leave stale results published.
+     */
+    protected function invalidateLinks(array $ids): void
+    {
+        foreach (array_chunk($ids, 250) as $batch) {
+            $urls = [];
+            foreach ($batch as $id) {
+                $urls[] = $this->db->quote($this->getUrl($id, $this->extension, $this->layout));
+            }
+
+            $query = $this->db->getQuery(true)
+                ->update('#__finder_links')
+                ->set($this->db->quoteName('state') . ' = 0')
+                ->set($this->db->quoteName('access') . ' = 0')
+                ->set($this->db->quoteName('md5sum') . ' = ' . $this->db->quote(''))
+                ->where($this->db->quoteName('url') . ' IN (' . implode(',', $urls) . ')');
+            $this->db->setQuery($query)->execute();
+        }
     }
 
     protected function getStateQuery()
@@ -436,13 +515,12 @@ class plgFinderJEM extends Adapter
             'CASE WHEN a.parent_event_id IS NULL OR a.parent_event_id = 0 OR pe.published = 1'
             . ' THEN ' . $db->quoteName('a.' . $this->state_field) . ' ELSE 0 END AS state'
         );
-        $sql->select('c.published AS cat_state');
+        $sql->select('COALESCE(c.published, 0) AS cat_state');
         // Item and category access levels
-        $sql->select('1 AS access, c.access AS cat_access');
+        $sql->select('a.access, c.access AS cat_access');
         $sql->from($db->quoteName($this->table, 'a'));
         $sql->join('LEFT', '#__jem_events AS pe ON pe.id = a.parent_event_id');
-        $sql->join('LEFT', '#__jem_cats_event_relations AS cer ON cer.itemid = a.id');
-        $sql->join('LEFT', '#__jem_categories AS c ON cer.catid = c.id');
+        $this->joinIndexCategory($sql);
 
         return $sql;
     }
@@ -458,12 +536,13 @@ class plgFinderJEM extends Adapter
     protected function checkCategoryAccess($row)
     {
         $query = $this->db->getQuery(true);
-        $query->select($this->db->quoteName('access'));
+        $query->select($this->db->quoteName(['access', 'published']));
         $query->from($this->db->quoteName('#__jem_categories'));
         $query->where($this->db->quoteName('id') . ' = ' . (int)$row->id);
         $this->db->setQuery($query);
 
-        // Store the access level to determine if it changes
-        $this->old_cataccess = $this->db->loadResult();
+        $category = $this->db->loadObject();
+        $this->old_cataccess = $category->access ?? null;
+        $this->oldCategoryState = (int) ($category->published ?? 0);
     }
 }

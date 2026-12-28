@@ -76,12 +76,6 @@ namespace Joomla\Component\Finder\Administrator\Indexer {
             $this->old_access = self::$storedAccess[(int) $row->id] ?? 1;
         }
 
-        /** @return void Record the row used for an index access update. */
-        protected function itemAccessChange($row): void
-        {
-            self::$calls[] = ['access', (int) $row->id, (int) $row->access];
-        }
-
         /** @return void Record indexing and optionally execute a native SQL probe. */
         protected function reindex($id): void
         {
@@ -89,12 +83,6 @@ namespace Joomla\Component\Finder\Administrator\Indexer {
             if (self::$indexCallback !== null) {
                 (self::$indexCallback)((int) $id);
             }
-        }
-
-        /** @return void Record existing category behaviour outside event deferral. */
-        protected function categoryAccessChange($row): void
-        {
-            self::$calls[] = ['category', (int) $row->id];
         }
     }
 }
@@ -104,6 +92,18 @@ namespace {
 
     final class FinderDeferralPluginProbe extends plgFinderJEM
     {
+        /** Record link invalidation before deferred indexing. */
+        protected function invalidateLinks(array $ids): void
+        {
+            self::$calls[] = ['invalidate', $ids];
+        }
+
+        /** Record immediate category updates outside event deferral. */
+        protected function refreshCategories(array $ids): void
+        {
+            self::$calls[] = ['category', $ids];
+        }
+
         /** Construct the real plugin without booting Joomla's application container. */
         public function __construct()
         {

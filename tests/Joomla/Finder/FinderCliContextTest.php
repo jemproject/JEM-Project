@@ -80,7 +80,7 @@ final class FinderCliContextTest extends TestCase
         self::assertSame($identity, $application->getIdentity(), 'Indexing must not replace the identity.');
         self::assertSame('index.php?option=com_jem&view=event&id=42', $item->url);
         self::assertSame(3, $item->access, 'The event access level must remain unchanged.');
-        self::assertSame(2, $item->cat_access);
+        self::assertSame(1, $item->cat_access);
         self::assertSame(1, $item->state);
         self::assertSame('en-GB', $item->language);
         self::assertSame('CLI probe', $item->title);
@@ -144,6 +144,138 @@ final class FinderCliContextTest extends TestCase
         self::assertSame([], JEMHelperRoute::$calls);
     }
 
+    /** @return void Exercise full and incremental indexing on isolated MariaDB tables. */
+    public function testIndexAndCategoryUpdatesUseOnePublishedRoute(): void
+    {
+        $root = getenv('JEM_TEST_JOOMLA_ROOT');
+        if (!is_file($root . '/configuration.php')) {
+            self::markTestSkipped('Requires a local Joomla configuration for MariaDB temporary tables.');
+        }
+        require_once $root . '/configuration.php';
+        $config = new JConfig();
+        $db = new \Joomla\Database\Mysqli\MysqliDriver([
+            'host' => $config->host, 'user' => $config->user, 'password' => $config->password,
+            'database' => $config->db, 'prefix' => 'jem_visibility_' . bin2hex(random_bytes(6)) . '_',
+        ]);
+        $container = new \Joomla\DI\Container();
+        $container->set('DatabaseDriver', $db, true);
+        (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
+        Factory::$application = new FinderContextWebApplication(new FinderContextUser([1, 2, 7]));
+
+        foreach ([
+            'CREATE TEMPORARY TABLE #__jem_events (id INT PRIMARY KEY, access INT, published INT, title TEXT,
+                alias TEXT, article_id INT, attribs TEXT, dates DATE, enddates DATE, times TIME, endtimes TIME,
+                datimage TEXT, image_path TEXT, publish_up DATETIME, publish_down DATETIME, start_utc DATETIME,
+                end_utc DATETIME, created_by INT, modified DATETIME, version INT, parent_event_id INT,
+                event_tree_order INT, show_in_calendar INT, ' . $db->quoteName('fulltext') . ' TEXT, introtext TEXT, locid INT)',
+            'CREATE TEMPORARY TABLE #__jem_venues (id INT, venue TEXT, alias TEXT, city TEXT, state TEXT,
+                url TEXT, street TEXT, published INT, country TEXT)',
+            'CREATE TEMPORARY TABLE #__jem_countries (iso2 TEXT, name TEXT)',
+            'CREATE TEMPORARY TABLE #__jem_cats_event_relations (itemid INT, catid INT)',
+            'CREATE TEMPORARY TABLE #__jem_categories (id INT PRIMARY KEY, published INT, access INT, catname TEXT, alias TEXT)',
+            'CREATE TEMPORARY TABLE #__finder_links (url VARCHAR(255), state INT, access INT, md5sum VARCHAR(32))',
+            "INSERT INTO #__jem_events (id,access,published,title,alias) VALUES (42,7,1,'Example','example')",
+            "INSERT INTO #__jem_categories VALUES (9,1,1,'General','general'),(2,1,2,'Members','members')",
+            'INSERT INTO #__jem_cats_event_relations VALUES (42,9)',
+            "INSERT INTO #__finder_links VALUES ('index.php?option=com_jem&view=event&id=42',1,1,'old'),('other',1,1,'keep')",
+        ] as $sql) {
+            $db->setQuery($sql)->execute();
+        }
+
+        $plugin = new class ($db, $this->recorder) extends plgFinderJEM {
+            public array $removed = [];
+
+            public function __construct($db, $recorder)
+            {
+                $this->db = $db;
+                $this->indexer = $recorder;
+                $this->params = new Registry();
+            }
+
+            public function snapshot(): array
+            {
+                return $this->db->setQuery($this->getStateQuery())->loadObjectList();
+            }
+
+            public function reindex($id)
+            {
+                $item = $this->getItem($id);
+                $item->language = 'en-GB';
+                $item->metadata = '{}';
+                $item->params = '{}';
+                $this->index($item);
+            }
+
+            protected function remove($id, $removeTaxonomies = true)
+            {
+                $this->removed[] = (int) $id;
+
+                return true;
+            }
+        };
+
+        $category = (object) ['id' => 9, 'access' => 1, 'published' => 1];
+        $plugin->onFinderCategoryChangeState('com_content', [9], 0);
+        self::assertSame([], $this->recorder->items);
+        foreach ([7, 1] as $level) {
+            $plugin->onFinderBeforeSave('com_jem.category', $category, false);
+            $category->access = $level;
+            $db->setQuery('UPDATE #__jem_categories SET access = ' . $level . ' WHERE id = 9')->execute();
+            $plugin->onFinderAfterSave('com_jem.category', $category, false);
+            self::assertSame(7, (int) $plugin->snapshot()[0]->access);
+            self::assertSame(7, array_pop($this->recorder->items)->access);
+        }
+        self::assertSame(['', 'keep'], $db->setQuery('SELECT md5sum FROM #__finder_links ORDER BY state')->loadColumn());
+
+        $db->setQuery('UPDATE #__jem_events SET access = 1')->execute();
+        self::assertSame(
+            [0, 1],
+            array_map('intval', $db->setQuery('SELECT access FROM #__finder_links ORDER BY state')->loadColumn())
+        );
+        $db->setQuery('UPDATE #__jem_categories SET access = 7 WHERE id = 9')->execute();
+        $plugin->reindex(42);
+        self::assertSame(7, array_pop($this->recorder->items)->access);
+        $db->setQuery('UPDATE #__jem_categories SET published = 0 WHERE id = 9')->execute();
+        $plugin->onFinderCategoryChangeState('com_jem', [9], 0);
+        self::assertSame([42], $plugin->removed);
+        self::assertSame([], $this->recorder->items);
+
+        $db->setQuery('UPDATE #__jem_categories SET published = 1 WHERE id = 9')->execute();
+        $plugin->onFinderCategoryChangeState('com_jem', [9], 1);
+        self::assertSame(7, array_pop($this->recorder->items)->access);
+
+        $db->setQuery('UPDATE #__jem_events SET access = 2')->execute();
+        $plugin->reindex(42);
+        self::assertSame([42, 42], $plugin->removed);
+        self::assertSame([], $this->recorder->items);
+
+        $db->setQuery('INSERT INTO #__jem_cats_event_relations VALUES (42,2)')->execute();
+        self::assertCount(1, $plugin->snapshot());
+        $plugin->onFinderCategoryChangeState('com_jem', [2, 9], 1);
+        self::assertCount(1, $this->recorder->items);
+        self::assertSame(2, array_pop($this->recorder->items)->access);
+
+        $db->setQuery('UPDATE #__jem_events SET access = 1')->execute();
+        $db->setQuery('UPDATE #__jem_categories SET access = 1 WHERE id = 9')->execute();
+        $plugin->reindex(42);
+        self::assertSame(1, array_pop($this->recorder->items)->access);
+
+        // Editing a category in the form must also switch to the remaining published category.
+        $plugin->onFinderBeforeSave('com_jem.category', $category, false);
+        $category->published = -2;
+        $db->setQuery('UPDATE #__jem_categories SET published = -2 WHERE id = 9')->execute();
+        $plugin->onFinderAfterSave('com_jem.category', $category, false);
+        self::assertSame(2, array_pop($this->recorder->items)->access);
+        $plugin->onFinderBeforeSave('com_jem.category', $category, false);
+        $plugin->onFinderAfterSave('com_jem.category', $category, false);
+        self::assertSame([], $this->recorder->items);
+
+        $db->setQuery('DELETE FROM #__jem_cats_event_relations')->execute();
+        $plugin->reindex(42);
+        self::assertSame([42, 42, 42], $plugin->removed);
+        self::assertSame([], $this->recorder->items);
+    }
+
     /** @return Result A published event with restricted access, alias and category context. */
     private function event(): Result
     {
@@ -152,7 +284,7 @@ final class FinderCliContextTest extends TestCase
             'id' => 42, 'alias' => 'cli-probe', 'title' => 'CLI probe', 'article_id' => 0,
             'introtext' => 'Introduction', 'fulltext' => 'Body', 'params' => '{}', 'metadata' => '{}',
             'venue' => '', 'city' => '', 'countryname' => '', 'catslug' => '7:demo',
-            'state' => 1, 'cat_state' => 1, 'cat_access' => 2, 'access' => 3,
+            'state' => 1, 'cat_state' => 1, 'cat_access' => 1, 'access' => 3,
             'category' => 'Demo', 'language' => 'en-GB',
         ] as $key => $value) {
             $item->$key = $value;

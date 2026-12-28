@@ -631,7 +631,7 @@ class JemModelCategory extends AdminModel
         if (parent::publish($pks, $value)) {
             // Initialise variables.
             $dispatcher = JemFactory::getDispatcher();
-            $extension = Factory::getApplication()->input->getCmd('extension', '');
+            $extension = 'com_jem';
 
             // Include the content plugins for the change of category state
             // event.

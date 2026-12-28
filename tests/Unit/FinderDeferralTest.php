@@ -47,7 +47,7 @@ final class FinderDeferralTest extends TestCase
         $plugin->onFinderBeforeSave($context, $row, false);
         self::assertSame([], Adapter::$calls);
         JemFinderDeferral::end(true);
-        self::assertSame([['access', 10, 2], ['index', 10]], Adapter::$calls);
+        self::assertSame([['invalidate', [10]], ['index', 10]], Adapter::$calls);
         self::assertSame([], Factory::$messages);
         self::assertSame([], Log::$entries);
     }
@@ -133,7 +133,7 @@ final class FinderDeferralTest extends TestCase
         $this->saveNotification(10, 2, 'com_jem.editevent');
         $this->saveNotification(11, 1);
         JemFinderDeferral::end(true);
-        self::assertSame([['access', 10, 2], ['index', 10], ['index', 11]], Adapter::$calls);
+        self::assertSame([['invalidate', [10]], ['index', 10], ['index', 11]], Adapter::$calls);
     }
 
     /** Invalid IDs must not invoke an indexer inside a transaction. */
@@ -224,7 +224,7 @@ final class FinderDeferralTest extends TestCase
         $plugin->onFinderAfterSave('com_content.article', (object) ['id' => 10, 'access' => 1], false);
         $plugin->onFinderAfterSave('com_jem.category', (object) ['id' => 20, 'access' => 2], false);
         JemFinderDeferral::end(false);
-        self::assertSame([['category', 20]], Adapter::$calls);
+        self::assertSame([['category', [20]]], Adapter::$calls);
     }
 
     /** Check the owning model wires its queue around all transaction exit paths. */
