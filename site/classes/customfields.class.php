@@ -594,9 +594,9 @@ class JemCustomFields
         }
 
         $maxLength = self::getStorageLength($field);
-        if (strlen($value) > $maxLength) {
+        if (mb_strlen($value, 'UTF-8') > $maxLength) {
             $errors[] = Text::sprintf('COM_JEM_CUSTOM_FIELD_ERROR_TOO_LONG', $label, $maxLength);
-            return substr($value, 0, $maxLength);
+            return mb_substr($value, 0, $maxLength, 'UTF-8');
         }
 
         return $value;
