@@ -171,7 +171,7 @@ $wa->addInlineStyle($css);
                             <?php if ($showcalendar && $datemethod === 1) : ?>
                             <div class="date-box" style="--event-specific-color: <?php echo (isset($item->color) ? $item->color : $item->colorclass); ?>;">
                                 <div class="date-day"><?php echo $item->startdate['day']; ?></div>
-                                <div class="date-month"><?php echo substr($item->startdate['month'], 0, 3); ?></div>
+                                <div class="date-month"><?php echo mb_substr($item->startdate['month'], 0, 3, 'UTF-8'); ?></div>
                             </div>
                             <?php endif; ?>
                             <div class="date-time">
@@ -199,7 +199,7 @@ $wa->addInlineStyle($css);
 
                         <?php if ($params->get('showdesc', 1) == 1) : ?>
                             <div class="event-description">
-                                <?php echo strip_tags(substr($item->eventdescription, 0, 150)); ?>...
+                                <?php echo strip_tags($item->eventdescription); ?>
                             </div>
                         <?php endif; ?>
 
