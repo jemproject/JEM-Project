@@ -661,10 +661,10 @@ class PlgContentJemlistevents extends CMSPlugin
             if ($parameters['show_time'] !== 'off') {
                 $html .= '<td class="eventtime" data-label="' . Text::_('COM_JEM_STARTTIME') . '">';
                 if ($event->times) {
-                    $html .= JemOutput::formattime($event->times, $parameters['time_format']);
+                    $html .= JemOutput::formattime($event->times, $parameters['time_format'], empty($parameters['time_format']));
                 }
                 if ($event->endtimes && ($parameters['show_enddatetime'] !== 'off')) {
-                    $html .= ' - ' . JemOutput::formattime($event->endtimes, $parameters['time_format']);
+                    $html .= ' - ' . JemOutput::formattime($event->endtimes, $parameters['time_format'], empty($parameters['time_format']));
                 }
                 $html .= '</td>';
             }
@@ -676,6 +676,7 @@ class PlgContentJemlistevents extends CMSPlugin
                 'timeEnd' => $event->endtimes,
                 'dateFormat' => $parameters['date_format'],
                 'timeFormat' => $parameters['time_format'],
+                'addSuffix' => empty($parameters['time_format']),
                 'showTime' => $parameters['show_time'] !== 'off',
                 'showDayLink' => $parameters['show_date'] === 'link',
             ];
