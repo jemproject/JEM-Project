@@ -236,7 +236,7 @@ require_once JPATH_SITE . '/components/com_jem/helpers/calendardaylink.php';
                 $step = 100 / count($catcolor);
                 $gradientParts = [];
 
-                foreach ($catcolor as $i => $c) {
+                foreach (array_values($catcolor) as $i => $c) {
                     $start = $i * $step;
                     $end = ($i + 1) * $step;
                     $gradientParts[] = "$c $start% $end%";
