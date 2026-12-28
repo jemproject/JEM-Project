@@ -330,6 +330,11 @@ class JemViewEvent extends JemView
         $timeNow = time();
         $this->dateRegistationFrom    = JemHelper::getUtcTimestamp($item->registra_from ?? '');
         $this->dateRegistationUntil   = JemHelper::getUtcTimestamp($item->registra_until ?? '');
+        // A registration period cannot outlast the event's start, even without an explicit deadline.
+        $registrationStartLimit = JemHelper::getEventStartTimestamp($item);
+        if ($registrationStartLimit > 0 && (!$this->dateRegistationUntil || $this->dateRegistationUntil > $registrationStartLimit)) {
+            $this->dateRegistationUntil = $registrationStartLimit;
+        }
         $this->dateUnregistationUntil = JemHelper::getEventUnregistrationDeadline($item);
         $this->registrationStatusMessage = JemRegistrationAccessPolicy::eventStatusMessage($item);
         $this->registrationWindowState   = JemHelper::getEventRegistrationWindowState($item, $timeNow);

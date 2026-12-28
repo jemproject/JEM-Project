@@ -1543,7 +1543,7 @@ $renderVenueCompact = function ($venueaccess, $includeAddress = true) use ($para
                         if($showCancellationInfo && $this->dateUnregistationUntil && empty($this->cancellationDeadlineRendered)) {
                             echo "<br>" . ($this->allowAnnulation? Text::_('COM_JEM_EVENT_ANNULATION_NOTWILLBE_FROM') : Text::_('COM_JEM_EVENT_ANNULATION_ISNOT_FROM')) . ' ' . HTMLHelper::_('date', $this->dateUnregistationUntil, Text::_('DATE_FORMAT_LC2'));
                         }
-                    }else if($this->dateRegistationUntil !== false && $this->dateRegistationUntil < $timeNow) {
+                    } elseif ($this->dateRegistationUntil > 0 && $this->dateRegistationUntil <= $timeNow) {
                         echo Text::_('COM_JEM_EVENT_REGISTRATION_WAS_UNTIL') . ' ' . HTMLHelper::_('date', $this->dateRegistationUntil, Text::_('DATE_FORMAT_LC2'));
                         echo $this->loadTemplate('attendees');
 
