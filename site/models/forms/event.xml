@@ -325,6 +325,7 @@
     <fieldset name="image"
               label="COM_JEM_IMAGE"
     >
+        <field name="image_path" type="hidden" filter="unset" />
         <field name="datimage" type="imageselectevent"
             class="inputbox"
             size="40"
