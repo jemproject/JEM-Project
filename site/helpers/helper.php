@@ -3057,13 +3057,22 @@ class JemHelper
                 $start_day = mktime(1, 0, 0, $date_array["month"], $date_array["day"], $year);
                 break;
             case "6": // last day recurrence
-                $selected = $recurrence_row['recurrence_bylastday'];
-                $lastdays_names = array('L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7');
-                $lastday_number = array_search($selected, $lastdays_names);
-                $start_day = mktime(1, 0, 0, ($date_array["month"] + $recurrence_number), 1, $date_array["year"]); // Set day to 1 to avoid issues
-                $last_day_of_month = (int)date('t', $start_day);
-                $day_of_month = $last_day_of_month - $lastday_number;
-                $start_day = mktime(1, 0, 0, ($date_array["month"] + $recurrence_number), $day_of_month, $date_array["year"]);
+                $selected = array_map('trim', explode(',', (string) $recurrence_row['recurrence_bylastday']));
+                $offsets = array_keys(array_intersect(['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7'], $selected));
+                // Keep the legacy single-day interval. Multiple dates share the same active month.
+                $month = (int) $date_array['month'];
+                $year = (int) $date_array['year'];
+                if (count($offsets) > 1) {
+                    $lastDay = (int) date('t', $date_array['unixtime']);
+                    foreach (array_reverse($offsets) as $offset) {
+                        if ($lastDay - $offset > (int) $date_array['day']) {
+                            $start_day = mktime(1, 0, 0, $month, $lastDay - $offset, $year);
+                            break 2;
+                        }
+                    }
+                }
+                // Day zero of the following month is the last day of the target month.
+                $start_day = mktime(1, 0, 0, $month + (int) $recurrence_number + 1, -($offsets ? max($offsets) : 0), $year);
                 break;
         }
 
