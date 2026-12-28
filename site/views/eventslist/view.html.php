@@ -188,7 +188,7 @@ class JemViewEventslist extends JemView
         $permissions->canAddVenue = $user->can('add', 'venue');
 
         // add alternate feed link
-        $link = 'index.php?option=com_jem&view=eventslist&format=feed';
+        $link = 'index.php?option=com_jem&view=eventslist&format=feed' . ($task === 'archive' ? '&task=archive' : '');
         $attribs = ['type' => 'application/rss+xml', 'title' => 'RSS 2.0'];
         $document->addHeadLink(
             Route::_($link . '&type=rss'),

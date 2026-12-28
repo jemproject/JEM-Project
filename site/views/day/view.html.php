@@ -167,7 +167,7 @@ class JemViewDay extends JemView
         $permissions->canAddVenue = $user->can('add', 'venue');
 
         // add alternate feed link (w/o specific date)
-        $link    = 'index.php?option=com_jem&view=day&format=feed';
+        $link    = 'index.php?option=com_jem&view=day&format=feed' . '&id=' . str_replace('-', '', (string) $day);
         $attribs = array('type' => 'application/rss+xml', 'title' => 'RSS 2.0');
         $document->addHeadLink(Route::_($link.'&type=rss'), 'alternate', 'rel', $attribs);
         $attribs = array('type' => 'application/atom+xml', 'title' => 'Atom 1.0');
