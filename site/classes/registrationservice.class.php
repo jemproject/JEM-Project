@@ -247,6 +247,10 @@ final class JemRegistrationService
 
         $externalBooking = (!empty($options['deskWrite']) || !empty($options['guestVerifiedAt']))
             && $after->uid === null && !empty($after->guest_name);
+        if ($requiresActiveUser && $after->uid === null && JemRegistrationRebooking::isCancelledGuest($before)) {
+            JemRegistrationRebooking::assertNoTicketActivity($this->db, $before);
+            $externalBooking = true;
+        }
         if ($requiresActiveUser && !$externalBooking) {
             if (!empty($after->guest_email) && !empty($after->invitation_key)
                 && (!empty($options['invitationWrite']) || is_object($before))) {
@@ -678,7 +682,12 @@ final class JemRegistrationService
                 }
             }
         }
-        if ((!empty($options['deskWrite']) || !empty($options['guestVerifiedAt'])) && empty($input->uid) && !$before) {
+        $verifiedGuest = !empty($options['guestVerifiedAt']);
+        if ($verifiedGuest && $before && (!JemRegistrationRebooking::isCancelledGuest($before)
+            || $before->guest_email !== ($input->guest_email ?? null))) {
+            throw new DomainException('COM_JEM_GUEST_EXISTS');
+        }
+        if (((!empty($options['deskWrite']) && !$before) || $verifiedGuest) && empty($input->uid)) {
             $after->guest_name = trim((string) ($input->guest_name ?? ''));
             $after->guest_email = !empty($input->guest_email) ? trim((string) $input->guest_email) : null;
             if ($after->guest_name === '' || mb_strlen($after->guest_name) > 255
@@ -686,7 +695,7 @@ final class JemRegistrationService
                 throw new DomainException('COM_JEM_DESK_GUEST_INVALID');
             }
         }
-        if (!empty($options['guestVerifiedAt']) && !$before) {
+        if ($verifiedGuest) {
             if (empty($after->guest_email) || !empty($input->uid)) {
                 throw new DomainException('COM_JEM_GUEST_INVALID');
             }

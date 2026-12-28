@@ -256,7 +256,6 @@ final class JemGuestBooking
                 $options['seatSelection'] = $review['seats'];
                 $options['seatPriceSelection'] = $review['seat_prices'];
             }
-            $this->checkDuplicate($event, $pending['email']);
             $result = (new JemPricedRegistrationService($db))->confirm((int) $event->id, $review['selections'], $context,
                 $review['quote']['quote_fingerprint'], $pending['operation'], $data, $options,
                 function (object $row) use ($event, $guest, $pending, $operation): void {
@@ -264,7 +263,6 @@ final class JemGuestBooking
                     if (!$current->guestPriced || ($current->guestMode === 1 && (float) $row->grand_total !== 0.0)) {
                         throw new DomainException('COM_JEM_ORDER_REVIEW_CHANGED');
                     }
-                    $this->checkDuplicate($event, $pending['email'], (int) $row->id);
                     $this->link($operation, $row);
                 });
             return $result->after;
@@ -281,14 +279,15 @@ final class JemGuestBooking
             if ($fresh->registration_id) {
                 $row = $this->reservation($fresh);
             } else {
-                $this->checkDuplicate($current, $pending['email']);
+                $before = JemRegistrationRebooking::guestForUpdate($db, (int) $current->id, $pending['email']);
+                $options['requireNew'] = $before === null;
                 $checked = $this->review($current, $guest, $pending['input']);
                 $data['places'] = $checked['places'];
                 $options['capacityAllocations'] = $checked['areas'];
                 if ($checked['seats'] !== null) {
                     $options['seatSelection'] = $checked['seats'];
                 }
-                $row = (new JemRegistrationService($db))->saveLocked(null, $data, $options)->after;
+                $row = (new JemRegistrationService($db))->saveLocked($before, $data, $options)->after;
                 $this->link($fresh, $row);
             }
             $db->transactionCommit();
@@ -296,16 +295,6 @@ final class JemGuestBooking
         } catch (Throwable $failure) {
             $db->transactionRollback();
             throw $failure;
-        }
-    }
-
-    /** @param object $event Event. @param string $email Verified address. @param int $except New row in the same transaction. @return void Reject existing guest or account reservations. */
-    private function checkDuplicate(object $event, string $email, int $except = 0): void
-    {
-        if ($this->db->setQuery('SELECT r.id FROM #__jem_register r LEFT JOIN #__users u ON u.id=r.uid WHERE r.event='
-            . (int) $event->id . ' AND r.id<>' . $except . ' AND (r.guest_email=' . $this->db->quote($email)
-            . ' OR u.email=' . $this->db->quote($email) . ')')->loadResult()) {
-            throw new DomainException('COM_JEM_GUEST_EXISTS');
         }
     }
 

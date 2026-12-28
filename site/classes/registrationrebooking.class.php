@@ -11,6 +11,30 @@ final class JemRegistrationRebooking
 {
     public const LIMIT = 3;
 
+    /** Only an email-verified public booking can be restored without a Joomla account. */
+    public static function isCancelledGuest(?object $row): bool
+    {
+        return $row && (int) $row->status === -1 && empty($row->waiting) && $row->uid === null
+            && !empty($row->guest_verified_at) && !empty($row->guest_email) && !empty($row->guest_name)
+            && empty($row->invitation_key);
+    }
+
+    /** Resolve a freshly verified address while the free or priced booking owns the event lock. */
+    public static function guestForUpdate(object $db, int $eventId, string $email): ?object
+    {
+        $rows = $db->setQuery('SELECT r.* FROM #__jem_register r LEFT JOIN #__users u ON u.id=r.uid'
+            . ' WHERE r.event=' . $eventId . ' AND (r.guest_email=' . $db->quote($email)
+            . ' OR u.email=' . $db->quote($email) . ') FOR UPDATE')->loadObjectList();
+        if (!$rows) {
+            return null;
+        }
+        if (count($rows) !== 1 || !self::isCancelledGuest($rows[0])) {
+            throw new DomainException('COM_JEM_GUEST_EXISTS');
+        }
+
+        return $rows[0];
+    }
+
     /** A desk sale can reactivate an inactive response, never replace an active order or an invitation. */
     public static function assertDeskEligible(object $db, int $eventId, int $uid, ?object $row): void
     {
@@ -20,6 +44,12 @@ final class JemRegistrationRebooking
         if (self::cancellations($db, $eventId, $uid) >= self::LIMIT) {
             throw new DomainException('COM_JEM_DESK_REBOOKING_LIMIT');
         }
+        self::assertNoTicketActivity($db, $row);
+    }
+
+    /** Reactivation cannot reuse a payment, pending refund or admission. */
+    public static function assertNoTicketActivity(object $db, ?object $row): void
+    {
         if ($row && (in_array((string) $row->payment_state, ['paid', 'refund_pending'], true)
             || $db->setQuery('SELECT id FROM #__jem_ticket_operations WHERE registration_reference='
                 . $db->quote($row->reference) . ' LIMIT 1')->loadResult())) {

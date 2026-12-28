@@ -217,11 +217,11 @@ final class JemPricedRegistrationService
             && $options['expectedInventoryState'] !== $quote['inventory_state']) {
             throw new RuntimeException('COM_JEM_ORDER_REVIEW_CHANGED');
         }
-        $before = $this->loadRegistrationForUpdate(
-            (int) $quote['event_id'],
-            $context->userId(),
-            $context->excludedRegisterId()
-        );
+        $eventId = (int) $quote['event_id'];
+        $guestBooking = $context->isGuestBooking($eventId);
+        $before = $guestBooking
+            ? JemRegistrationRebooking::guestForUpdate($this->db, $eventId, $registrationData['guest_email'])
+            : $this->loadRegistrationForUpdate($eventId, $context->userId(), $context->excludedRegisterId());
         $oldStatus = is_object($before)
             ? JemRegistrationTransition::logicalStatus($before)
             : null;
@@ -233,7 +233,7 @@ final class JemPricedRegistrationService
             }
             JemRegistrationRebooking::assertDeskEligible($this->db, (int) $quote['event_id'], $context->userId(), $before);
         }
-        if ($context->excludedRegisterId() < 1 && is_object($before)) {
+        if (!$guestBooking && $context->excludedRegisterId() < 1 && is_object($before)) {
             throw new RuntimeException('The booking holder already has a registration for this event.', 1062);
         }
         if ($context->excludedRegisterId() > 0 && !is_object($before)) {
