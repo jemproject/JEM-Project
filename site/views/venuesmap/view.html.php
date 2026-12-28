@@ -112,7 +112,7 @@ class JemViewVenuesMap extends JemView
         });
         $cities = array_map(static fn ($city) => (object) ['city' => $city], $locationFilters['city_options']);
 
-        $categoryStartDate = $selectedCategoryId > 0 ? Factory::getDate()->format('Y-m-d') : null;
+        $categoryStartDate = $selectedCategoryId > 0 ? JemHelper::getJoomlaDate() : null;
         $venueslist = JemMapHelper::getVenues($params, $categoryStartDate, null, $selectedCategoryId, $selectedCountry, $selectedCity, $venueOrder, $locationFilters['county'], $locationFilters['region']);
 
         // Pagination over the filtered venueslist

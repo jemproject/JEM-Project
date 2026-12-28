@@ -68,7 +68,7 @@ final class CalendarArchiveContextTest extends TestCase
                     self::assertSame('20270115', $query['id'], $path);
                     self::assertSame('101', $query['Itemid'] ?? null, $path);
                     self::assertSame('default', $query['layout'] ?? null, $path);
-                    self::assertSame('0', $query['limitstart'] ?? null, $path);
+                    self::assertArrayNotHasKey('limitstart', $query, $path);
                     self::assertSame($task === 'archive' ? 'archive' : null, $query['task'] ?? null, $path);
                     [$key, $value] = match ($view) {
                         'category' => ['catid', '8'],
@@ -172,6 +172,8 @@ final class CalendarArchiveContextTest extends TestCase
                 $cardLayout = 'details';
                 $layoutToggleTarget = 'compact';
                 eval('use JemProject\\Tests\\AnnualCalendar\\Route;' . $code);
+                parse_str(parse_url(html_entity_decode($todayLink), PHP_URL_QUERY), $todayQuery);
+                self::assertSame('20261015', $todayQuery['id'], $template);
                 foreach ([$previousLink, $nextLink, $todayLink] as $link) {
                     parse_str(parse_url(html_entity_decode($link), PHP_URL_QUERY), $query);
                     self::assertSame($task === 'archive' ? 'archive' : null, $query['task'] ?? null);

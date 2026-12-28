@@ -188,7 +188,7 @@ $getEventBackgroundColor = static function ($row) use ($eventBackgroundMode, $cu
     return $getCategoryColor($row);
 };
 $useStrongVenueHeader = ($eventBackgroundMode === 'venue');
-$currentDate = new DateTimeImmutable($this->day ?? date('Y-m-d'));
+$currentDate = new DateTimeImmutable($this->day ?? JemHelper::getJoomlaDate());
 $projectedRows = array();
 foreach ($rows as $row) {
     foreach (JemDaySchedule::project($row, $currentDate->format('Y-m-d'), JemHelper::getEventTimeZoneName($row)) as $session) {
