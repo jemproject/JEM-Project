@@ -132,7 +132,7 @@ final class JemImportIcsHelper
                             $prop['raw'] = $parts[1];
                             $period['DTEND'] = [$prop];
                         }
-                        $span = self::duration($period, $date, false, $siteZone, $resolveZone);
+                        $span = self::duration($period, $date, false, $siteZone, $resolveZone, true);
                     }
                     $dates[self::key($date, $allDay)] = [$date, $span];
                     self::budget($visited);
@@ -389,16 +389,20 @@ final class JemImportIcsHelper
         return $allDay ? $date->format('Ymd') : $date->setTimezone(new DateTimeZone('UTC'))->format('Ymd\THis\Z');
     }
 
-    /** @param array $event Source event. @param DateTimeImmutable $start Source start. @param bool $allDay Date-only flag. @param DateTimeZone $zone Floating-time zone. @param callable $resolver Zone resolver. @return int|DateInterval Exact seconds or nominal duration. */
-    private static function duration(array $event, DateTimeImmutable $start, bool $allDay, DateTimeZone $zone, callable $resolver)
+    /** @param array $event Source event. @param DateTimeImmutable $start Source start. @param bool $allDay Date-only flag. @param DateTimeZone $zone Floating-time zone. @param callable $resolver Zone resolver. @param bool $period Require a positive RDATE period. @return int|DateInterval Exact seconds or nominal duration. */
+    private static function duration(array $event, DateTimeImmutable $start, bool $allDay, DateTimeZone $zone, callable $resolver, bool $period = false)
     {
         if (isset($event['DTEND'], $event['DURATION'])) {
             self::fail('COM_JEM_IMPORT_ICS_INVALID_DATE');
         }
         if (isset($event['DTEND'])) {
             [$end, $dateOnly] = self::date($event['DTEND'][0], $zone, $resolver);
-            if ($dateOnly !== $allDay || $end <= $start) {
+            if ($dateOnly !== $allDay || $end < $start || ($period && $end == $start)) {
                 self::fail('COM_JEM_IMPORT_ICS_INVALID_DATE');
+            }
+            // Treat a redundant DTEND on a VEVENT like an omitted end.
+            if ($end == $start) {
+                return $allDay ? new DateInterval('P1D') : 0;
             }
             return $allDay ? $start->diff($end) : $end->getTimestamp() - $start->getTimestamp();
         }
