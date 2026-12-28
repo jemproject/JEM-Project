@@ -242,7 +242,7 @@ $renderTimelineImage = static function ($row, $source, $alternativeText, $showSt
 };
 
 $truncateText = static function ($text, $limit) {
-    $text = trim(preg_replace('/\s+/', ' ', strip_tags((string) $text)));
+    $text = JemOutput::descriptionText((string) $text);
     $limit = max(0, (int) $limit);
     $length = function_exists('mb_strlen') ? mb_strlen($text) : strlen($text);
 
@@ -1563,7 +1563,7 @@ document.addEventListener('keydown', function (event) {
                                         $introOutput .= ' <a class="jem-day-timeline-readmore' . ($readmoreStyle === 'button' ? ' jem-day-timeline-readmore-button' : '') . '" href="' . $eventUrl . '">' . Text::_('COM_JEM_TIMELINE_READ_MORE') . '</a>';
                                     }
                                 }
-                                $detailsDescription = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($row->introtext ?? ''))));
+                                $detailsDescription = JemOutput::descriptionText((string) ($row->introtext ?? ''));
                                 ?>
                                 <div class="jem-day-timeline-card jem-day-timeline-all-day-card is-clickable" data-href="<?php echo $eventUrl; ?>" role="link" tabindex="0" style="--jem-timeline-accent: <?php echo $this->escape($accentColor); ?>; --jem-timeline-card-background: <?php echo $this->escape($cardBackgroundColor); ?>; --jem-timeline-card-color: <?php echo $this->escape($cardTextColor); ?>; --jem-timeline-card-link-color: <?php echo $this->escape($cardLinkColor); ?>;">
                                     <div class="jem-day-timeline-card-inner<?php echo $hasMedia ? ' has-media' : ''; ?><?php echo $hasLeadingMedia ? ' has-leading-media' : ''; ?><?php echo $hasTrailingMedia ? ' has-venue-media' : ''; ?>">
@@ -1786,7 +1786,7 @@ document.addEventListener('keydown', function (event) {
                             $introOutput .= ' <a class="jem-day-timeline-readmore' . ($readmoreStyle === 'button' ? ' jem-day-timeline-readmore-button' : '') . '" href="' . $eventUrl . '">' . Text::_('COM_JEM_TIMELINE_READ_MORE') . '</a>';
                         }
                     }
-                    $detailsDescription = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($row->introtext ?? ''))));
+                    $detailsDescription = JemOutput::descriptionText((string) ($row->introtext ?? ''));
                     $timelineEventIndex++;
                     $timelineEventSide = ($timelineSide === 'left' || ($timelineSide === 'alternate' && ($timelineEventIndex % 2) === 0)) ? 'left' : 'right';
                     ?>

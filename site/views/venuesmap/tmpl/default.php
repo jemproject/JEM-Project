@@ -256,7 +256,7 @@ if (!function_exists('jem_venuesmap_link_url')) {
 if (!function_exists('jem_venuesmap_clean_text')) {
     function jem_venuesmap_clean_text($text, $limit = 260)
     {
-        $text = trim(preg_replace('/\s+/', ' ', strip_tags((string) $text)));
+        $text = JemOutput::descriptionText((string) $text);
 
         if ($text === '' || $text === '<br>') {
             return '';

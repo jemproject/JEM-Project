@@ -1042,7 +1042,7 @@ class JemPdfView
         }
 
         $intro = '';
-        $detailsDescription = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($row->introtext ?? ''))));
+        $detailsDescription = JemOutput::descriptionText((string) ($row->introtext ?? ''));
         if ($showIntro && $introLimit > 0) {
             $introData = self::truncatePlainText((string) ($row->introtext ?? ''), $introLimit);
             $text = (string) $introData['text'];
@@ -1442,7 +1442,7 @@ class JemPdfView
 
     private static function truncatePlainText(string $text, int $limit): array
     {
-        $text = trim(preg_replace('/\s+/', ' ', strip_tags($text)));
+        $text = JemOutput::descriptionText($text);
 
         if ($text === '' || $limit <= 0) {
             return array('text' => $text, 'truncated' => false);

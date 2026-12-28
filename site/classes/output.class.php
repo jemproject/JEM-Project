@@ -34,6 +34,15 @@ require_once __DIR__ . '/ticketavailability.class.php';
  */
 class JemOutput
 {
+    /** Convert a rich description to plain text before truncation and output escaping. */
+    public static function descriptionText(string $html): string
+    {
+        $text = preg_replace('~</?(?:p|div|br|li|h[1-6]|tr|td|th)\b[^>]*>~i', ' ', $html);
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+    }
+
     /** Explicit event programme; legacy records keep their existing detail markup. */
     public static function formatEventSchedule($event)
     {
