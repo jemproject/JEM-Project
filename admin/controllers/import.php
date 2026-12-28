@@ -4252,7 +4252,7 @@ class JemControllerImport extends BaseController
                 '',
                 $metadata,
                 (int) $options['published'],
-                (string) $options['publish_up'],
+                $this->externalPublishUpUtc((string) $options['publish_up']),
                 !empty($options['type_id']) ? (int) $options['type_id'] : null,
                 !empty($options['locid']) ? (int) $options['locid'] : null,
                 (string) $options['language'],
@@ -5465,7 +5465,7 @@ class JemControllerImport extends BaseController
             'fulltext' => (string) ($data['fulltext'] ?? ''),
             'metadata' => (string) ($data['metadata'] ?? '{}'),
             'published' => array_key_exists('published', $data) ? (int) $data['published'] : (int) $options['published'],
-            'publish_up' => (string) ($data['publish_up'] ?? $options['publish_up']),
+            'publish_up' => (string) ($data['publish_up'] ?? $this->externalPublishUpUtc((string) $options['publish_up'])),
             'type_id' => array_key_exists('type_id', $data) ? (int) $data['type_id'] : (!empty($options['type_id']) ? (int) $options['type_id'] : null),
             'locid' => $this->resolveExternalVenueId($data, $options['locid'] ?? 0, $notes, $valid),
             'language' => (string) ($data['language'] ?? $options['language']),
@@ -5713,12 +5713,24 @@ class JemControllerImport extends BaseController
         return array('date' => $date, 'time' => $time, 'valid' => true);
     }
 
+    /** Convert the site's preview value once, when building the event record. */
+    protected function externalPublishUpUtc(string $value): string
+    {
+        if ($value === '') {
+            return '';
+        }
+
+        $zone = new DateTimeZone(Factory::getApplication()->get('offset', 'UTC'));
+
+        return (new DateTimeImmutable($value, $zone))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+    }
+
     protected function normaliseExternalPublishUp($value)
     {
         $value = trim((string) $value);
         $timestamp = $value !== '' ? strtotime($value) : false;
 
-        return $timestamp ? date('Y-m-d H:i:s', $timestamp) : Factory::getDate()->toSql();
+        return $timestamp ? date('Y-m-d H:i:s', $timestamp) : (new DateTimeImmutable('now', new DateTimeZone(Factory::getApplication()->get('offset', 'UTC'))))->format('Y-m-d H:i:s');
     }
 
     protected function resolveSpecialDaysImportType($value)
