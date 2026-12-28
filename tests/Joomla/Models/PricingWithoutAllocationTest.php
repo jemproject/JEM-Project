@@ -77,7 +77,7 @@ final class PricingWithoutAllocationTest extends TestCase
     public static function preservedPolicies(): iterable
     {
         foreach (['edit_preserves_prices', 'country_precedence_and_snapshot', 'mixed_area_booking',
-            'copy_without_venue', 'remove_unbooked_allocation', 'single_area_auto_assignment'] as $case) {
+            'copy_multiple_areas', 'copy_without_venue', 'remove_unbooked_allocation', 'single_area_auto_assignment'] as $case) {
             yield $case => [$case];
         }
     }

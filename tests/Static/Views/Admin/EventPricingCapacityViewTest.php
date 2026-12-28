@@ -6,6 +6,15 @@ use PHPUnit\Framework\TestCase;
 
 final class EventPricingCapacityViewTest extends TestCase
 {
+    public function testCopyUsesOriginalEventAfterJoomlaClearsFormId(): void
+    {
+        $model = $this->read('/admin/models/event.php');
+        self::assertMatchesRegularExpression(
+            '/prepareCopiedPriceRows\([^;]*\$jinput->getInt\(\'id\'/',
+            $model
+        );
+    }
+
     public function testVenueEditorExposesResponsiveMultiSpaceProfilesTab(): void
     {
         $edit = $this->read('/admin/views/venue/tmpl/edit.php');

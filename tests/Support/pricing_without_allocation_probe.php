@@ -67,7 +67,7 @@ try {
         public function get($key, $default=null): mixed { return $default; }
     };
     $install = file_get_contents($source . '/admin/sql/install.mysql.utf8.sql');
-    preg_match_all('/CREATE TABLE IF NOT EXISTS `#__jem_[^`]+`.*?ENGINE=InnoDB;/s', $install, $schemas);
+    preg_match_all('/CREATE TABLE IF NOT EXISTS `#__jem_[^`]+`.*?ENGINE=InnoDB[^;]*;/s', $install, $schemas);
     foreach ($schemas[0] as $schema) { $db->setQuery($schema)->execute(); }
     foreach (['users','usergroups','viewlevels','user_usergroup_map'] as $table) {
         $db->setQuery('CREATE TABLE t_' . $table . ' LIKE ' . $db->quoteName($config->db) . '.' . $db->quoteName($config->dbprefix . $table))->execute();
@@ -227,6 +227,38 @@ try {
     $allocations=$db->setQuery('SELECT * FROM #__jem_register_capacity_allocations WHERE register_id='.(int)$saved->after->id)->loadAssocList();
     check2490(count($allocations)===2 && array_sum(array_column($allocations,'quantity'))===2,'Commercial/physical area quantities differ');
     $results['mixed_area_booking']=['passed'=>true,'amount'=>$quote['grand_total']];
+
+    // Older sample events store area codes without the room prefix. Copy a
+    // booked two-area event with both numeric and editor-selected references.
+    $fixture = $fixtures['custom_areas_multiple'];
+    $sourceId = $fixture['id'];
+    $db->setQuery("UPDATE #__jem_capacity_pools SET code = SUBSTRING_INDEX(code, '__', -1) WHERE event_id = " . $sourceId)->execute();
+    $copy = $fixture['data'];
+    $copy['dates'] = '2030-01-02';
+    $rows = JemEventPricingCapacityService::prepareCopiedPriceRows($fixture['prices'], $sourceId);
+    check2490(array_column($rows, 'id') === [0, 0], 'Copied price IDs were not reset');
+    check2490(array_column($rows, 'capacity_pool_id') === ['source:room__front', 'source:room__back'], 'Wrong physical area');
+    $rows[0] = $fixture['prices'][0];
+    $copy['event_prices'] = JemEventPricingCapacityService::prepareCopiedPriceRows($rows, $sourceId);
+    $context = JemEventPricingCapacityService::prepareEventData($copy, 0);
+    $event = (object) $copy;
+    $db->insertObject('#__jem_events', $event, 'id');
+    $copyId = (int) $event->id;
+    JemEventPricingCapacityService::saveChildren($copyId, $context);
+    $copied = $db->setQuery(
+        'SELECT p.code, t.amount FROM #__jem_event_prices t'
+        . ' JOIN #__jem_capacity_pools p ON p.id = t.capacity_pool_id AND p.event_id = t.event_id'
+        . ' WHERE t.event_id = ' . $copyId . ' ORDER BY t.id'
+    )->loadAssocList();
+    check2490(array_column($copied, 'amount', 'code') === ['room__front' => '12.50', 'room__back' => '6.00'], 'Copy changed area prices');
+    check2490(!(int) $db->setQuery('SELECT COUNT(*) FROM #__jem_register WHERE event = ' . $copyId)->loadResult(), 'Copy inherited bookings');
+    try {
+        JemEventPricingCapacityService::prepareCopiedPriceRows($fixture['prices'], $fixtures['custom_areas_single']['id']);
+        throw new RuntimeException('Foreign capacity pool accepted on copy');
+    } catch (InvalidArgumentException $exception) {
+        check2490($exception->getMessage() === Joomla\CMS\Language\Text::_('COM_JEM_EVENT_PRICING_ERROR_PRICE_POOL'), 'Wrong pool error');
+    }
+    $results['copy_multiple_areas'] = ['passed' => true];
 
     // Copy has its own prices, without creating a fictitious venue or capacity pool.
     $fixture=$fixtures['no_venue_multiple'];

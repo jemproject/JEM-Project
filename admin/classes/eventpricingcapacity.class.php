@@ -148,16 +148,38 @@ class JemEventPricingCapacityService
      */
     public static function prepareCopiedPriceRows(array $rows, int $sourceEventId): array
     {
-        $poolCodes = array_column(self::loadPoolRows($sourceEventId), 'code', 'id');
+        $pools = self::loadPoolRows($sourceEventId);
+        $poolCodes = array();
+        if ($pools) {
+            // Older events can store short codes. A new copy rebuilds space-qualified
+            // codes, so match the physical area (or the layout for a whole room).
+            $event = self::loadEventPricingRow($sourceEventId);
+            $snapshot = self::decodeSnapshot($event['venue_snapshot'] ?? '');
+            $codesBySource = array();
+            foreach (self::buildPoolRowsFromSnapshot($snapshot) as $source) {
+                $codesBySource[self::poolSourceKey($source)] = $source['code'];
+            }
+            foreach ($pools as $pool) {
+                $poolCodes[(int) $pool['id']] = $codesBySource[self::poolSourceKey($pool)] ?? $pool['code'];
+            }
+        }
+
         foreach ($rows as &$row) {
             if (!is_array($row)) {
                 continue;
             }
-            $poolId = (int) ($row['capacity_pool_id'] ?? 0);
             $row['id'] = 0;
-            $row['capacity_pool_id'] = $poolId > 0 && isset($poolCodes[$poolId])
-                ? 'source:' . (string) $poolCodes[$poolId]
-                : null;
+            $reference = trim((string) ($row['capacity_pool_id'] ?? ''));
+            if (str_starts_with($reference, 'source:')) {
+                // The editor already selected a code. Validate it against the new pools as usual.
+                continue;
+            }
+
+            $poolId = self::normaliseNullableId($reference);
+            if ($poolId !== null && !isset($poolCodes[$poolId])) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_PRICING_ERROR_PRICE_POOL'));
+            }
+            $row['capacity_pool_id'] = $poolId === null ? null : 'source:' . $poolCodes[$poolId];
         }
         unset($row);
 

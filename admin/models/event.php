@@ -1519,14 +1519,15 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 return false;
             }
 
-            if ($task === 'save2copy') {
-                $data['event_prices'] = JemEventPricingCapacityService::prepareCopiedPriceRows(
-                    (array) ($data['event_prices'] ?? array()),
-                    (int) ($data['id'] ?? 0)
-                );
-            }
-
             try {
+                if ($task === 'save2copy') {
+                    // Joomla resets the form ID to zero before saving the copy.
+                    $data['event_prices'] = JemEventPricingCapacityService::prepareCopiedPriceRows(
+                        (array) ($data['event_prices'] ?? array()),
+                        $jinput->getInt('id', (int) ($data['id'] ?? 0))
+                    );
+                }
+
                 $pricingContext = JemEventPricingCapacityService::prepareEventData(
                     $data,
                     $task === 'save2copy' ? 0 : (int) ($data['id'] ?? 0)
