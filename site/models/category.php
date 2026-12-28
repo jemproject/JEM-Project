@@ -259,7 +259,10 @@ class JemModelCategory extends JemModelEventslist
         // Create a new query object.
         $query = parent::getListQuery();
 
-        // here we can extend the query of the Eventslist model
+        // Undated events cannot be serialised and must not consume the iCal limit.
+        if ($this->getState('filter.opendates') === 0) {
+            $query->where('a.dates IS NOT NULL');
+        }
         return $query;
     }
 

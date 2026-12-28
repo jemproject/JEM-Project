@@ -86,6 +86,10 @@ class JemViewCategory extends HtmlView
         if ($settings2->get('global_show_ical_icon','0')==1) {
             $categoryModel = $this->getModel('Category');
             $categoryModel->setId($catid);
+            // Populate request defaults before applying the ID resolved from the menu.
+            $categoryModel->getState();
+            $categoryModel->setState('category.id', $catid);
+            $categoryModel->setState('filter.req_catid', $catid);
             $categoryItem = $categoryModel->getCategory();
 
             if (empty($categoryItem)) {
@@ -96,13 +100,18 @@ class JemViewCategory extends HtmlView
                 return;
             }
 
-            // Get data from the model
-            $model = $this->getModel('CategoryCal');
-            $model->setId($catid);
-            $model->setDate(sprintf('%04d-%02d-01', $year, $month));
+            // Only calendar links request a month. List exports keep the category filters.
+            $model = $categoryModel;
+            if ($jinput->exists('yearID') || $jinput->exists('monthID')) {
+                $model = $this->getModel('CategoryCal');
+                $model->setId($catid);
+                $model->setDate(sprintf('%04d-%02d-01', $year, $month));
+            } else {
+                $model->setState('filter.opendates', 0);
+            }
             $model->getState();
-            $model->setState('list.start',0);
-            $model->setState('list.limit',$settings->ical_max_items);
+            $model->setState('list.start', 0);
+            $model->setState('list.limit', $settings->ical_max_items);
             $model->setState('filter.calendar_multiday', false);
 
             $rows = $model->getItems();
