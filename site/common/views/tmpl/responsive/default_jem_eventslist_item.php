@@ -173,7 +173,7 @@ $detailsClickable = (int) $jemsettings->showdetails === 1
 
             <?php if ($itemDisplay['category']) : ?>
                 <?php $categoryList = JemOutput::getCategoryList($row->categories, $jemsettings->catlinklist); ?>
-                <div class="jem-event-info" title="<?php echo $escape(Text::_('COM_JEM_TABLE_CATEGORY') . ': ' . strip_tags(implode(', ', $categoryList))); ?>">
+                <div class="jem-event-info" title="<?php echo $escape(Text::_('COM_JEM_TABLE_CATEGORY') . ': ' . implode(', ', array_column($row->categories, 'catname'))); ?>">
                     <?php echo $showIconsInEventData ? '<i class="fa fa-tag" aria-hidden="true"></i>' : ''; ?>
                     <?php echo implode(', ', $categoryList); ?>
                 </div>

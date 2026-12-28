@@ -55,6 +55,25 @@ final class SourceAndCategoryOutputSecurityTest extends TestCase
         self::assertStringNotContainsString('= $category->catname;', $method);
     }
 
+    public function testCategoryTextIsEscapedOnlyAtTheHtmlBoundary(): void
+    {
+        $names = "implode(', ', array_column(\$row->categories, 'catname'))";
+        $list = $this->read('/site/common/views/tmpl/responsive/default_jem_eventslist_item.php');
+        self::assertStringContainsString("\$escape(Text::_('COM_JEM_TABLE_CATEGORY') . ': ' . " . $names . ')', $list);
+
+        foreach (['timeline.php', 'responsive/timeline.php', 'timetable.php'] as $layout) {
+            $template = $this->read('/site/views/day/tmpl/' . $layout);
+            self::assertStringContainsString('$categories = trim(' . $names . ');', $template, $layout);
+            self::assertStringContainsString('$parts[] = $this->escape($categories);', $template, $layout);
+        }
+
+        // Joomla's head renderer escapes both keywords and descriptions.
+        $keywords = $this->method($this->read('/site/views/event/view.html.php'), 'keyword_switcher');
+        self::assertStringContainsString('$category->catname', $keywords);
+        self::assertStringNotContainsString('$this->escape($category->catname)', $keywords);
+        self::assertStringNotContainsString('array_filter($catnames)', $keywords);
+    }
+
     public function testOtherCategoryMarkupEscapesNamesAtItsHtmlSinks(): void
     {
         $output = $this->read('/site/classes/output.class.php');
