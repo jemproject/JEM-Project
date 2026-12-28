@@ -173,6 +173,6 @@ class JemModelEventsblog extends JemModelEventslist
                 break;
         }
 
-        return array($start->format('Y-m-d'), $end->format('Y-m-d'));
+        return array($start->format('Y-m-d', true), $end->format('Y-m-d', true));
     }
 }

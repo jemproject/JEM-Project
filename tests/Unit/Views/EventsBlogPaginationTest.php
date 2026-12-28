@@ -125,6 +125,18 @@ final class EventsBlogPaginationTest extends TestCase
         self::assertSame('ASC', $state['list.direction']);
     }
 
+    /** Check the weekend and week across the year boundary. */
+    public function testPeriodsKeepTheLocalCalendarDate(): void
+    {
+        $bounds = new ReflectionMethod(Model::class, 'getPeriodBounds');
+        $model = (new ReflectionClass(Model::class))->newInstanceWithoutConstructor();
+        foreach (['Europe/Amsterdam', 'Asia/Tokyo', 'America/New_York', 'UTC'] as $zone) {
+            self::assertSame(['2026-12-29', '2026-12-29'], $bounds->invoke($model, 'tomorrow', $zone));
+            self::assertSame(['2027-01-02', '2027-01-03'], $bounds->invoke($model, 'weekend', $zone));
+            self::assertSame(['2027-01-04', '2027-01-10'], $bounds->invoke($model, 'next-week', $zone));
+        }
+    }
+
     /** @return void The menu field and model agree on the default and existing supported range. */
     public function testMenuFieldDeclaresDefaultAndBounds(): void
     {

@@ -41,7 +41,7 @@ class JemModelTypeevents extends JemModelEventslist
         $this->setState('filter.show_archived_events', 0);
 
         $db        = Factory::getContainer()->get('DatabaseDriver');
-        $today     = (new Date('now', $app->get('offset')))->format('Y-m-d');
+        $today     = (new Date('now', $app->get('offset')))->format('Y-m-d', true);
         $dateWhere = 'COALESCE(a.enddates, a.dates) >= ' . $db->quote($today);
 
         $this->setState('filter.calendar_from', $dateWhere);
