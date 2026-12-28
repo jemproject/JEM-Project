@@ -136,7 +136,7 @@ abstract class JemUserAbstract extends User
 
         $query = 'SELECT gr.id' . ' FROM #__jem_groups AS gr'
             . ' LEFT JOIN #__jem_groupmembers AS g ON g.group_id = gr.id'
-            . ' WHERE g.member = ' . (int)$this->id
+            . ' WHERE gr.published = 1 AND g.member = ' . (int)$this->id
             . ' AND ' . $db->quoteName('gr.' . $action . 'event') . ' = 1 '
             . ' AND g.member NOT LIKE 0';
         $db->setQuery($query);
@@ -198,7 +198,7 @@ abstract class JemUserAbstract extends User
             . ' FROM #__jem_groups AS gr'
             . ' LEFT JOIN #__jem_groupmembers AS g ON g.group_id = gr.id'
             . ' AND '.$db->quoteName('gr.'.$action.'venue').' = 1 '
-            . ' WHERE g.member = ' . (int)$this->id
+            . ' WHERE gr.published = 1 AND g.member = ' . (int)$this->id
             . ' AND g.member NOT LIKE 0';
         ;
         $db->setQuery($query);
@@ -239,7 +239,7 @@ abstract class JemUserAbstract extends User
         $query = 'SELECT gr.*'
             . ' FROM #__jem_groups AS gr'
             . ' LEFT JOIN #__jem_groupmembers AS gm ON gm.group_id = gr.id'
-            . ' WHERE gm.member = '. $userId . $field
+            . ' WHERE gr.published = 1 AND gm.member = '. $userId . $field
             . ' GROUP BY gr.id';
         $db->setQuery($query);
 
