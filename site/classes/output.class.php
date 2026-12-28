@@ -2566,7 +2566,7 @@ static public function lightbox() {
 
             if ($thumbPath !== '' && is_file(JPATH_SITE . '/' . $thumbPath)) {
                 // if "Enable Pop Up Thumbnail" is disabled
-                if (($settings->gddisabled == 0) && ($settings->lightbox == 0))    {
+                if ($settings->gddisabled == 0) {
                     $icon = '<img src="'.$uri->base().$image['thumb'].'" width="'.$thumbwidth.'" height="'.$thumbheight.'" alt="'.$info.'" title="'.$info.'" />';
                     $output = '<div class="flyerimage">'.$icon.'</div>';
                 }
