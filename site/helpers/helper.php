@@ -1870,6 +1870,41 @@ class JemHelper
     }
 
     /**
+     * Build an ASCII copy for URL validation without changing existing escapes or delimiters.
+     */
+    public static function encodeWebUrl(string $url): string
+    {
+        if (!preg_match('/[\x80-\xff]/', $url) || !preg_match('~^https?://~i', $url)) {
+            return $url;
+        }
+
+        $host = parse_url($url, PHP_URL_HOST);
+        if (!$host || !mb_check_encoding($url, 'UTF-8')) {
+            return '';
+        }
+
+        if (preg_match('/[\x80-\xff]/', $host)) {
+            if (!function_exists('idn_to_ascii')) {
+                return '';
+            }
+
+            $ascii = idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
+            if ($ascii === false) {
+                return '';
+            }
+
+            // Only replace the host in the authority, never the same text in a path or query.
+            $pattern = '~^https?://(?:[^/?#@]*@)?\K' . preg_quote($host, '~') . '(?=[:/?#]|$)~i';
+            $url = preg_replace($pattern, $ascii, $url, 1, $count);
+            if (!$count) {
+                return '';
+            }
+        }
+
+        return preg_replace_callback('/[\x80-\xff]+/', static fn ($match) => rawurlencode($match[0]), $url);
+    }
+
+    /**
      * Sanitize an online meeting URL.
      *
      * @param   string  $url  URL to check.
@@ -1889,7 +1924,7 @@ class JemHelper
             return '';
         }
 
-        return filter_var($url, FILTER_VALIDATE_URL) ? $url : '';
+        return filter_var(self::encodeWebUrl($url), FILTER_VALIDATE_URL) ? $url : '';
     }
 
     /**
