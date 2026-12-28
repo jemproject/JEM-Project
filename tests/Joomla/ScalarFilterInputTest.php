@@ -107,6 +107,45 @@ final class ScalarFilterInputTest extends TestCase
         self::assertSame($default, JemFilterInput::read($app->input, 'field', $default, $type));
     }
 
+    #[DataProvider('channels')]
+    public function testSearchTrimsOnlyOuterWhitespaceBeforeSaving(string $channel): void
+    {
+        $app = new FilterApplication();
+        $key = 'com_jem.eventslist.101.filter_search';
+        foreach ([
+            ['Night ', 'Night'],
+            [' Paris', 'Paris'],
+            [" \tMálaga  O'Brien & Jazz  ", "Málaga  O'Brien & Jazz"],
+            [' 0 ', '0'],
+            ['   ', ''],
+        ] as [$input, $expected]) {
+            $app->input = $this->input(['filter_search' => $input], $channel);
+            self::assertSame($expected, JemFilterInput::state($app, $key, 'filter_search'));
+            self::assertSame($expected, $app->writes[array_key_last($app->writes)]);
+            self::assertSame($expected, $app->getUserState($key, ''));
+        }
+
+        $app->input = $this->input(['filter_city' => ' Paris '], $channel);
+        self::assertSame(' Paris ', JemFilterInput::state($app, 'menu.filter_city', 'filter_city'));
+    }
+
+    public function testSavedSearchAndNestedFiltersUseTheSameTextForPagination(): void
+    {
+        $app = new FilterApplication();
+        $key = 'com_jem.eventslist.101.filter_search';
+        $app->setUserState($key, ' Night ');
+        foreach ([[], ['filter_search' => ['bad']], ['filter' => ['search' => 'Night ']]] as $request) {
+            $app->input = new Input($request + ['limitstart' => 20]);
+            self::assertSame('Night', JemFilterInput::state($app, $key, 'filter_search', '', 'string', true));
+            self::assertSame('Night', $app->getUserState($key));
+            self::assertSame(20, $app->input->getInt('limitstart'));
+        }
+
+        $app->input = new Input(['filter_search' => '  ', 'limitstart' => 20]);
+        self::assertSame('', JemFilterInput::state($app, $key, 'filter_search', '', 'string', true));
+        self::assertSame(0, $app->input->getInt('limitstart'));
+    }
+
     public function testNestedFiltersAndPaginationRemainCompatibleWithListModel(): void
     {
         $app = new FilterApplication();
@@ -144,7 +183,7 @@ final class ScalarFilterInputTest extends TestCase
         self::assertSame(1, preg_match('/\$search\s*=\s*(JemFilterInput::state\([^;]+);/', $source, $matches));
         $read = eval('return static function ($app, $itemid) { return \\' . $matches[1] . '; };');
         $app = new FilterApplication();
-        foreach ([['valid', 'valid'], [['bad'], 'valid'], [null, 'valid'], ['', '']] as [$value, $expected]) {
+        foreach ([[' valid ', 'valid'], [['bad'], 'valid'], [null, 'valid'], ['   ', ''], ['valid', 'valid'], ['', '']] as [$value, $expected]) {
             $app->input = new Input($value === null ? [] : ['filter_search' => $value]);
             self::assertSame($expected, $read($app, '101'));
         }
