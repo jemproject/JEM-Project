@@ -1096,6 +1096,19 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $db->transactionRollback();
             throw $error;
         }
+        // Rebuild pending snapshots only after the reviewed event has been committed.
+        if (array_intersect(['dates', 'times', 'event_status'], array_keys($changes))) {
+            try {
+                (new JemReminderService($db))->syncEvent($id, true);
+            } catch (Throwable $error) {
+                try {
+                    Log::add('ICS event ' . $id . ' saved, reminder refresh failed: ' . $error->getMessage(),
+                        Log::WARNING, 'com_jem.import');
+                } catch (Throwable $ignored) {
+                    // Logging must not interrupt the remaining post-save work.
+                }
+            }
+        }
         // Finder can implicitly commit SQL: notify it only after the event transaction has completed.
         try {
             PluginHelper::importPlugin('finder');
