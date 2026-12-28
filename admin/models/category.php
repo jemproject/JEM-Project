@@ -699,7 +699,7 @@ class JemModelCategory extends AdminModel
      * move to Candelete function
      *
      * @access public
-     * @return string $msg
+     * @return string|false Success message or false on failure.
      */
     public function delete(&$cids)
     {
@@ -771,8 +771,9 @@ class JemModelCategory extends AdminModel
 
         if (count($err)) {
             $cids = implode(', ', $err);
-            $msg = Text::sprintf('COM_JEM_EVENT_ASSIGNED_CATEGORY', $cids);
-            return $msg;
+            $this->setError(Text::sprintf('COM_JEM_EVENT_ASSIGNED_CATEGORY', $cids));
+
+            return false;
         }
         else {
             $total = count($cid);
