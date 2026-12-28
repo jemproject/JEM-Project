@@ -368,14 +368,16 @@ final class CategoryEditPolicyTest extends TestCase
         self::assertSame(3, (int) $this->row(4)->parent_id);
     }
 
-    public function testAssignedDescendantPreventsDeletionOfItsParent(): void
+    public function testAssignedCategoryReportsAnErrorAndPreventsPartialDeletion(): void
     {
         $this->db->setQuery('CREATE TABLE t_jem_cats_event_relations (catid INTEGER)')->execute();
         $this->db->setQuery('INSERT INTO t_jem_cats_event_relations VALUES (4)')->execute();
         $this->user->grants['com_jem'][] = 'core.admin';
-        $ids = [2, 3];
-        self::assertSame('COM_JEM_EVENT_ASSIGNED_CATEGORY', $this->model->delete($ids));
-        self::assertSame(6, (int) $this->db->setQuery('SELECT COUNT(*) FROM t_jem_categories')->loadResult());
+        foreach ([[4], [2, 3], [4, 6]] as $ids) {
+            self::assertFalse($this->model->delete($ids));
+            self::assertSame('COM_JEM_EVENT_ASSIGNED_CATEGORY', $this->model->getError());
+            self::assertSame(6, (int) $this->db->setQuery('SELECT COUNT(*) FROM t_jem_categories')->loadResult());
+        }
     }
 
     public function testBatchCopyUsesJemTreeAndMapsOnlySelectedIds(): void
