@@ -19,6 +19,9 @@ require_once __DIR__ . '/eventslist.php';
  */
 class JemModelVenues extends JemModelEventslist
 {
+    /** Category filter shared by published and archived counts for this model instance. */
+    private ?array $assignedCategoryIds = null;
+
     /**
      * Method to auto-populate the model state.
      */
@@ -228,7 +231,7 @@ class JemModelVenues extends JemModelEventslist
         ### FILTER - BYCAT ##
         #####################
 
-        $cats = $this->getCategories('all');
+        $cats = $this->assignedCategoryIds ??= $this->getCategories('all');
         if (!empty($cats)) {
             $query->where('c.id  IN (' . implode(',', $cats) . ')');
         }
