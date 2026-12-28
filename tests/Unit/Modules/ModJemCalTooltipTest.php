@@ -70,6 +70,50 @@ final class ModJemCalTooltipTest extends TestCase
         }
     }
 
+    public function testTooltipSortsByFullStartTimeThenNumericEventId(): void
+    {
+        $items = [];
+        foreach ([
+            [1, 'Late', '18:45:00', '19:00:00'],
+            [10, 'Same time', '18:00:00', null],
+            [3, 'Seconds', '18:00:30', null],
+            [2, 'Early', '18:00:00', '18:30:00'],
+            [4, 'Midnight', '00:00:00', null],
+            [5, 'All day', null, null],
+            [6, 'Morning', '09:30:00', null],
+        ] as [$id, $title, $start, $end]) {
+            $event = $this->event($title, $start, $end);
+            $event->id = $id;
+            $items[] = $event;
+        }
+
+        $params = new CalendarTooltipParams(['DisplayTime' => 1]);
+        $expected = implode('+%+%+', [
+            'All day', '0:00 Midnight', '9:30 Morning', '18:00-18:30 Early',
+            '18:00 Same time', '18:00 Seconds', '18:45-19:00 Late',
+        ]);
+        foreach ([$items, array_reverse($items)] as $order) {
+            BaseDatabaseModel::$items = $order;
+            $days = ModJemCalHelper::getDays(2026, 10, $params);
+            self::assertSame($expected, $days[30][1]);
+        }
+    }
+
+    public function testHiddenTimesStillDetermineTheOrderOnOverlappingDays(): void
+    {
+        $later = $this->event('Alpha', '18:45', null);
+        $later->enddates = '2026-10-31';
+        $earlier = $this->event('Beta', '18:00', null);
+        $earlier->enddates = '2026-10-31';
+        BaseDatabaseModel::$items = [$later, $earlier];
+        $params = new CalendarTooltipParams(['DisplayTime' => 0]);
+
+        $days = ModJemCalHelper::getDays(2026, 10, $params);
+
+        self::assertSame('Beta+%+%+Alpha', $days[30][1]);
+        self::assertSame($days[30][1], $days[31][1]);
+    }
+
     public function testDisplayTimeCanBeDisabledForAllEvents(): void
     {
         BaseDatabaseModel::$items = [
