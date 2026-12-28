@@ -236,7 +236,7 @@ class JemModelMyattendances extends BaseDatabaseModel
         // but also allow events without start date because they will be normally in the future too
         if ($params->get('filtermyregs')) {
             $pastDate = $this->_db->Quote(JemHelper::getJoomlaDate(-(int) $params->get('myregspast')));
-            $where[] = ' (a.dates IS NULL OR ' . $pastDate . ' < (IF (a.enddates IS NOT NULL, a.enddates, a.dates)))';
+            $where[] = ' (a.dates IS NULL OR ' . $pastDate . ' <= (IF (a.enddates IS NOT NULL, a.enddates, a.dates)))';
         }
 
         // then if the user is attending the event
