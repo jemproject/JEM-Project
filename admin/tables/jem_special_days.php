@@ -50,6 +50,11 @@ class jem_special_days extends Table
     {
         if (isset($array['link'])) {
             $link = $this->normaliseLink((string) $array['link']);
+            if ($link === null) {
+                $this->setError(Text::_('COM_JEM_SPECIAL_DAY_ERROR_INVALID_LINK'));
+                return false;
+            }
+
             $array['article_id'] = $link['article_id'];
             $array['url'] = $link['url'];
             unset($array['link']);
@@ -130,7 +135,8 @@ class jem_special_days extends Table
         $this->article_id = max(0, (int) $this->article_id);
         $this->url = trim((string) $this->url);
         if ($this->url !== '' && !$this->isAllowedLink($this->url)) {
-            $this->url = '';
+            $this->setError(Text::_('COM_JEM_SPECIAL_DAY_ERROR_INVALID_LINK'));
+            return false;
         }
         $this->show_dates = (int) $this->show_dates === 0 ? 0 : 1;
         $this->access = max(1, (int) $this->access);
@@ -251,7 +257,7 @@ class jem_special_days extends Table
             return array('article_id' => 0, 'url' => $link);
         }
 
-        return array('article_id' => 0, 'url' => '');
+        return null;
     }
 
     private function isAllowedLink($link)
@@ -262,7 +268,7 @@ class jem_special_days extends Table
             return false;
         }
 
-        if (filter_var($link, FILTER_VALIDATE_URL)) {
+        if (filter_var(JemHelper::encodeWebUrl($link), FILTER_VALIDATE_URL)) {
             return true;
         }
 
