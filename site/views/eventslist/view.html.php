@@ -49,12 +49,12 @@ class JemViewEventslist extends JemView
         $params      = $app->getParams();
         $uri         = Uri::getInstance();
         $jinput      = $app->input;
-        $task        = $jinput->getCmd('task', '');
         $print       = $jinput->getBool('print', false);
         $pathway     = $app->getPathWay();
         $user        = JemFactory::getUser();
         $itemid      = $jinput->getInt('id', 0) . ':' . $jinput->getInt('Itemid', 0);
         $model = $this->getModel();
+        $task = $model->getEffectiveRequestTask();
         $model->setState('Itemid', (int) ($menuactive->id ?? 0));
         JemLog::traceEventslist('view.display.start');
 

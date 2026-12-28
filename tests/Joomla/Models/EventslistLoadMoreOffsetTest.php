@@ -39,6 +39,53 @@ final class EventslistLoadMoreOffsetTest extends TestCase
         require_once JEM_TEST_ROOT . '/site/classes/loadmorerequestpolicy.class.php';
     }
 
+    /** Menu-only archive mode must apply before the first query and survive incremental requests. */
+    public function testArchiveOnlyMenuResolvesTheSameTaskForAllListPages(): void
+    {
+        $app = new class {
+            public Joomla\Input\Input $input;
+            public array $query = ['option' => 'com_jem', 'view' => 'eventslist'];
+            public Joomla\Registry\Registry $params;
+
+            public function getMenu(): self
+            {
+                return $this;
+            }
+
+            public function getActive(): self
+            {
+                return $this;
+            }
+
+            public function getParams(): Joomla\Registry\Registry
+            {
+                return $this->params;
+            }
+        };
+        $app->input = new Joomla\Input\Input(['view' => 'eventslist']);
+        $app->params = new Joomla\Registry\Registry(['show_archived_events' => '1']);
+        Joomla\CMS\Factory::$application = $app;
+        $model = (new ReflectionClass(JemModelEventslist::class))->newInstanceWithoutConstructor();
+
+        self::assertSame('archive', $model->getEffectiveRequestTask());
+        $app->input->set('task', 'loadmore');
+        self::assertSame('archive', $model->getEffectiveRequestTask());
+        self::assertSame('loadmore', $app->input->getCmd('task'));
+        $app->input->set('task', '');
+        self::assertSame('', $this->model(3)->getEffectiveRequestTask(), 'Derived list models keep their own rules.');
+        $app->query['view'] = 'calendar';
+        self::assertSame('', $model->getEffectiveRequestTask());
+        $app->query['view'] = 'eventslist';
+        $app->params->set('show_archived_events', '0');
+        self::assertSame('', $model->getEffectiveRequestTask());
+        $app->input->set('task', 'archive');
+        self::assertSame('archive', $model->getEffectiveRequestTask());
+        $app->input->set('task', 'loadmore');
+        self::assertSame('', $model->getEffectiveRequestTask());
+        $app->input->set('loadmore_context', 'archive');
+        self::assertSame('archive', $model->getEffectiveRequestTask());
+    }
+
     /** @param int $count Fixture rows. @return object Real model with only the data source replaced. */
     private function model(int $count): object
     {
