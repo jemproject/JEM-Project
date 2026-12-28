@@ -83,7 +83,7 @@ final class SpecialDayImportTest extends TestCase
 
             public function get($key, $default = null)
             {
-                return $key === 'offset' ? 'UTC' : $default;
+                return Factory::$config->get($key, $default);
             }
 
             public function getConfig()
@@ -130,6 +130,62 @@ final class SpecialDayImportTest extends TestCase
     private function stored(): array
     {
         return $this->db->setQuery('SELECT * FROM t_jem_special_days ORDER BY id')->loadAssocList();
+    }
+
+    public function testIcsOnlyExcludesExactLocalMidnightFromSpecialDays(): void
+    {
+        Factory::$config->set('offset', 'Europe/Amsterdam');
+        $controller = (new ReflectionClass(JemControllerImport::class))->newInstanceWithoutConstructor();
+        $cases = [
+            'date' => [';VALUE=DATE:20270405', ';VALUE=DATE:20270406', '2027-04-05'],
+            'multiple' => [';VALUE=DATE:20270405', ';VALUE=DATE:20270408', '2027-04-07'],
+            'midnight' => [';TZID=Europe/Amsterdam:20270405T000000', ';TZID=Europe/Amsterdam:20270406T000000', '2027-04-05'],
+            'utc' => [':20270426T220000Z', ':20270427T220000Z', '2027-04-27'],
+            'summer time' => [':20270327T230000Z', ':20270328T220000Z', '2027-03-28'],
+            'winter time' => [':20271030T220000Z', ':20271031T230000Z', '2027-10-31'],
+            'evening' => [':20270405T200000', ':20270406T000000', '2027-04-05'],
+            'one second' => [':20270405T200000', ':20270406T000001', '2027-04-06'],
+            'one minute' => [':20270405T200000', ':20270406T000100', '2027-04-06'],
+            'whole hour' => [':20270405T200000', ':20270406T180000', '2027-04-06'],
+            'same day' => [':20270405T000000', ':20270405T000000', '2027-04-05'],
+            'no end' => [':20270405T200000', '', '2027-04-05'],
+        ];
+        $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//JEM//EN'];
+        $expected = [];
+        foreach ($cases as $name => [$start, $end, $lastDay]) {
+            $lines[] = 'BEGIN:VEVENT';
+            $lines[] = 'UID:' . count($lines) . '@example.org';
+            $lines[] = 'SUMMARY:' . $name;
+            $lines[] = 'DTSTART' . $start;
+            if ($end !== '') {
+                $lines[] = 'DTEND' . $end;
+            }
+            $lines[] = 'END:VEVENT';
+            $expected[$name] = $lastDay;
+        }
+        $lines[] = 'END:VCALENDAR';
+        $ics = implode("\r\n", $lines) . "\r\n";
+        $file = tempnam(sys_get_temp_dir(), 'jem-ics-');
+        try {
+            file_put_contents($file, $ics);
+            $preview = (new ReflectionMethod($controller, 'buildSpecialDaysIcsPreview'))
+                ->invoke($controller, ['tmp_name' => $file], self::OPTIONS);
+        } finally {
+            unlink($file);
+        }
+
+        self::assertSame(0, $preview['error_count']);
+        $store = new ReflectionMethod($controller, 'storeSpecialDaysRecords');
+        self::assertSame(count($cases), $store->invoke($controller, $preview['records'], false)['added']);
+        self::assertSame(count($cases), $store->invoke($controller, $preview['records'], false)['ignored']);
+        self::assertSame($expected, array_column($this->stored(), 'end_date', 'title'));
+        self::assertSame($expected, array_column($preview['source_records'], 'DTEND', 'SUMMARY'));
+        $events = (new ReflectionMethod($controller, 'parseExternalIcsEvents'))->invoke($controller, $ics);
+        $direct = new ReflectionMethod($controller, 'normaliseSpecialDaysIcsEvent');
+        foreach ($events as $event) {
+            $record = $direct->invoke($controller, $event, self::OPTIONS, 1)['record'];
+            self::assertSame($expected[$record['title']], $record['end_date'], $record['title']);
+        }
     }
 
     public function testInvalidRulesAreSkippedWithoutWideningTheDateRange(): void
