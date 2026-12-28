@@ -121,7 +121,7 @@ class JemViewImport extends JemAdminView
         );
         $this->externalVenueImportProfileOptions = $this->getExternalImportProfileOptions('venues');
         $this->externalLanguageOptions = HTMLHelper::_('contentlanguage.existing', true, true);
-        $this->externalPublishUpDefault = Factory::getDate()->toSql();
+        $this->externalPublishUpDefault = (new DateTimeImmutable('now', new DateTimeZone(Factory::getApplication()->get('offset', 'UTC'))))->format('Y-m-d H:i:s');
         $this->specialDaysImportPreview = $activeImportPreview === 'specialdays' ? $this->normaliseImportPreviewState('com_jem.import.specialdays_import.preview') : null;
         $this->specialDaysImportPreview = $this->loadPagedImportPreview(
             $this->specialDaysImportPreview,
