@@ -17,6 +17,34 @@ final class ImageFilenamePolicyTest extends TestCase
         );
     }
 
+    public function testEventPolicyIsScopedToDirectEventUploads(): void
+    {
+        $settings = (object) ['image_filename_policy' => 'event'];
+        self::assertSame('event', JemImageFilenamePolicy::mode($settings, 'event'));
+        foreach (['venue', 'category', ''] as $resource) {
+            self::assertSame('unique', JemImageFilenamePolicy::mode($settings, $resource));
+        }
+    }
+
+    public function testEventNamesUseAnOptionalDateAndIndependentRoles(): void
+    {
+        $event = ['title' => 'San Silvestre Complutense', 'dates' => '2026-12-31'];
+        self::assertSame('20261231-san-silvestre-complutense-intro', JemImageFilenamePolicy::eventStem($event, 'userfile'));
+        self::assertSame('20261231-san-silvestre-complutense-full', JemImageFilenamePolicy::eventStem($event, 'fulluserfile'));
+        $event['dates'] = '';
+        self::assertSame('san-silvestre-complutense-full', JemImageFilenamePolicy::eventStem($event, 'fulluserfile'));
+        self::assertSame('event-intro', JemImageFilenamePolicy::eventStem(['dates' => '2027-02-29'], 'userfile'));
+    }
+
+    public function testLongNamesLeaveSpaceForTheUniqueSuffixAndExtension(): void
+    {
+        $event = ['title' => str_repeat('Race ', 100), 'dates' => '2028-02-29'];
+        $stem = JemImageFilenamePolicy::eventStem($event, 'userfile');
+        self::assertStringStartsWith('20280229-race-', $stem);
+        self::assertStringEndsWith('-intro', $stem);
+        self::assertLessThanOrEqual(100, strlen($stem . '_0123456789abcdef.webp'));
+    }
+
     public function testOriginalNameIsSanitisedAndRetainsItsExtension(): void
     {
         self::assertSame('foto_prueba.jpg', JemImageFilenamePolicy::originalName('Foto Prueba.JPG'));

@@ -25,7 +25,7 @@ function environment(overrides = {}) {
     const control = {failEncoding: false, deferredImages: false, bytesPerPixel: 0.2};
     class Canvas {
         constructor() { this.width = 0; this.height = 0; canvases.push(this); }
-        getContext() { return {drawImage() {}}; }
+        getContext() { return {drawImage() {}, save() {}, restore() {}, fillRect() {}}; }
         toDataURL(mime) { return 'data:' + mime; }
         toBlob(callback, mime, quality) {
             const size = Math.max(1, Math.ceil(this.width * this.height * control.bytesPerPixel
@@ -62,7 +62,7 @@ function environment(overrides = {}) {
     // Expose the real processing functions only in this isolated test context.
     source = source.replace(/\}\(\)\);\s*$/, `
         openImageEditor = captureEditor;
-        globalThis.upload = {inspectSelectedFile, editorSourceFiles};
+        globalThis.upload = {inspectSelectedFile, editorSourceFiles, clipboardSources};
     }());`);
     vm.runInContext(source, context);
     function inspect(file) {
@@ -70,7 +70,11 @@ function environment(overrides = {}) {
         context.upload.editorSourceFiles.set(input, file);
         return context.upload.inspectSelectedFile(input, file, false);
     }
-    return {input, control, canvases, images, opened, inspect, listeners, button, context};
+    function paste(file) {
+        context.upload.clipboardSources.add(file);
+        return context.upload.inspectSelectedFile(input, file, true);
+    }
+    return {input, control, canvases, images, opened, inspect, paste, listeners, button, context};
 }
 
 function photo(width = 4000, height = 3000, size = 312 * 1024, type = 'image/jpeg') {
@@ -169,6 +173,52 @@ test('mismatching crop and pad ratios still open the existing editor', async () 
         assert.equal(e.opened.length, 1);
         assert.equal(e.opened[0][1], original);
         assert.equal(e.input.accepted, 0);
+    }
+});
+
+for (const [format, mime, extension] of [
+    ['original', 'image/png', 'png'], ['webp', 'image/webp', 'webp'], ['jpeg', 'image/jpeg', 'jpg']
+]) {
+    test('small clipboard image uses the selected encoder and extension: ' + format, async () => {
+        const e = environment({pasteFormat: format});
+        await e.paste(photo(400, 300, 2048, 'image/png'));
+        assert.equal(e.input.files[0].name, 'photo.' + extension);
+        assert.equal(e.input.files[0].type, mime);
+        assert.equal(e.input.accepted, 1);
+    });
+}
+
+test('clipboard conversion is independent of the file chooser', async () => {
+    const e = environment({pasteFormat: 'webp', maxDimension: 1200});
+    await e.paste(photo(2400, 1800, 2048, 'image/png'));
+    assert.equal(e.input.files[0].type, 'image/webp');
+    assert.deepEqual([e.canvases.at(-1).width, e.canvases.at(-1).height], [1200, 900]);
+    const file = photo(400, 300, 2048, 'image/png');
+    await e.inspect(file);
+    assert.equal(e.input.files[0], file);
+});
+
+test('failed or unsupported clipboard conversion preserves a prior selection', async () => {
+    for (const settings of [{pasteFormat: 'webp', mimeTypes: ['image/jpeg']}, {pasteFormat: 'png'}]) {
+        const e = environment(settings);
+        const previous = photo(400, 300, 1000);
+        await e.inspect(previous);
+        e.control.failEncoding = true;
+        await e.paste(photo());
+        assert.equal(e.input.files[0], previous);
+        assert.equal(e.context.upload.editorSourceFiles.get(e.input), previous);
+        assert.equal(e.input.accepted, 1);
+    }
+});
+
+test('pasting opens the normal crop or pad editor without replacing the file before confirmation', async () => {
+    for (const mode of ['crop', 'pad']) {
+        const e = environment({mode, ratioWidth: 16, ratioHeight: 9, pasteFormat: 'webp'});
+        await e.paste(photo());
+        assert.equal(e.opened.length, 1);
+        assert.deepEqual([...e.opened[0][2].mimeTypes], ['image/webp']);
+        assert.equal(e.opened[0][4], true);
+        assert.equal(e.input.files.length, 0);
     }
 });
 

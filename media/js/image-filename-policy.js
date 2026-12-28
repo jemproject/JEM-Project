@@ -14,6 +14,10 @@
         var dialog = control.querySelector('.jem-image-collision-dialog');
         var message = control.querySelector('.jem-image-collision-message');
         var status = control.querySelector('.jem-image-name-status');
+        var eventMode = control.dataset.jemEventMode;
+        var folder = control.querySelector('.jem-image-folder-preview');
+        var manualName = false;
+        var originalFieldName = nameInput && nameInput.name;
         var request = null;
         var timer = null;
         var serial = 0;
@@ -75,6 +79,10 @@
             if (request) {
                 request.abort();
             }
+            if (eventMode) {
+                control.hidden = !fileInput.files || !fileInput.files.length;
+                folder.hidden = true;
+            }
             if (!fileInput.files || !fileInput.files.length) {
                 closeDialog();
                 show('', '');
@@ -91,9 +99,13 @@
             body.set('image_path', pathInput ? pathInput.value : control.dataset.jemImagePath);
             body.set('record_id', recordInput ? recordInput.value : control.dataset.jemImageRecordId);
             body.set('filename', fileInput.files[0].name);
-            body.set('stem', nameInput.value.trim());
-            if (control.dataset.jemImageResource === 'event' && !body.get('image_path')) {
-                ['id', 'dates', 'created', 'alias', 'locid', 'type_id'].forEach(function (key) {
+            body.set('stem', eventMode && !manualName ? '' : nameInput.value.trim());
+            if (eventMode) {
+                body.set('context[field]', control.dataset.jemEventField);
+                body.set('context[pasted]', fileInput.dataset.jemPasted || '0');
+            }
+            if (eventMode || (control.dataset.jemImageResource === 'event' && !body.get('image_path'))) {
+                ['id', 'title', 'dates', 'created', 'alias', 'locid', 'type_id'].forEach(function (key) {
                     var input = form.querySelector('[name="jform[' + key + ']"]');
                     if (input) {
                         body.set('context[' + key + ']', input.value);
@@ -124,6 +136,15 @@
                 }
 
                 checkedName = result.data.filename;
+                if (eventMode) {
+                    if (!manualName) nameInput.value = result.data.suggestion || '';
+                    folder.querySelector('span').textContent = result.data.folder;
+                    folder.hidden = !result.data.folder;
+                    if (eventMode === 'unique') {
+                        show('available', '');
+                        return;
+                    }
+                }
                 if (result.data.exists) {
                     message.textContent = control.dataset.jemImageConflict.replace('%s', checkedName);
                     show('conflict', openOnConflict ? '' : message.textContent);
@@ -182,10 +203,26 @@
         });
         fileInput.addEventListener('change', function () {
             renaming = false;
+            if (eventMode) {
+                if (!fileInput.files.length) manualName = false;
+                if (!manualName) {
+                    nameInput.value = '';
+                    // Only submit a user override. Automatic stems are rebuilt on save.
+                    nameInput.removeAttribute('name');
+                }
+            }
             closeDialog();
             check(true);
         });
         nameInput.addEventListener('input', function () {
+            if (eventMode) {
+                manualName = !!nameInput.value.trim();
+                if (manualName) nameInput.name = originalFieldName;
+                else nameInput.removeAttribute('name');
+                ++serial;
+                clearChoice();
+                closeDialog();
+            }
             clearTimeout(timer);
             timer = setTimeout(function () {
                 check(!renaming);
@@ -201,12 +238,14 @@
             if (event.target === fileInput || event.target === nameInput || !fileInput.files.length) {
                 return;
             }
-            if (/^jform\[(image_path|dates|created|alias|locid|type_id|cats)\]/.test(event.target.name)) {
+            if (/^jform\[(image_path|dates|created|alias|locid|type_id|cats)\]/.test(event.target.name)
+                || (eventMode && event.target.name === 'jform[title]')) {
                 closeDialog();
                 check(true);
             }
         });
         form.addEventListener('submit', function (event) {
+            if (eventMode === 'unique') return;
             if (control.dataset.jemImageCheckState === 'checking'
                 || (control.dataset.jemImageCheckState === 'conflict' && acceptedName !== checkedName)) {
                 event.preventDefault();

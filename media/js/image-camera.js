@@ -49,6 +49,7 @@
     var editorKeepSelectionOnCancel = false;
     var editorSourceFiles = new WeakMap();
     var editorFileRequests = new WeakMap();
+    var clipboardSources = new WeakSet();
 
     var fallbacks = {
         COM_JEM_CAMERA_DIALOG_TITLE: 'Take photo',
@@ -843,6 +844,14 @@
             throw new Error('No configured camera output format');
         }
 
+        if (config.pasteMime === 'image/jpeg') {
+            var context = working.getContext('2d');
+            context.save();
+            context.globalCompositeOperation = 'destination-over';
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, working.width, working.height);
+            context.restore();
+        }
         var blob = await canvasToBlob(working, mime, quality);
         var attempts = 0;
 
@@ -960,6 +969,111 @@
         return config;
     }
 
+    function applyPasteFormat(config, file) {
+        var mime = !config.pasteFormat || config.pasteFormat === 'original'
+            ? file.type : 'image/' + config.pasteFormat;
+        if (!config.mimeTypes.includes(mime) || !canvasSupportsMime(document.createElement('canvas'), mime)) {
+            return false;
+        }
+        // Never allow the camera's fallback format to silently replace the chosen paste format.
+        config.mimeTypes = [mime];
+        config.pasteMime = mime;
+        return true;
+    }
+
+    function pasteStatus(input, error) {
+        var panel = input.closest('.jem-image-upload-panel');
+        var output = panel && panel.querySelector('.jem-image-paste output');
+        if (output) {
+            output.classList.toggle('is-error', Boolean(error));
+            output.textContent = error ? text(error) : '';
+        }
+    }
+
+    function initialisePaste(area) {
+        var input = document.getElementById(area.dataset.jemPasteFor);
+        var button = area.querySelector('button');
+        if (!input || input.disabled) return;
+
+        function receive(files, paste) {
+            if (input.disabled) return;
+            var file = files[0];
+            if (files.length !== 1 || !file || !/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+                pasteStatus(input, 'COM_JEM_IMAGE_PASTE_INVALID');
+                return;
+            }
+            if (paste) {
+                // The same File can later be dropped or selected. Keep paste-only rules local to this copy.
+                var stem = (file.name || '').replace(/\.[^.]+$/, '');
+                if (!stem || /^(image|blob|clipboard|pasted image)$/i.test(stem)) stem = 'jem-clipboard';
+                var source = new File([file], stem + '.' + file.type.slice(6), {type: file.type});
+                clipboardSources.add(source);
+                inspectSelectedFile(input, source, true);
+            } else {
+                // Drops follow the same profile and format rules as the file chooser.
+                assignSelectedFile(input, file);
+                input.dispatchEvent(new Event('change', {bubbles: true}));
+            }
+        }
+
+        area.addEventListener('paste', function (event) {
+            event.preventDefault();
+            receive(event.clipboardData ? event.clipboardData.files : [], true);
+        });
+        area.addEventListener('dragover', function (event) {
+            event.preventDefault();
+            area.classList.add('is-dragging');
+        });
+        area.addEventListener('dragleave', function () { area.classList.remove('is-dragging'); });
+        area.addEventListener('drop', function (event) {
+            event.preventDefault();
+            area.classList.remove('is-dragging');
+            receive(event.dataTransfer.files, false);
+        });
+        input.addEventListener('change', function () {
+            pasteStatus(input);
+            var file = input.files[0];
+            input.dataset.jemPasted = file && clipboardSources.has(editorSourceFiles.get(input))
+                && file.name.startsWith('jem-clipboard.') ? '1' : '0';
+            area.querySelector('input').value = input.dataset.jemPasted;
+            if (!file || !file.type.startsWith('image/')) return;
+            loadSelectedImage(file).then(function (image) {
+                if (input.files[0] !== file) return;
+                area.querySelector('output').textContent = image.naturalWidth + ' × ' + image.naturalHeight
+                    + ' px · ' + file.type.slice(6).toUpperCase() + ' · ' + Math.ceil(file.size / 1024) + ' KB';
+            }).catch(function () {});
+        }, true);
+
+        if (!window.isSecureContext || !navigator.clipboard || !navigator.clipboard.read) return;
+        button.hidden = false;
+        button.addEventListener('click', async function () {
+            var pending = {};
+            editorFileRequests.set(input, pending);
+            button.disabled = true;
+            try {
+                var items = await navigator.clipboard.read();
+                var images = items.filter(function (item) {
+                    return item.types.some(function (type) { return /^image\/(jpeg|png|webp)$/.test(type); });
+                });
+                var files = [];
+                if (images.length === 1) {
+                    var type = images[0].types.find(function (mime) { return /^image\/(jpeg|png|webp)$/.test(mime); });
+                    files.push(await images[0].getType(type));
+                }
+                if (editorFileRequests.get(input) === pending) receive(files, true);
+            } catch (error) {
+                if (editorFileRequests.get(input) === pending) {
+                    pasteStatus(input, 'COM_JEM_IMAGE_PASTE_DENIED');
+                    area.focus();
+                }
+            } finally {
+                button.disabled = false;
+            }
+        });
+    }
+
+    document.querySelectorAll('[data-jem-paste-for]').forEach(initialisePaste);
+
     function loadSelectedImage(file) {
         return new Promise(function (resolve, reject) {
             var image = document.createElement('img');
@@ -999,8 +1113,12 @@
         }
 
         var context = editorCanvas.getContext('2d');
-        context.fillStyle = editorConfig.paddingColor || '#000000';
-        context.fillRect(0, 0, editorCanvas.width, editorCanvas.height);
+        if (editorConfig.pasteMime && editorConfig.pasteMime !== 'image/jpeg') {
+            context.clearRect(0, 0, editorCanvas.width, editorCanvas.height);
+        } else {
+            context.fillStyle = editorConfig.pasteMime ? '#ffffff' : editorConfig.paddingColor || '#000000';
+            context.fillRect(0, 0, editorCanvas.width, editorCanvas.height);
+        }
 
         if (editorConfig.mode === 'pad') {
             var containScale = Math.min(
@@ -1229,8 +1347,10 @@
         );
         canvas.width = geometry.outputWidth;
         canvas.height = geometry.outputHeight;
-        context.fillStyle = editorConfig.paddingColor || '#000000';
-        context.fillRect(0, 0, canvas.width, canvas.height);
+        if (!editorConfig.pasteMime) {
+            context.fillStyle = editorConfig.paddingColor || '#000000';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+        }
         var containScale = Math.min(
             canvas.width / editorImage.naturalWidth,
             canvas.height / editorImage.naturalHeight
@@ -1263,12 +1383,13 @@
             var baseName = editorFile.name.replace(/\.[^.]+$/, '') || 'jem-image';
             var file = new File(
                 [processed.blob],
-                baseName + '-adjusted.' + extension,
+                baseName + (editorConfig.pasteMime ? '.' : '-adjusted.') + extension,
                 {type: processed.mime, lastModified: Date.now()}
             );
             var transfer = new DataTransfer();
             transfer.items.add(file);
             editorInput.files = transfer.files;
+            if (editorConfig.pasteMime) editorSourceFiles.set(editorInput, editorFile);
             var acceptedInput = editorInput;
             closeImageEditor(false);
             dispatchAcceptedFile(acceptedInput);
@@ -1307,7 +1428,7 @@
         var maxDimension = Math.max(1, Number(config.maxDimension) || Math.max(width, height));
         var maxBytes = Math.max(1, Number(config.maxBytes) || file.size);
 
-        if (width <= maxDimension && height <= maxDimension && file.size <= maxBytes) {
+        if (!config.pasteMime && width <= maxDimension && height <= maxDimension && file.size <= maxBytes) {
             return file;
         }
 
@@ -1320,9 +1441,9 @@
         var processed = await compressCanvas(canvas, config, file.type);
         var extension = (config.extensions || {})[processed.mime]
             || (processed.mime === 'image/jpeg' ? 'jpg' : processed.mime.replace('image/', ''));
-        var baseName = file.name.replace(/\.[^.]+$/, '') || 'jem-image';
+        var name = (file.name.replace(/\.[^.]+$/, '') || 'jem-image') + (config.pasteMime ? '' : '-resized');
 
-        return new File([processed.blob], baseName + '-resized.' + extension, {
+        return new File([processed.blob], name + '.' + extension, {
             type: processed.mime,
             lastModified: Date.now()
         });
@@ -1330,14 +1451,19 @@
 
     async function inspectSelectedFile(input, file, keepSelectionOnCancel) {
         var request = {};
+        var pasted = clipboardSources.has(file);
         var selectedFile = input.files && input.files[0];
         editorFileRequests.set(input, request);
         var isCurrent = function () {
             return editorFileRequests.get(input) === request
-                && input.files && input.files[0] === selectedFile && Boolean(selectedFile);
+                && input.files && input.files[0] === selectedFile && (pasted || Boolean(selectedFile));
         };
         var config = uploadConfigForInput(input);
 
+        if (pasted && (!config || !applyPasteFormat(config, file))) {
+            pasteStatus(input, 'COM_JEM_IMAGE_PASTE_UNSUPPORTED');
+            return;
+        }
         if (!config || !/^image\/(?:jpeg|png|webp)$/i.test(file.type || '')) {
             assignSelectedFile(input, file);
             dispatchAcceptedFile(input);
@@ -1356,12 +1482,17 @@
                     return;
                 }
                 assignSelectedFile(input, processedFile);
+                if (pasted) editorSourceFiles.set(input, file);
                 dispatchAcceptedFile(input);
                 return;
             }
 
             openImageEditor(input, file, config, image, keepSelectionOnCancel);
         } catch (error) {
+            if (pasted) {
+                if (isCurrent()) pasteStatus(input, 'COM_JEM_IMAGE_PASTE_FAILED');
+                return;
+            }
             // Keep the original on processing failure; server validation remains authoritative.
             if (isCurrent()) {
                 assignSelectedFile(input, file);
@@ -1629,6 +1760,7 @@
         }
 
         try {
+            if (clipboardSources.has(sourceFile) && !applyPasteFormat(config, sourceFile)) return;
             var image = await loadSelectedImage(sourceFile);
             openImageEditor(input, sourceFile, config, image, true);
         } catch (error) {

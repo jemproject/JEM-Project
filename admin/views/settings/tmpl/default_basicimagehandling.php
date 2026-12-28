@@ -94,6 +94,27 @@ $globalGroup = 'globalattribs';
     'use strict';
 
     function initialiseImageSettingsVisibility() {
+        var types = document.getElementById('jform_image_filetypes');
+        var format = document.getElementById('jform_image_paste_format');
+        if (types && format) {
+            var syncFormats = function () {
+                var allowed = types.value.toLowerCase().split(',').map(function (type) {
+                    return type.trim() === 'jpg' ? 'jpeg' : type.trim();
+                });
+                var canvas = document.createElement('canvas');
+                Array.from(format.options).forEach(function (option) {
+                    if (option.value === 'original') return;
+                    var mime = 'image/' + option.value;
+                    // Opening Settings on a different browser must not change the site's preference.
+                    option.disabled = !option.selected && (!allowed.includes(option.value)
+                        || !canvas.toDataURL(mime).startsWith('data:' + mime));
+                });
+            };
+            types.addEventListener('change', syncFormats);
+            format.addEventListener('change', syncFormats);
+            syncFormats();
+        }
+
         document.querySelectorAll('.jem-image-settings-profile[data-jem-image-profile]').forEach(function (profile) {
             var prefix = profile.dataset.jemImageProfile;
             var ratio = document.getElementById('jform_' + prefix + '_ratio');
@@ -143,6 +164,7 @@ $globalGroup = 'globalattribs';
             <ul class="adminformlist">
                 <li><div class="label-form"><?php echo $this->form->renderfield('image_filename_policy'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('image_filetypes'); ?></div></li>
+                <li><div class="label-form"><?php echo $this->form->renderfield('image_paste_format'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('sizelimit'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('image_min_dimension'); ?></div></li>
                 <li><div class="label-form"><?php echo $this->form->renderfield('image_max_dimension'); ?></div></li>

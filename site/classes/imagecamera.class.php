@@ -41,6 +41,10 @@ final class JemImageCamera
         );
 
         foreach (array(
+            'COM_JEM_IMAGE_PASTE_INVALID',
+            'COM_JEM_IMAGE_PASTE_DENIED',
+            'COM_JEM_IMAGE_PASTE_UNSUPPORTED',
+            'COM_JEM_IMAGE_PASTE_FAILED',
             'COM_JEM_CAMERA_DIALOG_TITLE',
             'COM_JEM_CAMERA_LIVE_PREVIEW',
             'COM_JEM_CAMERA_CAPTURE',
@@ -112,6 +116,7 @@ final class JemImageCamera
 
         return array(
             'profile' => $profile,
+            'pasteFormat' => (string) ($settings->image_paste_format ?? 'original'),
             'mode' => $resolved['mode'],
             'ratioWidth' => (int) $resolved['ratio_width'],
             'ratioHeight' => (int) $resolved['ratio_height'],

@@ -961,6 +961,7 @@ INSERT IGNORE INTO `#__jem_config` (`keyname`, `value`) VALUES
 ('catfrowidth', '15%'),
 ('image_filetypes', 'jpg,gif,png,webp'),
 ('image_filename_policy', 'unique'),
+('image_paste_format', 'original'),
 ('sizelimit', '400'),
 ('image_min_dimension', '64'),
 ('image_max_dimension', '2560'),

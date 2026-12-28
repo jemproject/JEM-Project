@@ -37,18 +37,20 @@ class JemControllerImagefilename extends BaseController
             if ($app->getIdentity()->guest) {
                 throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
             }
-            if (JemImageFilenamePolicy::mode(JemHelper::config()) !== JemImageFilenamePolicy::ORIGINAL) {
+            $resource = $app->input->post->getCmd('resource', '');
+            $mode = JemImageFilenamePolicy::mode(JemHelper::config(), $resource);
+            if ($resource !== 'event' && $mode !== JemImageFilenamePolicy::ORIGINAL) {
                 throw new RuntimeException(Text::_('COM_JEM_IMAGE_FILENAME_INVALID'), 400);
             }
 
-            // Only a boolean for a JEM-managed public image folder is returned.
-            // The subsequent form save still enforces record ACL and rechecks the file.
+            // The preview uses a relative public folder. Saving rechecks record ACL and the filename.
             echo new JsonResponse(JemImageFilenamePolicy::checkExisting(
-                $app->input->post->getCmd('resource', ''),
+                $resource,
                 $app->input->post->getString('image_path', ''),
                 $app->input->post->getString('filename', ''),
                 $app->input->post->getString('stem', ''),
-                $app->input->post->get('context', array(), 'array')
+                $app->input->post->get('context', array(), 'array'),
+                $mode
             ));
         } catch (Throwable $exception) {
             echo new JsonResponse($exception);

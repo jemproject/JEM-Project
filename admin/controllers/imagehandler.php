@@ -134,7 +134,8 @@ class JemControllerImagehandler extends BaseController
                 || !$this->canUploadForTask($tasks[$resource], $app->input->post->getInt('record_id', 0))) {
                 throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
             }
-            if (JemImageFilenamePolicy::mode(JemAdmin::config()) !== JemImageFilenamePolicy::ORIGINAL) {
+            $mode = JemImageFilenamePolicy::mode(JemAdmin::config(), $resource);
+            if ($resource !== 'event' && $mode !== JemImageFilenamePolicy::ORIGINAL) {
                 throw new RuntimeException(Text::_('COM_JEM_IMAGE_FILENAME_INVALID'), 400);
             }
 
@@ -143,7 +144,8 @@ class JemControllerImagehandler extends BaseController
                 $app->input->post->getString('image_path', ''),
                 $app->input->post->getString('filename', ''),
                 $app->input->post->getString('stem', ''),
-                $app->input->post->get('context', array(), 'array')
+                $app->input->post->get('context', array(), 'array'),
+                $mode
             ));
         } catch (Throwable $exception) {
             echo new JsonResponse($exception);

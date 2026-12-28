@@ -713,6 +713,19 @@
         >
             <option value="unique">COM_JEM_IMAGE_FILENAME_UNIQUE</option>
             <option value="original">COM_JEM_IMAGE_FILENAME_ORIGINAL</option>
+            <option value="event">COM_JEM_IMAGE_FILENAME_EVENT</option>
+        </field>
+        <field name="image_paste_format" type="list"
+            label="COM_JEM_IMAGE_PASTE_FORMAT"
+            description="COM_JEM_IMAGE_PASTE_FORMAT_DESC"
+            default="original"
+            filter="cmd"
+            validate="options"
+        >
+            <option value="original">COM_JEM_IMAGE_PASTE_ORIGINAL</option>
+            <option value="jpeg">JPEG</option>
+            <option value="png">PNG</option>
+            <option value="webp">WebP</option>
         </field>
         <field name="image_filetypes" type="text"
             label="COM_JEM_IMAGE_FILETYPES"

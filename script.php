@@ -2893,6 +2893,7 @@ SQL
             'image_min_dimension' => '64',
             'image_max_dimension' => '2560',
             'sizelimit' => '400',
+            'image_paste_format' => 'original',
             'image_event_intro_mode' => 'none',
             'image_event_intro_required' => '0',
             'image_event_intro_default_dimension' => '1200',

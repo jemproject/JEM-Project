@@ -660,7 +660,8 @@ class JemTableEvent extends Table
                         $imageRatio,
                         'userfile',
                         $uploadedImages,
-                        $replacedImages
+                        $replacedImages,
+                        ['title' => $this->title, 'dates' => $this->dates]
                     );
                     if ($filename === false) {
                         return false;
@@ -693,7 +694,8 @@ class JemTableEvent extends Table
                     $fullImageRatio,
                     'fulluserfile',
                     $uploadedImages,
-                    $replacedImages
+                    $replacedImages,
+                    ['title' => $this->title, 'dates' => $this->dates]
                 );
                 if ($filename === false) {
                     JemImageFilenamePolicy::finish($uploadedImages, $replacedImages, false);

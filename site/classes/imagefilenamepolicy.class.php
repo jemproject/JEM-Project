@@ -21,12 +21,44 @@ class JemImageFilenamePolicy
 {
     public const UNIQUE = 'unique';
     public const ORIGINAL = 'original';
+    public const EVENT = 'event';
 
-    public static function mode($settings): string
+    public static function mode($settings, string $resource = ''): string
     {
+        if ($resource === 'event' && ($settings->image_filename_policy ?? '') === self::EVENT) {
+            return self::EVENT;
+        }
+
         return (string) ($settings->image_filename_policy ?? self::UNIQUE) === self::ORIGINAL
             ? self::ORIGINAL
             : self::UNIQUE;
+    }
+
+    /** Keep the role at the end even for long titles and unique filenames. */
+    public static function eventStem(array $event, string $field): string
+    {
+        $date = is_string($event['dates'] ?? null) ? $event['dates'] : '';
+        $prefix = preg_match('/^(\\d{4})-(\\d{2})-(\\d{2})$/D', $date, $parts)
+            && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])
+            ? str_replace('-', '', $date) . '-' : '';
+        $title = is_string($event['title'] ?? null) ? $event['title'] : '';
+        if (preg_match('/[^\\x00-\\x7F]/', $title)) {
+            $title = \Joomla\CMS\Filter\OutputFilter::stringURLSafe($title);
+        }
+        $slug = strtolower(trim((string) preg_replace('/[^a-zA-Z0-9]+/', '-', $title), '-'));
+        $suffix = $field === 'fulluserfile' ? '-full' : '-intro';
+
+        return $prefix . (rtrim(substr($slug, 0, 78 - strlen($prefix . $suffix)), '-') ?: 'event') . $suffix;
+    }
+
+    private static function uploadStem(string $mode, string $field, bool $pasted, string $stem, array $event): string
+    {
+        if ($stem === '' && in_array($field, ['userfile', 'fulluserfile'], true)
+            && ($mode === self::EVENT || $pasted)) {
+            return self::eventStem($event, $field);
+        }
+
+        return $stem;
     }
 
     public static function canReplace(string $resource, int $parentId = 1): bool
@@ -77,7 +109,8 @@ class JemImageFilenamePolicy
         string $fileId,
         string $imagePath = '',
         int $recordId = 0,
-        int $parentId = 1
+        int $parentId = 1,
+        string $eventMode = ''
     ): string
     {
         static $scriptLoaded = false;
@@ -102,12 +135,13 @@ class JemImageFilenamePolicy
         }
 
         $app = Factory::getApplication();
-        $mayReplace = self::canReplace($resource, $parentId);
+        $mayReplace = $eventMode !== self::UNIQUE && self::canReplace($resource, $parentId);
         $key = htmlspecialchars($field, ENT_QUOTES, 'UTF-8');
         $endpoint = $app->isClient('administrator')
             ? 'index.php?option=com_jem&task=imagehandler.checkFilename&format=json'
             : Uri::root() . 'index.php?option=com_jem&task=imagefilename.check&format=json';
         $html = '<div class="jem-image-filename-policy mt-2"'
+            . ($eventMode !== '' ? ' data-jem-event-mode="' . $eventMode . '" data-jem-event-field="' . $key . '" hidden' : '')
             . ' data-jem-image-file-id="' . htmlspecialchars($fileId, ENT_QUOTES, 'UTF-8') . '"'
             . ' data-jem-image-resource="' . htmlspecialchars($resource, ENT_QUOTES, 'UTF-8') . '"'
             . ' data-jem-image-path="' . htmlspecialchars($imagePath, ENT_QUOTES, 'UTF-8') . '"'
@@ -121,7 +155,10 @@ class JemImageFilenamePolicy
             . '<label class="form-label" for="jem-image-name-' . $key . '">'
             . Text::_('COM_JEM_IMAGE_UPLOAD_NAME') . '</label>'
             . '<input class="form-control" id="jem-image-name-' . $key . '" name="jem_image_name[' . $key . ']"'
-            . ' type="text" maxlength="95" placeholder="' . Text::_('COM_JEM_IMAGE_UPLOAD_NAME_HINT') . '">'
+            . ' type="text" maxlength="' . ($eventMode === self::UNIQUE ? 78 : 95) . '" placeholder="' . Text::_('COM_JEM_IMAGE_UPLOAD_NAME_HINT') . '">'
+            . ($eventMode !== '' ? '<div class="jem-image-folder-preview" hidden>'
+                . Text::_('COM_JEM_IMAGE_FOLDER_PREVIEW') . ' <span dir="ltr"></span></div>' : '')
+            . ($eventMode === self::UNIQUE ? '<small>' . Text::_('COM_JEM_IMAGE_UNIQUE_PREVIEW') . '</small>' : '')
             . '<div class="jem-image-name-status alert mt-2" role="status" hidden></div>'
             . '<dialog class="jem-image-collision-dialog" aria-labelledby="jem-image-collision-title-' . $key . '"'
             . ' aria-describedby="jem-image-collision-message-' . $key . '">'
@@ -163,14 +200,15 @@ class JemImageFilenamePolicy
     /**
      * Check the same destination folder and safe filename used by the upload.
      *
-     * @return array{filename: string, exists: bool}
+     * @return array{filename: string, exists: bool, folder?: string, suggestion?: string}
      */
     public static function checkExisting(
         string $resource,
         string $imagePath,
         string $uploadedName,
         string $requestedStem,
-        array $context = array()
+        array $context = array(),
+        string $mode = self::ORIGINAL
     ): array {
         $classes = array(
             'event' => 'JemEventImagePath',
@@ -184,8 +222,19 @@ class JemImageFilenamePolicy
 
         require_once __DIR__ . '/' . $resource . 'imagepath.class.php';
         $class = $classes[$resource];
-        if ($resource === 'event' && $imagePath === '' && $context !== array()) {
-            $imagePath = JemEventImagePath::configuredFolderFromEvent((object) $context);
+        $preview = [];
+        if ($resource === 'event' && $context !== array()) {
+            if ($imagePath === '' || JemEventImagePath::isSubfoldersEnabled()) {
+                $imagePath = JemEventImagePath::configuredFolderFromEvent((object) $context);
+            }
+            $field = is_string($context['field'] ?? null) ? $context['field'] : '';
+            $requestedStem = self::uploadStem($mode, $field, !empty($context['pasted']), $requestedStem, $context);
+            $preview['folder'] = JemEventImagePath::BASE . '/' . JemEventImagePath::normaliseRelativeFolder($imagePath);
+            $preview['suggestion'] = $requestedStem;
+        }
+        if ($mode === self::UNIQUE) {
+            // The final unique suffix is assigned on save. Do not query file existence.
+            return $preview + ['filename' => self::originalName($uploadedName, $requestedStem), 'exists' => false];
         }
         $folder = $class::absoluteImageFolder($class::normaliseRelativeFolder($imagePath));
         $filename = self::originalName($uploadedName, $requestedStem);
@@ -195,7 +244,7 @@ class JemImageFilenamePolicy
             throw new RuntimeException(Text::_('COM_JEM_IMAGE_FILENAME_INVALID'));
         }
 
-        return array('filename' => $filename, 'exists' => is_file($target));
+        return $preview + array('filename' => $filename, 'exists' => is_file($target));
     }
 
     /**
@@ -222,9 +271,27 @@ class JemImageFilenamePolicy
     /**
      * @return array{filename: string, action: string}
      */
-    public static function resolve(string $folder, string $uploadedName, $settings, string $field): array
+    public static function resolve(string $folder, string $uploadedName, $settings, string $field, ?array $event = null): array
     {
-        if (self::mode($settings) === self::UNIQUE) {
+        $eventUpload = $event !== null && in_array($field, ['userfile', 'fulluserfile'], true);
+        $mode = self::mode($settings, $eventUpload ? 'event' : '');
+        $input = Factory::getApplication()->input;
+        $names = $input->post->get('jem_image_name', array(), 'array');
+        $requestedStem = is_string($names[$field] ?? null) ? trim($names[$field]) : '';
+        if ($eventUpload) {
+            $pasted = $input->post->get('jem_image_pasted', [], 'array');
+            $requestedStem = self::uploadStem(
+                $mode,
+                $field,
+                !empty($pasted[$field]),
+                $requestedStem,
+                $event
+            );
+        }
+        if ($mode === self::UNIQUE) {
+            if ($eventUpload && $requestedStem !== '') {
+                $uploadedName = self::originalName($uploadedName, substr($requestedStem, 0, 78));
+            }
             if (!class_exists('JemImage', false)) {
                 require_once JPATH_SITE . '/components/com_jem/classes/image.class.php';
             }
@@ -232,10 +299,7 @@ class JemImageFilenamePolicy
             return array('filename' => JemImage::sanitize($folder, $uploadedName), 'action' => 'upload');
         }
 
-        $input = Factory::getApplication()->input;
-        $names = $input->post->get('jem_image_name', array(), 'array');
         $actions = $input->post->get('jem_image_conflict', array(), 'array');
-        $requestedStem = is_array($names) ? trim((string) ($names[$field] ?? '')) : '';
         $action = is_array($actions) ? (string) ($actions[$field] ?? '') : '';
         $filename = self::originalName($uploadedName, $requestedStem);
         $target = rtrim($folder, '/\\') . DIRECTORY_SEPARATOR . $filename;
@@ -309,7 +373,8 @@ class JemImageFilenamePolicy
         $ratio,
         string $field,
         array &$newFiles,
-        array &$replacements
+        array &$replacements,
+        ?array $event = null
     ) {
         if (!class_exists('JemImage', false)) {
             require_once JPATH_SITE . '/components/com_jem/classes/image.class.php';
@@ -321,7 +386,7 @@ class JemImageFilenamePolicy
         }
 
         try {
-            $choice = self::resolve($folder, (string) $file['name'], $settings, $field);
+            $choice = self::resolve($folder, (string) $file['name'], $settings, $field, $event);
         } catch (RuntimeException $exception) {
             Factory::getApplication()->enqueueMessage($exception->getMessage(), 'warning');
 
