@@ -87,6 +87,13 @@ final class JemRegistrationAccessPolicy
      */
     public static function invitationEventMessage($event, ?string $now = null): string
     {
+        $message = self::reservationEventMessage($event, $now);
+        return $message === 'COM_JEM_EVENT_REGISTRATION_UNPUBLISHED' ? 'COM_JEM_INVITATION_PUBLISH_FIRST' : $message;
+    }
+
+    /** New bookings require a live occurrence, including when an organiser adds the attendee. */
+    public static function reservationEventMessage($event, ?string $now = null): string
+    {
         $event = is_array($event) ? (object) $event : $event;
         $now = $now ?? gmdate('Y-m-d H:i:s');
         $up = (string) self::value($event, 'publish_up', '');
@@ -94,7 +101,7 @@ final class JemRegistrationAccessPolicy
         if ((int) self::value($event, 'published', 0) !== 1
             || ($up !== '' && $up !== '0000-00-00 00:00:00' && $up > $now)
             || ($down !== '' && $down !== '0000-00-00 00:00:00' && $down <= $now)) {
-            return 'COM_JEM_INVITATION_PUBLISH_FIRST';
+            return 'COM_JEM_EVENT_REGISTRATION_UNPUBLISHED';
         }
 
         return self::eventStatusMessage($event);

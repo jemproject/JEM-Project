@@ -327,7 +327,7 @@ final class JemRegistrationService
             }
         }
 
-        $statusMessage = JemRegistrationAccessPolicy::eventStatusMessage($event);
+        $statusMessage = JemRegistrationAccessPolicy::reservationEventMessage($event);
         if ($statusMessage !== '' && JemRegistrationAccessPolicy::addsReservation($before, $registration)) {
             throw new RuntimeException(Text::sprintf(
                 'COM_JEM_EVENT_REGISTRATION_EVENT_MESSAGE',

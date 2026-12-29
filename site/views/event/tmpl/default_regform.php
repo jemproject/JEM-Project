@@ -237,6 +237,18 @@ if ($this->showRegForm && empty($this->print)) :
                     } else {
                         echo '<div class="px-3 pt-3">' . Text::_('COM_JEM_I_WILL_GO_SERIES_3') . '</div>';
                     }
+                    $preview = $model->getSeriesBookingPreview($this->item, $seriesEvents ?: []);
+                    echo '<input type="hidden" name="series_revision" value="' . $preview['revision'] . '">';
+                    if ($preview['dates']) {
+                        echo '<div class="px-3 py-2"><strong>' . Text::_('COM_JEM_SERIES_BOOKING_DATES') . '</strong>';
+                        echo '<ul class="d-flex flex-wrap gap-2 list-unstyled mb-0">';
+                        foreach ($preview['dates'] as $date) {
+                            echo '<li class="border rounded px-2">' . htmlspecialchars($date, ENT_QUOTES, 'UTF-8') . '</li>';
+                        }
+                        echo '</ul></div>';
+                    } else {
+                        echo '<div class="px-3">' . Text::_('COM_JEM_EVENT_REGISTRATION_CLOSED') . '</div>';
+                    }
                     echo '<div class="px-3 small">' . Text::_('COM_JEM_SERIES_BOOKING_SUSPENDED_NOTICE') . '</div>';
                 }
                 ?>

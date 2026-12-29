@@ -14,6 +14,30 @@ namespace Joomla\CMS\MVC\Model {
     }
 }
 
+namespace Joomla\CMS\Table {
+    /** Model binding only. The real registration service writes to the disposable database. */
+    final class Table extends \stdClass
+    {
+        public static function getInstance(...$args): self
+        {
+            return new self();
+        }
+
+        public function bind(array $data): bool
+        {
+            foreach ($data as $key => $value) {
+                $this->$key = $value;
+            }
+            return true;
+        }
+
+        public function check(): bool
+        {
+            return true;
+        }
+    }
+}
+
 namespace Joomla\CMS\Log {
     /** No installed log targets are used in the isolated model tests. */
     final class Log { public const ERROR = 3; }

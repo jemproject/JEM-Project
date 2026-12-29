@@ -156,6 +156,11 @@ class JemControllerAttendees extends BaseController
                 throw new Exception(Text::_('COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND'), 404);
             }
 
+            $booking = in_array($status, [JemRegistrationTransition::ATTENDING, JemRegistrationTransition::WAITING_LIST], true);
+            if ($booking && ($message = JemRegistrationAccessPolicy::reservationEventMessage($event)) !== '') {
+                throw new Exception(Text::_($message), 400);
+            }
+
             // If event has 'seriesbooking' active and $series is true then get all recurrence events of series from now (register or unregister)
             if ($event->recurrence_type || !empty($event->series_id)) {
                 if (($event->seriesbooking && $checkseries)) {
@@ -168,6 +173,10 @@ class JemControllerAttendees extends BaseController
             }
 
             foreach ($events as $key => $row) {
+
+                if ($booking && JemRegistrationAccessPolicy::reservationEventMessage($row) !== '') {
+                    continue;
+                }
 
                 $this->assertCanManageAttendees($row->id);
                 $modelAttendees->setId((int) $row->id);

@@ -167,7 +167,11 @@ namespace {
 
         public static function isEventPublishedNow($event): bool
         {
-            return !empty($event->published);
+            return JemRegistrationAccessPolicy::reservationEventMessage((object) [
+                'published' => $event->published ?? 0,
+                'publish_up' => $event->publish_up ?? null,
+                'publish_down' => $event->publish_down ?? null,
+            ]) === '';
         }
 
         public static function isEventRegistrationOpen($event): bool

@@ -108,10 +108,59 @@ final class SeriesSuspendedBookingTest extends TestCase
         self::assertSame([], Factory::$application->messages);
     }
 
+    /** @return iterable<string,array{string,int|string}> Hidden sibling variants. */
+    public static function hiddenDates(): iterable
+    {
+        yield 'unpublished' => ['published', 0];
+        yield 'archived' => ['published', 2];
+        yield 'trash' => ['published', -2];
+        yield 'scheduled' => ['publish_up', '2099-01-01 00:00:00'];
+        yield 'expired' => ['publish_down', '2001-01-01 00:00:00'];
+        yield 'other view level' => ['access', 9];
+    }
+
+    /** Preview and writes refer to the same four dates, including in mandatory series mode. */
+    #[DataProvider('hiddenDates')]
+    public function testHiddenSiblingIsExcludedFromPreviewAndBooking(string $field, $value): void
+    {
+        $primary = $this->db->events[10];
+        $primary->singlebooking = 0;
+        $this->model->series = array_slice($this->model->series, 0, 5);
+        foreach ($this->model->series as $offset => $event) {
+            $event->dates = '2099-04-0' . ($offset + 1);
+        }
+        $this->db->events[12]->$field = $value;
+        $preview = $this->model->getSeriesBookingPreview($primary, []);
+        self::assertSame(['2099-04-01', '2099-04-02', '2099-04-04', '2099-04-05'], $preview['dates']);
+        $this->input->values['series_revision'] = $preview['revision'];
+        self::assertGreaterThan(0, $this->model->userregister(), $this->model->getError());
+        self::assertSame([10, 11, 13, 14], array_column(JemRegistrationService::$writes[0], 'event'));
+    }
+
+    /** A hidden origin cannot be used to book its visible siblings. */
+    public function testUnpublishedPrimaryDoesNotFallThroughToOtherDates(): void
+    {
+        $this->db->events[10]->published = 0;
+        self::assertFalse($this->model->userregister());
+        self::assertSame([], JemRegistrationService::$writes);
+    }
+
+    /** Do not add a date that became public after the form was displayed. */
+    public function testChangedPreviewNeedsConfirmation(): void
+    {
+        $this->db->events[12]->published = 0;
+        $preview = $this->model->getSeriesBookingPreview($this->db->events[10], []);
+        $this->input->values['series_revision'] = $preview['revision'];
+        $this->db->events[12]->published = 1;
+        self::assertFalse($this->model->userregister());
+        self::assertSame('COM_JEM_SERIES_BOOKING_CHANGED', $this->model->getError());
+        self::assertSame([], JemRegistrationService::$writes);
+    }
+
     /** @return iterable<string,array{string}> Other eligibility failures must not be silently skipped. */
     public static function blockingCases(): iterable
     {
-        foreach (['access', 'publication', 'deadline', 'quantity'] as $case) {
+        foreach (['access', 'deadline', 'quantity'] as $case) {
             yield $case => [$case];
         }
     }
@@ -123,8 +172,6 @@ final class SeriesSuspendedBookingTest extends TestCase
         $this->db->events[12]->event_status = 'cancelled';
         if ($case === 'access') {
             $this->db->events[13]->params = new CancellationValues(['access-view' => false]);
-        } elseif ($case === 'publication') {
-            $this->db->events[13]->published = 0;
         } elseif ($case === 'deadline') {
             $this->db->events[13]->registration_open = false;
         } else {
