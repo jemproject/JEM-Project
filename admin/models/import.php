@@ -584,6 +584,11 @@ class JemModelImport extends BaseDatabaseModel
         $kind = array('JemTableEvent' => 'events', 'JemTableVenue' => 'venues', 'JemTableCategory' => 'categories')[$objectname] ?? $tablename;
         $rootkey = $this->_rootkey();
 
+        if ($kind === 'events') {
+            require_once JPATH_SITE . '/components/com_jem/classes/specialdaypublication.class.php';
+            $publication = new JemSpecialDayPublication();
+        }
+
         $events = []; // collects cat event relations
         $relationSourceLines = array();
         $categoryIds = array();
@@ -679,6 +684,14 @@ class JemModelImport extends BaseDatabaseModel
             }
 
             try {
+                // A closure may have changed since preview. Check the final bound event.
+                if ($kind === 'events') {
+                    $error = $publication->error((array) $object);
+                    if ($error !== '') {
+                        throw new RuntimeException($error);
+                    }
+                }
+
                 $storeMethod = strcasecmp($objectname, 'JemTableCategory') === 0 ? 'storeCsvImport' : 'store';
                 $outcome = JemImportPersistenceHelper::store($object, $db, (bool) $replace, $storeMethod, true);
                 $rec[$outcome]++;

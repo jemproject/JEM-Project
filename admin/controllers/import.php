@@ -43,10 +43,24 @@ require_once JPATH_SITE . '/components/com_jem/classes/specialdaydate.class.php'
  */
 class JemControllerImport extends BaseController
 {
+    private ?JemSpecialDayPublication $previewPublication = null;
     protected static $importLoggers = array();
     private string $importLogOperation = '';
     protected $externalSourceWarnings = array();
     protected $externalSourceWarningCount = 0;
+
+    private function validatePreviewPublication(array $event, array &$notes): bool
+    {
+        require_once JPATH_SITE . '/components/com_jem/classes/specialdaypublication.class.php';
+        $this->previewPublication ??= new JemSpecialDayPublication();
+        $error = $this->previewPublication->error($event);
+        if ($error === '') {
+            return true;
+        }
+
+        $notes[] = $error;
+        return false;
+    }
 
     /**
      * Constructor
@@ -4232,6 +4246,14 @@ class JemControllerImport extends BaseController
             }
         }
 
+        if ($valid) {
+            $valid = $this->validatePreviewPublication([
+                'dates' => $start['date'],
+                'enddates' => $end['date'],
+                'published' => (int) $options['published'],
+            ], $notes);
+        }
+
         $status = $valid ? Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_OK') : Text::_('COM_JEM_IMPORT_EXTERNAL_STATUS_ERROR');
         if (!$valid) {
             foreach ($notes as $note) {
@@ -5518,6 +5540,9 @@ class JemControllerImport extends BaseController
             }
         }
         $recordData = JemImportSecurityHelper::sanitiseRecord($recordData, 'events', $line);
+        if ($valid) {
+            $valid = $this->validatePreviewPublication($recordData, $notes);
+        }
         $recordData['_jem_source_line'] = (int) $line;
         foreach ($notes as $note) {
             $this->addImportLogEntry('external_csv', 'entity=events row=' . (int) $line

@@ -258,6 +258,11 @@ final class SpaceRestoreTest extends TestCase
 
 final class SpaceRestoreIdentity
 {
+    public static function globalattribs(): \Joomla\Registry\Registry
+    {
+        return new \Joomla\Registry\Registry();
+    }
+
     public static function setEventUtcDates(object $event): void
     {
         // The editor fixture passes already resolved UTC dates.

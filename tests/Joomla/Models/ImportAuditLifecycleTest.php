@@ -83,6 +83,7 @@ final class ImportAuditLifecycleTest extends TestCase
             }
         }
         require_once JEM_TEST_ROOT . '/admin/models/import.php';
+        require_once JEM_TEST_ROOT . '/tests/Support/special_day_environment.php';
         require_once JEM_TEST_ROOT . '/admin/controllers/import.php';
         Table::addIncludePath(JEM_TEST_ROOT . '/admin/tables');
         $this->model = (new ReflectionClass(JemModelImport::class))->newInstanceWithoutConstructor();

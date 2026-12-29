@@ -3408,42 +3408,13 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
      */
     protected function validateSpecialDayEventDates(array $data)
     {
-        if (array_key_exists('published', $data) && (int) $data['published'] !== 1) {
+        require_once JPATH_SITE . '/components/com_jem/classes/specialdaypublication.class.php';
+        $error = (new JemSpecialDayPublication())->error($data);
+        if ($error === '') {
             return true;
         }
 
-        $start = trim((string) ($data['dates'] ?? ''));
-
-        if ($start === '' || $start === '0000-00-00') {
-            return true;
-        }
-
-        $end = trim((string) ($data['enddates'] ?? ''));
-        if ($end === '' || $end === '0000-00-00') {
-            $end = $start;
-        }
-
-        if ($end < $start) {
-            $end = $start;
-        }
-
-        $blockedDays = JemHelper::calendarBlockedSpecialDays($start, $end);
-
-        if (!$blockedDays) {
-            return true;
-        }
-
-        $messages = array();
-        foreach ($blockedDays as $date => $specialDays) {
-            $labels = array();
-            foreach ($specialDays as $specialDay) {
-                $labels[] = trim((string) ($specialDay['title'] ?: ($specialDay['type_label'] ?? $specialDay['type'])));
-            }
-            $labels = array_values(array_unique(array_filter($labels)));
-            $messages[] = $date . ($labels ? ' (' . implode(', ', $labels) . ')' : '');
-        }
-
-        $this->setError(Text::sprintf('COM_JEM_EVENT_ERROR_BLOCKED_SPECIAL_DAY', implode(', ', $messages)));
+        $this->setError($error);
 
         return false;
     }

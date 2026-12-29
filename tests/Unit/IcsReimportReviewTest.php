@@ -19,6 +19,7 @@ final class IcsReimportReviewTest extends TestCase
         if (!getenv('JEM_TEST_JOOMLA_ROOT')) {
             self::markTestSkipped('Set JEM_TEST_JOOMLA_ROOT to the local Joomla libraries.');
         }
+        require_once JEM_TEST_ROOT . '/tests/Support/special_day_environment.php';
         require JEM_TEST_ROOT . '/tests/Support/ics_import_environment.php';
         $this->controller = new class extends JemControllerImport {
             public function __construct() {}

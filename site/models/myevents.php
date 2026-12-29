@@ -213,6 +213,24 @@ class JemModelMyevents extends BaseDatabaseModel
                 return false;
             }
 
+            require_once __DIR__ . '/../classes/specialdaypublication.class.php';
+            if ((int) $publish === 1 && JemSpecialDayPublication::enabled()) {
+                // Check only permitted rows that can actually change state.
+                $candidates = $this->_db->setQuery('SELECT dates, enddates FROM #__jem_events'
+                    . ' WHERE id IN (' . implode(',', $allowed) . ')'
+                    . ' AND (published IS NULL OR published <> 1)'
+                    . ' AND (checked_out IS NULL OR checked_out = 0 OR checked_out = ' . $userid . ')')
+                    ->loadAssocList();
+                $policy = new JemSpecialDayPublication();
+                foreach ($candidates as $candidate) {
+                    $error = $policy->error($candidate);
+                    if ($error !== '') {
+                        $this->setError($error);
+                        return false;
+                    }
+                }
+            }
+
             require_once JPATH_SITE . '/administrator/components/com_jem/classes/spaceavailability.class.php';
             $updated = JemSpaceAvailabilityService::updatePublication($this->_db, $allowed, (int) $publish, $userid);
             $this->setState('publish.updated', $updated);
