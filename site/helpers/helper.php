@@ -3212,6 +3212,9 @@ class JemHelper
                     $db->setQuery($query);
                     $recurrence_array = $db->loadAssocList();
 
+                    require_once __DIR__ . '/../classes/specialdaypublication.class.php';
+                    $publication = new JemSpecialDayPublication();
+
                     // If there are results we will be doing something with it
                     foreach ($recurrence_array as $recurrence_row)
                     {
@@ -3310,6 +3313,9 @@ class JemHelper
                                 $excluded = $exclusionRows && JemRecurrenceExclusions::matches(
                                     $exclusionRows, $recurrence_row['dates'], $recurrence_row['enddates']
                                 );
+                                if (!$excluded && (int) $reference['published'] === 1) {
+                                    $excluded = $publication->blockedDate($recurrence_row) !== '';
+                                }
                             } catch (Throwable $exception) {
                                 if ($recurrenceRoot > 0) {
                                     throw $exception;
