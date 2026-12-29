@@ -28,8 +28,7 @@ use Joomla\CMS\Date\Date;
         <dt> </dt>
         <dd>
             <div id="counter_row" style="display: none;">
-                <?php echo $this->form->getLabel('recurrence_limit_date'); ?>
-                <?php echo $this->form->getInput('recurrence_limit_date', null, $this->item->recurrence_limit_date); ?>
+                <?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/recurrence_end.php'; ?>
                 <br>
                 <div class="recurrence_notice"><small>
                         <?php
@@ -112,7 +111,10 @@ use Joomla\CMS\Date\Date;
         $recurr_info = '';
         $rlDate = $this->item->recurr_bak->recurrence_limit_date;
         $recurrence_first_id = $this->item->recurr_bak->recurrence_first_id;
-        if (!empty($rlDate)) {
+        if (!empty($this->item->recurrence_occurrences)) {
+            $recurr_limit_date = htmlspecialchars(Text::sprintf('COM_JEM_RECURRENCE_COUNT_TOTAL',
+                (int) $this->item->recurrence_occurrences), ENT_QUOTES, 'UTF-8');
+        } elseif (!empty($rlDate)) {
             $recurr_limit_date = JemOutput::formatdate($rlDate);
         } else {
             $recurr_limit_date = Text::_('COM_JEM_UNLIMITED');
@@ -178,7 +180,7 @@ use Joomla\CMS\Date\Date;
                 <dd><input type="text" class="readonly" readonly="readonly" value="<?php echo $recurr_type; ?>"></dd>
                 <dt><label> </label></dt>
                 <dd><?php echo $recurr_info; ?></dd>
-                <dt><label><?php echo Text::_('COM_JEM_RECURRENCE_COUNTER'); ?></label></dt>
+                <dt><label><?php echo Text::_('COM_JEM_RECURRENCE_END_MODE'); ?></label></dt>
                 <dd><input type="text" class="readonly" readonly="readonly" value="<?php echo $recurr_limit_date; ?>"></dd>
             </dl>
             <?php

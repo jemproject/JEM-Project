@@ -74,6 +74,60 @@
             dates.forEach(([key, value]) => body.set(key, value));
             body.set('jem_recurrence_date_format', 'iso');
         };
+        // Use the server's recurrence calculator, including the site's actual Special Days.
+        const summary = form.querySelector('[data-jem-count-summary]');
+        if (summary) {
+            let timer;
+            let request;
+            const updateEstimate = () => {
+                clearTimeout(timer);
+                if (request) request.abort();
+                const mode = form.elements.namedItem('jform[recurrence_end_mode]');
+                const count = document.getElementById('jform_recurrence_occurrences');
+                const start = document.getElementById('jform_dates');
+                summary.textContent = '';
+                if (!mode || mode.value !== 'count' || !count || count.disabled || !count.value
+                    || !count.validity.valid || !start || !start.value) return;
+
+                summary.textContent = Joomla.Text._('COM_JEM_RECURRENCE_COUNT_LOADING');
+                timer = setTimeout(async () => {
+                    const {signal} = request = new AbortController();
+                    try {
+                        const body = new FormData();
+                        for (const [key, value] of new FormData(form)) {
+                            if (typeof value !== 'string') continue;
+                            if (/^jform\[(dates|enddates|published|recurrence_type|recurrence_end_mode|recurrence_occurrences|recurrence_exclusions|cats)\](\[\])?$/.test(key)
+                                || /^recurrence_(number|byday|bylastday|weekly_days)$/.test(key)
+                                || /^[a-f0-9]{32}$/i.test(key)) body.append(key, value);
+                        }
+                        normalisePreviewDates(body);
+                        body.set('jform[id]', form.elements.namedItem('jem_recurrence_event_id').value);
+                        body.set('jem_occurrence_estimate', '1');
+                        body.set('task', 'event.recurrencePreview');
+                        body.set('format', 'html');
+                        const url = new URL(form.action, window.location.href);
+                        url.searchParams.set('task', 'event.recurrencePreview');
+                        url.searchParams.set('format', 'html');
+                        const response = await fetch(url, {
+                            method: 'POST', body, signal, credentials: 'same-origin', headers: {'Accept': 'application/json'}
+                        });
+                        if (!response.ok) throw new Error(Joomla.Text._('COM_JEM_RECURRENCE_CHANGE_REVIEW'));
+                        const result = await response.json();
+                        if (!signal.aborted) summary.textContent = result.success ? result.data.summary : result.message;
+                    } catch (error) {
+                        if (!signal.aborted) summary.textContent = Joomla.Text._('COM_JEM_RECURRENCE_COUNT_RULE');
+                    }
+                }, 350);
+            };
+            const onInput = event => {
+                if (event.target.closest('#counter_row, #recurrence_output, #jform_recurrence_type, #jform_dates, #jform_enddates, '
+                    + '#jform_recurrence_exclusions, #jform_published, #jem-series-inherit')) updateEstimate();
+            };
+            form.addEventListener('change', onInput);
+            form.addEventListener('input', onInput);
+            setTimeout(updateEstimate, 0);
+        }
+
         Joomla.submitform = function (task, target, ...args) {
             target = target || document.getElementById('adminForm');
             const id = form.elements.namedItem('jem_recurrence_event_id');

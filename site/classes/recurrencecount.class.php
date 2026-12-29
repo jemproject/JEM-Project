@@ -1,0 +1,165 @@
+<?php
+/**
+ * @package JEM
+ * @license https://www.gnu.org/licenses/gpl-3.0 GNU/GPL
+ */
+
+defined('_JEXEC') or die;
+
+use Joomla\CMS\Language\Text;
+use Joomla\Registry\Registry;
+
+require_once __DIR__ . '/recurrenceexclusions.class.php';
+require_once __DIR__ . '/specialdaypublication.class.php';
+
+/** Count mode is opt-in. A legacy recurrence_limit by itself never changes a series. */
+final class JemRecurrenceCount
+{
+    // Bound the search even if every matching weekday is permanently excluded.
+    public const MAX_CANDIDATES = 10000;
+
+    public static function target(array $event): int
+    {
+        $type = (int) ($event['recurrence_type'] ?? 0);
+        if ($type < 1 || $type > 6 || (new Registry($event['attribs'] ?? []))->get('recurrence_end_mode') !== 'count') {
+            return 0;
+        }
+
+        return max(1, (int) ($event['recurrence_limit'] ?? 0));
+    }
+
+    public static function bindEditor(object $item): void
+    {
+        $total = self::target((array) $item);
+        $item->recurrence_end_mode = $total ? 'count' : 'date';
+        $item->recurrence_occurrences = $total ?: null;
+    }
+
+    public static function restoreOmittedMode(array &$data, array $stored): void
+    {
+        if (!array_key_exists('recurrence_end_mode', $data) && ($target = self::target($stored))) {
+            $data['recurrence_end_mode'] = 'count';
+            $data['recurrence_occurrences'] = $target;
+        }
+        if (($data['recurrence_end_mode'] ?? '') === 'count') {
+            $data['recurrence_limit_date'] = null;
+        }
+    }
+
+    /** Preserve omitted fields on partial updates. Never trust a submitted progress marker. */
+    public static function prepare(array &$data, array $stored): void
+    {
+        $previous = self::target($stored);
+        $mode = $data['recurrence_end_mode'] ?? ($previous ? 'count' : 'date');
+        $type = (int) ($data['recurrence_type'] ?? $stored['recurrence_type'] ?? 0);
+        $attributes = new Registry($data['attribs'] ?? $stored['attribs'] ?? []);
+        $attributes->remove('recurrence_end_mode');
+        $attributes->remove('recurrence_cursor');
+
+        if ($type >= 1 && $type <= 6 && $mode === 'count') {
+            $count = $data['recurrence_occurrences'] ?? (isset($data['recurrence_end_mode']) ? '' : $previous);
+            if (!self::valid($count)) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_COUNT_INVALID'));
+            }
+
+            $attributes->set('recurrence_end_mode', 'count');
+            $cursor = (new Registry($stored['attribs'] ?? []))->get('recurrence_cursor');
+            if ($previous && $cursor) {
+                $attributes->set('recurrence_cursor', $cursor);
+            }
+            $data['recurrence_limit'] = (int) $count;
+            $data['recurrence_limit_date'] = null;
+        } elseif ($previous) {
+            $data['recurrence_limit'] = 0;
+        }
+
+        $data['attribs'] = $attributes->toArray();
+        unset($data['recurrence_end_mode'], $data['recurrence_occurrences']);
+    }
+
+    public static function valid($count): bool
+    {
+        return (is_int($count) || is_string($count))
+            && preg_match('/^[1-9][0-9]*$/D', (string) $count) && (int) $count <= self::MAX_CANDIDATES;
+    }
+
+    /** Same date arithmetic and closure rules for the editor and scheduled generation. */
+    public static function excluded(array $row, array $rules, bool $published, JemSpecialDayPublication $publication): bool
+    {
+        return ($rules && JemRecurrenceExclusions::matches($rules, $row['dates'], $row['enddates'] ?? null))
+            || ($published && $publication->blockedDate($row) !== '');
+    }
+
+    /** The root is occurrence 1. The calculated last start date is indicative, never a fixed cutoff. */
+    public static function project(array $event, array $rules): string
+    {
+        $target = self::target($event);
+        $start = (string) ($event['dates'] ?? '');
+        $interval = (int) ($event['recurrence_number'] ?? 0);
+        $limits = [1 => 31, 2 => 52, 3 => 18, 4 => 7, 5 => 12, 6 => 7];
+        if (!$target || !JemHelper::isValidCalendarDate($start, 'Y-m-d')
+            || $interval < 1 || $interval > $limits[(int) $event['recurrence_type']]
+            || (!empty($event['enddates']) && (!JemHelper::isValidCalendarDate($event['enddates'], 'Y-m-d')
+                || $event['enddates'] < $start))) {
+            throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_COUNT_RULE'));
+        }
+
+        $event['enddates'] ??= null;
+        $event['weekstart'] = JemHelper::config()->weekdaystart;
+        $event['recurrence_byday'] ??= '';
+        $event['recurrence_bylastday'] ??= '';
+        $publication = new JemSpecialDayPublication();
+        $published = (int) ($event['published'] ?? 1) !== 0;
+        $event['published'] = (int) $published;
+        $event['counter'] = 0;
+        self::resume($event, $event);
+        $total = 1 + $event['counter'];
+        for ($attempt = 0; $total < $target && $attempt < self::MAX_CANDIDATES; ++$attempt) {
+            $next = JemHelper::calculate_recurrence($event);
+            if (!$next || $next['dates'] <= $event['dates'] || strlen($next['dates']) !== 10) {
+                break;
+            }
+            $event = $next;
+            if (!self::excluded($event, $rules, $published, $publication)) {
+                ++$total;
+            }
+        }
+
+        if ($total !== $target) {
+            throw new InvalidArgumentException(Text::sprintf('COM_JEM_RECURRENCE_COUNT_UNREACHABLE', $total, $target));
+        }
+
+        return $event['dates'];
+    }
+
+    /** The last stored occurrence might since have been detached, trashed or permanently deleted. */
+    public static function resume(array &$row, array $root): void
+    {
+        $cursor = (array) (new Registry($root['attribs'] ?? []))->get('recurrence_cursor', []);
+        if (!empty($cursor['counter']) && (int) $cursor['counter'] >= (int) $row['counter']) {
+            $row['counter'] = (int) $cursor['counter'];
+            $row['dates'] = $cursor['dates'];
+            $row['enddates'] = $cursor['enddates'] ?? null;
+        }
+    }
+
+    /** Persist only after the event and its relations succeed, inside the same transaction. */
+    public static function advance($db, array &$root, array $row): void
+    {
+        $attributes = new Registry($root['attribs']);
+        $attributes->set('recurrence_cursor', [
+            'counter' => (int) $row['counter'],
+            'dates' => $row['dates'],
+            'enddates' => $row['enddates'] ?? null,
+        ]);
+        $next = (string) $attributes;
+        $db->setQuery('UPDATE #__jem_events SET attribs = ' . $db->quote($next)
+            . ' WHERE id = ' . (int) $root['id']
+            . ' AND recurrence_limit = ' . (int) $root['recurrence_limit']
+            . ' AND attribs = ' . $db->quote($root['attribs']))->execute();
+        if ((int) $db->getAffectedRows() !== 1) {
+            throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
+        }
+        $root['attribs'] = $next;
+    }
+}

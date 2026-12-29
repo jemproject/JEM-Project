@@ -166,6 +166,22 @@ try {
             await evaluate('document.getElementById("save").click()');
             assert.equal(submissions.length, before);
         }
+        // Only the active end condition should be submitted, even after switching modes.
+        await navigate(side, '2032-02-29');
+        await selectType(2);
+        await evaluate('document.getElementById("jform_recurrence_end_mode").value = "count"');
+        await evaluate('document.getElementById("jform_recurrence_end_mode").dispatchEvent(new Event("change", {bubbles:true}))');
+        assert.equal(await evaluate('document.querySelector("[data-jem-end-date]").hidden'), true);
+        assert.equal(await evaluate('document.getElementById("jform_recurrence_occurrences").required'), true);
+        const beforeCount = submissions.length;
+        await evaluate('document.getElementById("save").click()');
+        assert.equal(submissions.length, beforeCount);
+        await type('jform_recurrence_occurrences', '5');
+        await evaluate('document.getElementById("save").click()');
+        await waitFor('!!document.getElementById("submitted")');
+        assert.equal(Object.hasOwn(submissions.at(-1), 'recurrence_limit_date'), false);
+        assert.equal(submissions.at(-1)['jform[recurrence_occurrences]'], '5');
+
         // Re-enable the cutoff after a nonperiodic mode, preserving the selected date.
         await navigate(side, '2032-02-29');
         await selectType(0);

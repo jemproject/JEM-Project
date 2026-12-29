@@ -51,6 +51,43 @@ final class RecurrenceChangeTest extends TestCase
         self::assertSame(['required'=>false],$this->plan($this->snapshot(),['title'=>'New title','recurrence_counter'=>20,'recurrence_first_id'=>999]));
     }
 
+    public function testExtendingACountRetainsBookingsAndShorteningRequiresReview(): void
+    {
+        $snapshot = $this->snapshot();
+        $snapshot['root']['attribs'] = '{"recurrence_end_mode":"count"}';
+        $snapshot['root']['recurrence_limit'] = 3;
+        $snapshot['root']['recurrence_limit_date'] = null;
+        $snapshot['registrations'] = [['event' => 102, 'status' => 1]];
+        self::assertSame(['required' => false, 'extend' => true], $this->plan($snapshot, ['recurrence_limit' => 4]));
+        foreach ([
+            ['recurrence_limit' => 2],
+            ['recurrence_limit' => 4, 'recurrence_number' => 2],
+            ['attribs' => '{}', 'recurrence_limit_date' => '2030-11-24'],
+        ] as $changes) {
+            $plan = $this->plan($snapshot, $changes);
+            self::assertTrue($plan['required']);
+            self::assertFalse($plan['deleteAllowed']);
+        }
+    }
+
+    public function testPartialUpdatesPreserveTheStoredProgressAndIgnoreSubmittedProgress(): void
+    {
+        $root = $this->snapshot()['root'];
+        $root['attribs'] = ['recurrence_end_mode' => 'count',
+            'recurrence_cursor' => ['dates' => '2030-11-24', 'counter' => 2]];
+        $root['recurrence_limit'] = 5;
+        $data = ['attribs' => ['recurrence_cursor' => ['counter' => 99]]];
+        JemRecurrenceCount::restoreOmittedMode($data, $root);
+        JemRecurrenceCount::prepare($data, $root);
+        self::assertSame(5, $data['recurrence_limit']);
+        self::assertSame(2, $data['attribs']['recurrence_cursor']['counter']);
+        self::assertNull($data['recurrence_limit_date']);
+        $data['recurrence_end_mode'] = 'date';
+        JemRecurrenceCount::prepare($data, $root);
+        self::assertSame(0, $data['recurrence_limit']);
+        self::assertArrayNotHasKey('recurrence_cursor', $data['attribs']);
+    }
+
     public static function changedRules(): array
     {
         return array_map(static fn($x)=>[$x], [ ['recurrence_type'=>1],['recurrence_type'=>0],

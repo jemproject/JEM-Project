@@ -25,7 +25,7 @@ final class RecurrenceExclusionsContractTest extends TestCase
     public function testGenerationChecksExclusionsBeforeCreatingOrCopyingAnything(): void
     {
         $source = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
-        $guard = strpos($source, '$excluded = $exclusionRows');
+        $guard = strpos($source, '$excluded = JemRecurrenceCount::excluded(');
         self::assertNotFalse($guard);
         $store = strpos($source, '$new_event->store()', $guard);
         self::assertGreaterThan($guard, $store);

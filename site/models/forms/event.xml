@@ -668,8 +668,15 @@
         <field name="recurrence_exclusions" type="recurrenceexclusions" multiple="true" filter="array"
             label="COM_JEM_RECURRENCE_EXCLUDE_LABEL" description="COM_JEM_RECURRENCE_EXCLUDE_DESC"
             class="form-select" showon="recurrence_type:1,2,3,4,5,6" />
+        <field name="recurrence_end_mode" type="list" label="COM_JEM_RECURRENCE_END_MODE"
+            class="form-select" default="date" filter="string" validate="options">
+            <option value="date">COM_JEM_RECURRENCE_END_DATE</option>
+            <option value="count">COM_JEM_RECURRENCE_END_AFTER</option>
+        </field>
+        <field name="recurrence_occurrences" type="number" label="COM_JEM_RECURRENCE_COUNT"
+            class="form-control" min="1" max="10000" step="1" filter="string" />
         <field name="recurrence_limit_date" type="recurrenceend"
-            label="COM_JEM_EDITEVENT_FIELD_RECURRENCE_COUNTER"
+            label="COM_JEM_ENDDATE"
             description="COM_JEM_EDITEVENT_FIELD_RECURRENCE_COUNTER"
             class="inputbox"
             size="22"

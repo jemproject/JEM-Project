@@ -26,7 +26,10 @@ abstract class JemControllerForm extends FormController
         $this->checkToken();
         $data = $this->input->post->get('jform', [], 'array');
         $model = $this->getModel();
-        if (!method_exists($model, 'previewRecurrenceChange') || !$this->allowEdit($data, 'id')) {
+        $estimate = $this->input->post->getInt('jem_occurrence_estimate', 0) === 1;
+        $method = $estimate ? 'previewOccurrenceEnd' : 'previewRecurrenceChange';
+        if (!method_exists($model, $method) || !($estimate && empty($data['id'])
+            ? $this->allowAdd($data) : $this->allowEdit($data, 'id'))) {
             throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
         \JemHelper::setNoStoreHeaders();
@@ -67,8 +70,11 @@ abstract class JemControllerForm extends FormController
                 }
             }
 
-            echo new JsonResponse($model->previewRecurrenceChange($data));
+            echo new JsonResponse($estimate ? $model->previewOccurrenceEnd($data) : $model->previewRecurrenceChange($data));
         } catch (\Throwable $error) {
+            if ($estimate && !($error instanceof \InvalidArgumentException)) {
+                $error = new RuntimeException(Text::_('COM_JEM_RECURRENCE_COUNT_RULE'));
+            }
             echo new JsonResponse($error);
         }
         $this->app->close();

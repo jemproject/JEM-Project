@@ -117,7 +117,7 @@ final class JemRecurrenceValidator
 
     /**
      * Validate the effective cutoff when editing a periodic recurrence.
-     * @param array $data Event fields with dates and recurrence_limit_date in SQL date format.
+     * @param array $data Event fields with the selected end mode and dates in SQL date format.
      * @return string|null Translation key on failure, or null for a valid/non-periodic event.
      */
     public static function limitDateError(array $data): ?string
@@ -125,6 +125,16 @@ final class JemRecurrenceValidator
         $type = (int) ($data['recurrence_type'] ?? 0);
         if ($type < 1 || $type > 6) {
             return null;
+        }
+
+        $mode = $data['recurrence_end_mode'] ?? 'date';
+        if ($mode === 'count') {
+            require_once __DIR__ . '/recurrencecount.class.php';
+            return JemRecurrenceCount::valid($data['recurrence_occurrences'] ?? null)
+                ? null : 'COM_JEM_RECURRENCE_COUNT_INVALID';
+        }
+        if ($mode !== 'date') {
+            return 'COM_JEM_RECURRENCE_COUNT_INVALID';
         }
 
         $value = $data['recurrence_limit_date'] ?? '';

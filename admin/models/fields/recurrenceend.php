@@ -48,7 +48,7 @@ class JFormFieldRecurrenceend extends JFormFieldCalendarJem
     }
 
     /**
-     * Require a real cutoff for periodic recurrences, leaving other event modes alone.
+     * Validate the selected end condition for periodic recurrences only.
      * @param mixed $value Filtered cutoff date.
      * @param string|null $group Optional form field group.
      * @param Registry|null $input Filtered form data, including recurrence type and start date.

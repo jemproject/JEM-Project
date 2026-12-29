@@ -124,4 +124,133 @@ final class SpecialDayRecurrenceJoomlaTest extends JoomlaTestCase
         self::assertSame(['03-10', '03-17', '03-24', '03-31'], $this->generate());
         self::assertSame($this->year . '-04-07', $this->db->setQuery('SELECT recurrence_limit_date FROM #__jem_events WHERE id=10')->loadResult());
     }
+
+    private function countSeries(int $total, bool $exclude = true): void
+    {
+        $this->db->setQuery("UPDATE #__jem_types SET name='Festivo', attribs='{}'")->execute();
+        $this->db->setQuery("UPDATE #__jem_special_days SET day_type='Festivo', access=1,
+            start_date='$this->year-04-07', end_date='$this->year-04-07'")->execute();
+        $attributes = json_encode([
+            'recurrence_end_mode' => 'count',
+            'recurrence_exclusions' => $exclude ? ['type:101'] : [],
+        ], JSON_THROW_ON_ERROR);
+        $this->db->setQuery('UPDATE #__jem_events SET recurrence_limit_date=NULL, recurrence_limit=' . $total
+            . ', attribs=' . $this->db->quote($attributes))->execute();
+    }
+
+    public function testCountIncludesRootButSkipsExcludedHolidayAcrossRuns(): void
+    {
+        $this->countSeries(5);
+        $expected = ['03-10', '03-17', '03-24', '03-31', '04-14'];
+        self::assertSame($expected, $this->generate());
+        self::assertSame($expected, $this->generate());
+        self::assertSame(4, (int) $this->db->setQuery('SELECT MAX(recurrence_counter) FROM #__jem_events')->loadResult());
+        $this->db->setQuery("DELETE FROM #__jem_events WHERE dates='$this->year-04-14'")->execute();
+        self::assertSame(array_slice($expected, 0, 4), $this->generate());
+    }
+
+    public function testCountOfOneNeverCreatesAChild(): void
+    {
+        $this->countSeries(1);
+        self::assertSame(['03-10'], $this->generate());
+    }
+
+    public function testCountWithoutExclusionUsesTheHoliday(): void
+    {
+        $this->countSeries(5, false);
+        self::assertSame(['03-10', '03-17', '03-24', '03-31', '04-07'], $this->generate());
+    }
+
+    public function testEditorEstimatesMatchGeneratedDatesAndExtendedSeries(): void
+    {
+        $this->countSeries(5);
+        require_once JEM_TEST_ROOT . '/site/models/editevent.php';
+        $input = Factory::getApplication()->input;
+        $input->post->set('recurrence_number', 1);
+        $input->set('recurrence_number', 1);
+        $data = ['dates' => $this->year . '-03-10', 'recurrence_type' => '2', 'published' => 1,
+            'recurrence_end_mode' => 'count', 'recurrence_occurrences' => '5', 'recurrence_exclusions' => ['type:101']];
+        foreach ([JemModelEvent::class, JemModelEditevent::class] as $class) {
+            $model = new $class(['ignore_request' => true]);
+            self::assertSame($this->year . '-04-14', $model->previewOccurrenceEnd($data)['date']);
+            self::assertSame($this->year . '-04-21', $model->previewOccurrenceEnd(
+                array_replace($data, ['id' => 10, 'recurrence_occurrences' => '6'])
+            )['date']);
+        }
+        self::assertCount(5, $this->generate());
+        $item = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=10')->loadObject();
+        JemRecurrenceCount::bindEditor($item);
+        self::assertSame('count', $item->recurrence_end_mode);
+        self::assertSame(5, $item->recurrence_occurrences);
+        $data['id'] = 10;
+        $data['recurrence_occurrences'] = '6';
+        self::assertSame(['required' => false, 'extend' => true], $model->previewRecurrenceChange($data));
+        // Removing the holiday after generation must not move any existing date.
+        $this->db->setQuery("UPDATE #__jem_special_days SET published=0")->execute();
+        self::assertSame($this->year . '-04-21', $model->previewOccurrenceEnd($data)['date']);
+        $this->db->setQuery("UPDATE #__jem_events SET title='Edited' WHERE id<>10")->execute();
+        $this->db->setQuery("UPDATE #__jem_events SET recurrence_limit=6 WHERE id=10")->execute();
+        self::assertSame(['03-10', '03-17', '03-24', '03-31', '04-14', '04-21'], $this->generate());
+        self::assertSame(4, (int) $this->db->setQuery("SELECT COUNT(*) FROM #__jem_events WHERE title='Edited'")->loadResult());
+    }
+
+    public function testGlobalClosureAndConsecutiveExclusionsDoNotConsumeSessions(): void
+    {
+        $this->countSeries(5, false);
+        $this->db->setQuery("UPDATE #__jem_types SET attribs='{\"block_events\":1}'")->execute();
+        $this->db->setQuery("UPDATE #__jem_special_days SET access=99999, end_date='$this->year-04-14'")->execute();
+        self::assertSame(['03-10', '03-17', '03-24', '03-31', '04-21'], $this->generate());
+    }
+
+    public function testMultiDayCountSkipsClosuresOnFinalDayOfOccurrence(): void
+    {
+        $this->countSeries(5);
+        $this->db->setQuery("UPDATE #__jem_events SET enddates='$this->year-03-11'")->execute();
+        $this->db->setQuery("UPDATE #__jem_special_days SET start_date='$this->year-04-08', end_date='$this->year-04-08'")->execute();
+        self::assertSame(['03-10', '03-17', '03-24', '03-31', '04-14'], $this->generate());
+    }
+
+    public function testImpossibleCountIsRejectedInsteadOfGeneratingIndefinitely(): void
+    {
+        $this->countSeries(5);
+        require_once JEM_TEST_ROOT . '/site/classes/recurrencecount.class.php';
+        $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=10')->loadAssoc();
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('COM_JEM_RECURRENCE_COUNT_UNREACHABLE');
+        JemRecurrenceCount::project($event, [['weekdays' => '0,1,2,3,4,5,6']]);
+    }
+
+    public function testCountContinuesWhenSchedulingWindowMoves(): void
+    {
+        $this->countSeries(5);
+        JemHelper::config()->recurrence_anticipation_week = 0;
+        self::assertSame(['03-10'], $this->generate());
+        JemHelper::config()->recurrence_anticipation_week = 24;
+        self::assertSame(['03-10', '03-17', '03-24', '03-31', '04-14'], $this->generate());
+    }
+
+    public function testIntervalsAndCountAreIndependentForEveryPeriodicRule(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/recurrencecount.class.php';
+        $base = ['recurrence_limit' => 3, 'attribs' => ['recurrence_end_mode' => 'count'], 'published' => 0];
+        foreach ([
+            [1, 2, '2027-03-10', '', '', '2027-03-14'],
+            [2, 2, '2027-03-10', '', '', '2027-04-07'],
+            [2, 2, '2027-03-10', 'W:3,5', '', '2027-03-24'],
+            [3, 1, '2027-01-31', '', '', '2027-05-31'],
+            [4, 5, '2027-03-31', 'WE', '', '2027-09-29'],
+            [5, 1, '2028-02-29', '', '', '2036-02-29'],
+            [6, 1, '2027-01-31', '', 'L1', '2027-03-31'],
+        ] as [$type, $interval, $start, $days, $last, $expected]) {
+            $event = $base + ['recurrence_type' => $type, 'recurrence_number' => $interval, 'dates' => $start,
+                'recurrence_byday' => $days, 'recurrence_bylastday' => $last];
+            self::assertSame($expected, JemRecurrenceCount::project($event, []), 'Rule ' . $type);
+        }
+    }
+
+    public function testLegacyLimitIsNotACountMode(): void
+    {
+        $this->db->setQuery('UPDATE #__jem_events SET recurrence_limit=1')->execute();
+        self::assertSame(['03-10', '03-24', '03-31', '04-07'], $this->generate());
+    }
 }

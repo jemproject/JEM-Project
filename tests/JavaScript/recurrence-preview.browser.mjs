@@ -34,6 +34,7 @@ const server = createServer(async (request, response) => {
                 previews.push(data);
                 response.setHeader('Content-Type', 'application/json');
                 response.end(JSON.stringify({success: true, data: {
+                    summary: 'Expected last session on 14 April',
                     required: url.searchParams.get('decision') === '1', count: 1,
                     fingerprint: 'fixture-fingerprint', keepLabel: 'Keep independently',
                     message: 'Recurrence changed', blocked: 'Active bookings', keepAllowed: true, deleteAllowed: false
@@ -159,6 +160,25 @@ try {
             assert.equal(saved['jform[dates]'], localDate('2031-11-08', locale));
             assert.equal(saved['jform[enddates]'], localDate('2031-11-09', locale));
             unchanged++;
+        }
+
+        // An estimate uses the edited dates and exclusions without submitting other event content.
+        for (const id of ['0', '1']) {
+            await navigate(side, 'es-ES');
+            await evaluate('document.querySelector("[name=jem_recurrence_event_id]").value = "' + id + '";'
+                + 'document.getElementById("jform_recurrence_limit_date").disabled = true;'
+                + 'document.getElementById("jform_recurrence_end_mode").value = "count";'
+                + 'document.getElementById("jform_recurrence_end_mode").dispatchEvent(new Event("change", {bubbles:true}))');
+            await waitFor('document.querySelector("[data-jem-count-summary]").textContent === "Expected last session on 14 April"');
+            const estimate = previews.at(-1);
+            assert.equal(estimate.jem_occurrence_estimate, '1');
+            assert.equal(estimate['jform[id]'], id);
+            assert.equal(estimate['jform[dates]'], '2031-11-08');
+            assert.equal(estimate.recurrence_number, '2');
+            assert.equal(estimate['jform[recurrence_occurrences]'], '5');
+            assert.equal(estimate['jform[recurrence_exclusions][]'], 'type:101');
+            assert.equal(Object.hasOwn(estimate, 'jform[title]'), false);
+            assert.equal(Object.hasOwn(estimate, 'jform[recurrence_limit_date]'), false);
         }
 
         // Invalid displayed dates never reach the preview; retry is not left pending.

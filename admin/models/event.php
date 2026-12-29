@@ -318,6 +318,7 @@ class JemModelEvent extends JemModelAdmin
                 ? json_encode($item->attribs['event_schedule']) : '';
             $item->registration_intro = $item->attribs['registration_intro'] ?? '';
             $item->recurrence_exclusions = JemRecurrenceExclusions::fromAttribs($item->attribs);
+            JemRecurrenceCount::bindEditor($item);
             $item->registration_footer = $item->attribs['registration_footer'] ?? '';
             try {
                 require_once JPATH_SITE . '/components/com_jem/factory.php';
@@ -913,6 +914,65 @@ class JemModelEvent extends JemModelAdmin
         $db->updateObject('#__jem_events', $update, 'id');
     }
 
+    /** Read-only estimate for both event editors, using the same exclusions as an actual save. */
+    public function previewOccurrenceEnd(array $data): array
+    {
+        $type = (int) ($data['recurrence_type'] ?? 0);
+        if ($type < 1 || $type > 6 || ($data['recurrence_end_mode'] ?? '') !== 'count'
+            || !$this->normaliseEventDates($data)) {
+            throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_COUNT_RULE'));
+        }
+
+        $stored = [];
+        if (!empty($data['id'])) {
+            $table = $this->getTable();
+            if (!$table->load((int) $data['id'])) {
+                throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND'));
+            }
+            $stored = $table->getProperties();
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $app = Factory::getApplication();
+        $post = $app->input->post;
+        $previous = JemRecurrenceExclusions::fromAttribs($stored['attribs'] ?? '');
+        $selected = JemRecurrenceExclusions::normalise($data['recurrence_exclusions'] ?? $previous);
+        if (array_diff($selected, $previous)) {
+            $options = JemRecurrenceExclusions::options($db, $app->getIdentity()->getAuthorisedViewLevels());
+            if (array_diff($selected, $previous, array_keys($options))) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_EXCLUDE_INVALID'));
+            }
+        }
+
+        $data['recurrence_number'] = $post->getInt('recurrence_number', 0);
+        $data['recurrence_byday'] = $post->getString('recurrence_byday', '');
+        $data['recurrence_bylastday'] = $post->getString('recurrence_bylastday', '');
+        if ($type === 2 && $post->exists('recurrence_weekly_days')) {
+            $data['recurrence_byday'] = JemRecurrenceValidator::encodeWeeklyDays($post->getString('recurrence_weekly_days'));
+            if (!$data['recurrence_byday']) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_WEEKLY_INVALID'));
+            }
+        }
+        $data['published'] = (int) ($data['published'] ?? $stored['published'] ?? 1);
+        $data['attribs'] = ['recurrence_exclusions' => $selected];
+        JemRecurrenceCount::prepare($data, $stored);
+        // An unchanged schedule resumes from the actual last saved session. A new rule starts over.
+        $before = JemRecurrenceChange::rule($stored);
+        $after = JemRecurrenceChange::rule(array_replace($stored, $data));
+        if (!isset($before['occurrences']) || $before['occurrences'] > $after['occurrences']
+            || array_replace($before, ['occurrences' => $after['occurrences']]) !== $after) {
+            unset($data['attribs']['recurrence_cursor']);
+        }
+        $last = JemRecurrenceCount::project($data, JemRecurrenceExclusions::loadRows($db, $selected));
+
+        return [
+            'date' => $last,
+            'total' => $data['recurrence_limit'],
+            'summary' => Text::sprintf('COM_JEM_RECURRENCE_COUNT_SUMMARY', $data['recurrence_limit'],
+                Factory::getDate($last, 'UTC')->format(Text::_('DATE_FORMAT_LC3'), false, true)),
+        ];
+    }
+
     /**
      * Prepare the effective rule from either editor without writing any data.
      *
@@ -927,6 +987,7 @@ class JemModelEvent extends JemModelAdmin
             throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND'));
         }
         $candidate = array_replace($stored->getProperties(), $data);
+        JemRecurrenceCount::restoreOmittedMode($candidate, $stored->getProperties());
         if (!$this->normaliseEventDates($candidate)) {
             throw new RuntimeException($this->getError());
         }
@@ -937,6 +998,12 @@ class JemModelEvent extends JemModelAdmin
         $input = Factory::getApplication()->input->post;
         $candidate['recurrence_number'] = $input->getInt('recurrence_number', (int) $stored->recurrence_number);
         $candidate['recurrence_byday'] = $input->getString('recurrence_byday', (string) $stored->recurrence_byday);
+        if ((int) $candidate['recurrence_type'] === 2 && $input->exists('recurrence_weekly_days')) {
+            $candidate['recurrence_byday'] = JemRecurrenceValidator::encodeWeeklyDays($input->getString('recurrence_weekly_days'));
+            if (!$candidate['recurrence_byday']) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_WEEKLY_INVALID'));
+            }
+        }
         $candidate['recurrence_bylastday'] = $input->getString('recurrence_bylastday', (string) $stored->recurrence_bylastday);
         foreach (['start' => 'times', 'end' => 'endtimes'] as $prefix => $field) {
             $hour = $input->getString($prefix . 'hours', '__missing__');
@@ -956,6 +1023,7 @@ class JemModelEvent extends JemModelAdmin
         }
         $candidate['attribs'] = $attribs->toArray();
         $candidate = $this->prepareSeriesSubmission($candidate, $stored->getProperties());
+        JemRecurrenceCount::prepare($candidate, $stored->getProperties());
         return $candidate;
     }
 
@@ -1392,6 +1460,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         unset($data['registration_intro'], $data['registration_footer']);
 
         require_once JPATH_SITE . '/components/com_jem/classes/eventschedule.class.php';
+        JemRecurrenceCount::restoreOmittedMode($data, $seriesSourceBefore);
         if (!$this->normaliseEventDates($data)) {
             return false;
         }
@@ -1460,6 +1529,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $this->setError(Text::_('COM_JEM_RECURRENCE_EXCLUDE_INVALID'));
             return false;
         }
+
+        JemRecurrenceCount::prepare($data, $task === 'save2copy' ? [] : $seriesSourceBefore);
 
         if (array_key_exists('type_id', $data) && $data['type_id'] === '') {
             $data['type_id'] = null;
@@ -1732,7 +1803,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                     if (!isset($data['recurrence_limit'])) {
                         $data['recurrence_limit'] = $eventdb['recurrence_limit'];
                     }
-                    if (!isset($data['recurrence_limit_date'])) {
+                    if (!array_key_exists('recurrence_limit_date', $data)) {
                         $data['recurrence_limit_date'] = $eventdb['recurrence_limit_date'];
                     }
                     if (!isset($data['recurrence_byday'])) {
@@ -1811,6 +1882,27 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             return false;
         }
 
+        $counted = JemRecurrenceCount::target($data) > 0;
+        if ($counted && ($isInitialEvent || !empty($recurrencePlan['extend']))) {
+            // Validate reachability before replacing any existing sessions or saving the root.
+            try {
+                $rule = array_replace($data, [
+                    'recurrence_number' => $recurrencenumber,
+                    'recurrence_byday' => $recurrencebyday,
+                    'recurrence_bylastday' => $recurrencebylastday,
+                ]);
+                if ($isInitialEvent) {
+                    unset($data['attribs']['recurrence_cursor'], $rule['attribs']['recurrence_cursor']);
+                }
+                JemRecurrenceCount::project($rule, JemRecurrenceExclusions::loadRows(
+                    Factory::getContainer()->get('DatabaseDriver'), $exclusions
+                ));
+            } catch (InvalidArgumentException $exception) {
+                $this->setError($exception->getMessage());
+                return false;
+            }
+        }
+
         // Route edits apply only to the event being edited, never implicitly to siblings.
         $routeCopySource = $new && $task === 'save2copy' && JemFeaturePolicy::current()->isAdvanced()
             ? (int) $this->getState('routes.copy_source', 0) : 0;
@@ -1831,7 +1923,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         $seriesTransactionActive = false;
         $pricingDb = null;
         $pricingTransactionActive = false;
-        if (!$isInitialEvent || $recurrencePlan['required'] || $customSeriesCreate || ($existingSeriesId > 0 && $customSeriesScope !== 'occurrence')) {
+        if ($counted || !$isInitialEvent || $recurrencePlan['required'] || $customSeriesCreate
+            || ($existingSeriesId > 0 && $customSeriesScope !== 'occurrence')) {
             $seriesDb = Factory::getContainer()->get('DatabaseDriver');
             $seriesDb->transactionStart();
             $seriesTransactionActive = true;
@@ -2080,6 +2173,9 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                     $event['cats'] = $this->getEventCategoryIds((int) $row->id);
                     $event = JemSeriesInheritance::propagate($event, $rootBefore, $changes, true);
                     if (JemSeriesInheritance::policy($event)['inherit']) {
+                        if (!empty($recurrencePlan['extend'])) {
+                            $event['recurrence_limit'] = $data['recurrence_limit'];
+                        }
                         $event = JemSeriesInheritance::mergePresentation($event, $presentation);
                         if (isset($data['event_links'])) {
                             $event['event_links'] = $data['event_links'];
@@ -2179,6 +2275,10 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 } // else don't touch this field
                 JemAttachment::update($attach, 'event' . $this->eventid);
             }
+        }
+
+        if ($saved && !empty($recurrencePlan['extend'])) {
+            JemHelper::cleanup(2, (int) $data['id']);
         }
 
         if ($saved && $customSeriesRequested) {

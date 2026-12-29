@@ -68,6 +68,15 @@ $formId = $side === 'admin' ? 'event-form' : 'adminForm';
 ?>
 <label for="jform_<?php echo $name; ?>"><?php echo $name; ?></label>
 <?php echo $field->input; endforeach; ?>
+<div id="counter_row">
+    <select name="jform[recurrence_end_mode]" id="jform_recurrence_end_mode">
+        <option value="date">On date</option><option value="count">After</option>
+    </select>
+    <input type="number" id="jform_recurrence_occurrences" name="jform[recurrence_occurrences]" value="5">
+    <input type="hidden" name="recurrence_number" value="2">
+    <input type="hidden" name="jform[recurrence_exclusions][]" value="type:101">
+    <output data-jem-count-summary></output>
+</div>
 <dialog class="jem-recurrence-change">
 <div data-recurrence-message></div><div data-recurrence-blocked></div>
 <label><input type="radio" value="keep" name="decision"><span data-recurrence-keep-label></span></label>

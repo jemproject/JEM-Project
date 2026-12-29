@@ -247,6 +247,7 @@ class JemModelEditevent extends JemModelEvent
         $value->registration_intro = $registry->get('registration_intro', '');
         $value->registration_footer = $registry->get('registration_footer', '');
         $value->recurrence_exclusions = JemRecurrenceExclusions::fromAttribs($value->attribs ?? '');
+        JemRecurrenceCount::bindEditor($value);
 
         $globalregistry = JemHelper::globalattribs();
 

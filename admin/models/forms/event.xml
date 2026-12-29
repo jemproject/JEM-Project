@@ -917,8 +917,15 @@
             <option value="6">COM_JEM_LASTDAY</option>
             <option value="7">COM_JEM_CUSTOM_DATES</option>
         </field>
+        <field name="recurrence_end_mode" type="list" label="COM_JEM_RECURRENCE_END_MODE"
+            class="form-select" default="date" filter="string" validate="options">
+            <option value="date">COM_JEM_RECURRENCE_END_DATE</option>
+            <option value="count">COM_JEM_RECURRENCE_END_AFTER</option>
+        </field>
+        <field name="recurrence_occurrences" type="number" label="COM_JEM_RECURRENCE_COUNT"
+            class="form-control" min="1" max="10000" step="1" filter="string" />
         <field name="recurrence_limit_date" type="recurrenceend"
-            label="COM_JEM_RECURRENCE_COUNTER"
+            label="COM_JEM_ENDDATE"
             description="COM_JEM_RECURRENCE_COUNTER_DESC"
             class="inputbox"
             size="22"

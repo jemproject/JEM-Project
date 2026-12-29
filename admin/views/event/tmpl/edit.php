@@ -885,7 +885,7 @@ $this->document->addStyleDeclaration('
                                 $limitdate = $limitdate->format('d-m-Y');
                                 ?>
                                 <li id="counter_row" style="display: none;">
-                                    <div class="label-form"><?php echo $this->form->renderfield('recurrence_limit_date', null, $recurr->recurrence_limit_date ?? $recurr->recurrence_limit_date); ?></div>
+                                    <?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/recurrence_end.php'; ?>
                                     <br><div><small>
                                             <?php
                                             echo Text::sprintf(Text::_('COM_JEM_EVENT_NOTICE_GENSHIELD'),$limitdate);
@@ -977,7 +977,10 @@ $this->document->addStyleDeclaration('
                                 $recurr_info = '';
                                 $recurrence_first_id = $this->item->recurr_bak->recurrence_first_id;
                                 $rlDate = $this->item->recurr_bak->recurrence_limit_date;
-                                if (!empty($rlDate)) {
+                                if (!empty($this->item->recurrence_occurrences)) {
+                                    $recurr_limit_date = htmlspecialchars(Text::sprintf('COM_JEM_RECURRENCE_COUNT_TOTAL',
+                                        (int) $this->item->recurrence_occurrences), ENT_QUOTES, 'UTF-8');
+                                } elseif (!empty($rlDate)) {
                                     $recurr_limit_date = JemOutput::formatdate($rlDate);
                                 } else {
                                     $recurr_limit_date = Text::_('COM_JEM_UNLIMITED');
@@ -1061,7 +1064,7 @@ $this->document->addStyleDeclaration('
                                             <li class="has-success"><label><?php echo Text::_('COM_JEM_RECURRENCE'); ?></label>
                                                 <input type="text" value="<?php echo $recurr_type; ?>, <?php echo $recurr_info; ?>" class="form-control readonly inputbox valid form-control-success" readonly="">
                                             </li>
-                                            <li><label><?php echo Text::_('COM_JEM_RECURRENCE_COUNTER'); ?></label>
+                                            <li><label><?php echo Text::_('COM_JEM_RECURRENCE_END_MODE'); ?></label>
                                                 <input type="text" value="<?php echo $recurr_limit_date; ?>" class="form-control readonly inputbox valid form-control-success" readonly="">
                                             </li>
                                         </ul>

@@ -13,6 +13,8 @@ Factory::getApplication()->getDocument()->getWebAssetManager()->registerAndUseSc
     'com_jem.recurrence-change', 'media/com_jem/js/recurrence-change.js', ['version' => 'auto'], ['defer' => true]
 );
 Text::script('COM_JEM_RECURRENCE_CHANGE_REVIEW');
+Text::script('COM_JEM_RECURRENCE_COUNT_LOADING');
+Text::script('COM_JEM_RECURRENCE_COUNT_RULE');
 ?>
 <input type="hidden" name="jem_recurrence_event_id" value="<?php echo (int) $this->item->id; ?>">
 <input type="hidden" name="jem_recurrence_choice" value="">

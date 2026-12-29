@@ -51,8 +51,17 @@ $field->setup($element, $value);
 <?php endforeach; ?>
 </select><div id="recurrence_output"></div>
 <div id="counter_row">
+<select id="jform_recurrence_end_mode" name="jform[recurrence_end_mode]">
+    <option value="date">On date</option><option value="count">After</option>
+</select>
+<div data-jem-end-count hidden>
+    <input id="jform_recurrence_occurrences" name="jform[recurrence_occurrences]" type="number" min="1" max="10000">
+</div>
+<div data-jem-count-info hidden></div>
+<div data-jem-end-date>
 <label id="jform_recurrence_limit_date-lbl" for="jform_recurrence_limit_date">By the end of</label>
 <?php echo $field->input; ?>
+</div>
 </div><button type="button" id="save">Save</button>
 </form>
 <script type="application/json" class="joomla-script-options new"><?php

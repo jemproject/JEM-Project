@@ -10,6 +10,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\Registry\Registry;
 
 require_once __DIR__ . '/seriesinheritance.class.php';
+require_once __DIR__ . '/recurrencecount.class.php';
 
 /** Explicit decisions for replacing an arithmetic recurrence, shared by both editors. */
 final class JemRecurrenceChange
@@ -34,6 +35,11 @@ final class JemRecurrenceChange
         foreach (['times', 'endtimes'] as $key) {
             $value = (string) ($event[$key] ?? '');
             $rule[$key] = strlen($value) === 5 ? $value . ':00' : $value;
+        }
+        $target = JemRecurrenceCount::target($event);
+        if ($target) {
+            $rule['occurrences'] = $target;
+            unset($rule['recurrence_limit_date']);
         }
         $rule['number'] = (int) ($event['recurrence_number'] ?? 0);
         if (in_array($type, [2, 4], true)) {
@@ -111,6 +117,12 @@ final class JemRecurrenceChange
         if ($child) {
             // Individual session hours are a content override, not a replacement series.
             unset($oldRule['times'], $oldRule['endtimes'], $newRule['times'], $newRule['endtimes']);
+        }
+        // Increasing only the target appends sessions without replacing booked or edited occurrences.
+        if (!$child && isset($oldRule['occurrences'], $newRule['occurrences'])
+            && $newRule['occurrences'] > $oldRule['occurrences']
+            && array_replace($oldRule, ['occurrences' => $newRule['occurrences']]) === $newRule) {
+            return ['required' => false, 'extend' => true];
         }
         $required = ($oldType >= 1 && $oldType <= 6 || $child || $snapshot['children']) && $oldRule !== $newRule;
         if ($required && $child && JemSeriesInheritance::policy($candidate)['inherit']) {

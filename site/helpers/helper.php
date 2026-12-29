@@ -3212,7 +3212,7 @@ class JemHelper
                     $db->setQuery($query);
                     $recurrence_array = $db->loadAssocList();
 
-                    require_once __DIR__ . '/../classes/specialdaypublication.class.php';
+                    require_once __DIR__ . '/../classes/recurrencecount.class.php';
                     $publication = new JemSpecialDayPublication();
 
                     // If there are results we will be doing something with it
@@ -3237,7 +3237,22 @@ class JemHelper
                             $reference = $rootRecord;
                             $ref_event->load((int) $rootRecord['id']);
                         }
+                        $target = JemRecurrenceCount::target($reference);
+                        $attempts = 0;
+                        if ($target) {
+                            if (!$rootRecord) {
+                                // Without the root there is no durable progress record.
+                                continue;
+                            }
+                            $recurrence_row['recurrence_limit_date'] = null;
+                            JemRecurrenceCount::resume($recurrence_row, $rootRecord);
+                            if ((int) $recurrence_row['counter'] + 1 >= $target) {
+                                continue;
+                            }
+                        }
+
                         $generationAttribs = new Registry($reference['attribs'] ?? '');
+                        $generationAttribs->remove('recurrence_cursor');
                         $detachedDates = (array) $generationAttribs->get('series_detached_dates', []);
                         $generationAttribs->set('series_inheritance', ['overrides' => []]);
                         $generationAttribs->remove('series_detached_dates');
@@ -3310,12 +3325,14 @@ class JemHelper
                                 && strtotime($recurrence_row['dates']) <= strtotime($shieldDate))
                         {
                             try {
-                                $excluded = $exclusionRows && JemRecurrenceExclusions::matches(
-                                    $exclusionRows, $recurrence_row['dates'], $recurrence_row['enddates']
-                                );
-                                if (!$excluded && (int) $reference['published'] === 1) {
-                                    $excluded = $publication->blockedDate($recurrence_row) !== '';
+                                if ($target && ++$attempts > JemRecurrenceCount::MAX_CANDIDATES) {
+                                    throw new RuntimeException(Text::sprintf(
+                                        'COM_JEM_RECURRENCE_COUNT_UNREACHABLE', (int) $recurrence_row['counter'] + 1, $target
+                                    ));
                                 }
+                                $excluded = JemRecurrenceCount::excluded(
+                                    $recurrence_row, $exclusionRows, (int) $reference['published'] === 1, $publication
+                                );
                             } catch (Throwable $exception) {
                                 if ($recurrenceRoot > 0) {
                                     throw $exception;
@@ -3375,6 +3392,9 @@ class JemHelper
                                     if (!self::copyEventLinks((int) $ref_event->id, (int) $new_event->id)) {
                                         throw new RuntimeException('Error saving links for new recurrence');
                                     }
+                                    if ($target) {
+                                        JemRecurrenceCount::advance($db, $rootRecord, $recurrence_row);
+                                    }
                                 }
                                 $db->transactionCommit(true);
                             } catch (Throwable $error) {
@@ -3387,6 +3407,9 @@ class JemHelper
                                 break;
                             }
 
+                            if ($target && (!$storedOccurrence || (int) $recurrence_row['counter'] + 1 >= $target)) {
+                                break;
+                            }
                             $nextRecurrence = JemHelper::calculate_recurrence($recurrence_row);
                             if ($nextRecurrence === false) {
                                 break;

@@ -101,6 +101,23 @@ function updateRecurrenceEnd(type) {
         return;
     }
     var periodic = /^[1-6]$/.test(String(type));
+    var mode = document.getElementById('jform_recurrence_end_mode');
+    var count = document.getElementById('jform_recurrence_occurrences');
+    var inherit = document.getElementById('jem-series-inherit');
+    var locked = inherit && inherit.checked;
+    if (mode && count) {
+        var byCount = mode.value === 'count';
+        var container = document.getElementById('counter_row');
+        container.querySelector('[data-jem-end-date]').hidden = byCount;
+        container.querySelector('[data-jem-end-count]').hidden = !byCount;
+        container.querySelector('[data-jem-count-info]').hidden = !byCount;
+        mode.disabled = !periodic || !!locked;
+        count.disabled = !periodic || !byCount || !!locked;
+        count.required = !count.disabled;
+        count.classList.toggle('required', count.required);
+        count.setAttribute('aria-required', String(count.required));
+        periodic = periodic && !byCount && !locked;
+    }
     field.classList.toggle('required', periodic);
     field.setAttribute('aria-required', periodic ? 'true' : 'false');
     if (periodic) {
@@ -125,6 +142,10 @@ function start_recurrencescript(el) {
     // $select_element = $("#"+el);
     $select_element = document.getElementById(el);
     var recurrenceEnd = document.getElementById('jform_recurrence_limit_date');
+    var mode = document.getElementById('jform_recurrence_end_mode');
+    if (mode) {
+        mode.addEventListener('change', function () { updateRecurrenceEnd($select_element.value); });
+    }
     if (recurrenceEnd) {
         // Restore rejected text only after Joomla has initialised its calendar.
         var restoreRejectedDate = function () {

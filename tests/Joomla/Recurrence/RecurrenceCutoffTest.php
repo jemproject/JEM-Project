@@ -102,7 +102,7 @@ final class RecurrenceCutoffTest extends TestCase
         ]));
         Form::addFieldPath(JEM_TEST_ROOT . '/' . $side . '/models/fields');
         $xml = simplexml_load_file(JEM_TEST_ROOT . '/' . $side . '/models/forms/event.xml');
-        $fields = $xml->xpath('//field[@name="dates" or @name="recurrence_type" or @name="recurrence_limit_date"]');
+        $fields = $xml->xpath('//field[@name="dates" or @name="recurrence_type" or @name="recurrence_end_mode" or @name="recurrence_occurrences" or @name="recurrence_limit_date"]');
         $form = new Form('cutoff.' . $side, ['control' => 'jform']);
         $definition = '<form>' . implode('', array_map(static fn ($field) => $field->asXML(), $fields)) . '</form>';
         $form->load($definition);
@@ -116,6 +116,19 @@ final class RecurrenceCutoffTest extends TestCase
         $format = static fn (string $date): string => (new DateTimeImmutable($date))->format($filter);
         $start = $format('2028-02-29');
         $valid = $format('2040-02-29');
+
+        $count = ['dates' => $start, 'recurrence_type' => '2', 'recurrence_end_mode' => 'count'];
+        foreach (['1', '5', '10000'] as $value) {
+            $result = $process($count + ['recurrence_occurrences' => $value]);
+            self::assertIsArray($result);
+            self::assertSame($value, $result['recurrence_occurrences']);
+        }
+        foreach (['', '0', '-1', '2.5', 'abc', '10001'] as $value) {
+            self::assertFalse($process($count + ['recurrence_occurrences' => $value]));
+        }
+        self::assertFalse($process($count));
+        self::assertFalse($process(['dates' => $start, 'recurrence_type' => '2', 'recurrence_end_mode' => 'date',
+            'recurrence_occurrences' => '5']));
 
         foreach (range(1, 6) as $type) {
             foreach (['', '   ', null] as $empty) {
