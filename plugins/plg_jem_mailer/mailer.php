@@ -761,10 +761,11 @@ class plgJemMailer extends CMSPlugin
      * @access  public
      * @param   int  $event_id  Event identifier
      * @param   int  $is_new    Event new or edited
+     * @param   int[]|null  $changedDates  Changed series dates with registrations, or null for a single edit.
      * @return  boolean
      *
      */
-    public function onEventEdited($event_id, $is_new)
+    public function onEventEdited($event_id, $is_new, ?array $changedDates = null)
     {
         ####################
         ## DEFINING ARRAY ##
@@ -808,20 +809,110 @@ class plgJemMailer extends CMSPlugin
         $query->select($case_when);
         $query->from($db->quoteName('#__jem_events').' AS a');
         $query->join('LEFT', '#__jem_venues AS v ON v.id = a.locid');
-        $query->where(array('a.id = '.(int) $event_id));
-
-        $db->setQuery($query);
-        if (is_null($event = $db->loadObject())) {
+        $event_id = (int) $event_id;
+        $series = $changedDates !== null && $send_to['registered'];
+        $attendees = [];
+        if ($series) {
+            // Ordinary recipients belong to the edited event only. Fetch all confirmed
+            // attendees after promotion, retaining the exact dates for each address.
+            $send_to['registered'] = false;
+            if ($changedDates) {
+                $registered = $this->registeredQuery(array_map('intval', $changedDates));
+                $registered->select('reg.event')->order('a.dates, a.times, a.id');
+                $attendees = $db->setQuery($registered)->loadRowList();
+            }
+        }
+        $ids = array_values(array_unique(array_merge([$event_id], array_column($attendees, 1))));
+        $query->whereIn('a.id', $ids);
+        $events = $db->setQuery($query)->loadObjectList('id');
+        if (!isset($events[$event_id])) {
             return false;
         }
-        $this->_applyAssociatedArticleContent($event);
-        $this->_appendParentEventContext($event);
-        $recipients = $this->_getRecipients($send_to, array('user'), $event->id, ($event->created_by != $userid) ? $event->created_by : 0, $userid);
+        foreach ($events as $event) {
+            $this->_applyAssociatedArticleContent($event);
+            $this->_appendParentEventContext($event);
+        }
+        $root = $events[$event_id];
+        $recipients = $this->_getRecipients($send_to, ['user'], $event_id, $root->created_by != $userid ? $root->created_by : 0, $userid);
+        if (!$series) {
+            $this->deliverEventChange($root, $is_new, $username, $recipients, []);
+            return true;
+        }
 
+        foreach ($this->seriesRecipients($event_id, $recipients, $attendees) as $delivery) {
+            $dates = [];
+            foreach ($delivery['dates'] as $dateId => $unused) {
+                if (isset($events[$dateId])) {
+                    $dates[$dateId] = $events[$dateId];
+                }
+            }
+            if ($dates) {
+                $this->deliverEventChange(array_shift($dates), false, $username, $delivery, $dates);
+            }
+        }
+
+        return true;
+    }
+
+    /** Merge overlapping roles, without ever sharing one attendee's dates with another. */
+    private function seriesRecipients(int $rootId, array $recipients, array $attendees): array
+    {
+        $messages = [];
+        foreach (($recipients['user'] ?: []) as $email) {
+            $key = strtolower(trim((string) $email));
+            $messages[$key] = ['user' => [$email], 'all' => [], 'dates' => [$rootId => true]];
+        }
+        foreach ($recipients['all'] as $email => $causes) {
+            $key = strtolower(trim($email));
+            $messages[$key] ??= ['user' => [], 'all' => [$email => $causes], 'dates' => [$rootId => true]];
+        }
+        foreach ($attendees as [$email, $id]) {
+            $key = strtolower(trim((string) $email));
+            $messages[$key] ??= ['user' => [], 'all' => [$email => ['registered']], 'dates' => []];
+            $messages[$key]['dates'][(int) $id] = true;
+        }
+
+        return $messages;
+    }
+
+    /** Share the publication, date, account and attendance filters with single-date notifications. */
+    private function registeredQuery(array $eventIds, int $venueid = 0)
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $query = $db->getQuery(true);
+        $query->select('CASE WHEN reg.uid IS NULL THEN reg.guest_email ELSE u.email END');
+        $query->from($db->quoteName('#__jem_register') . ' AS reg');
+        $query->join('LEFT', '#__users AS u ON reg.uid = u.id');
+        $query->join('INNER', '#__jem_events AS a ON reg.event = a.id');
+        $query->where("(u.block = 0 OR (reg.uid IS NULL AND reg.guest_verified_at IS NOT NULL AND reg.guest_email <> ''))");
+        $query->where(JemHelper::getEventPublicationWhere('a'));
+        if ($eventIds) {
+            $query->whereIn('reg.event', $eventIds);
+        } elseif (!empty($venueid)) {
+            $query->where('a.locid = ' . $venueid);
+            $query->join('LEFT', '#__jem_venues AS l ON a.locid = l.id');
+            $query->where('l.published = 1');
+        } else {
+            $query->where('0');
+        }
+
+        # inform confirmed attendees only
+        $query->where('reg.waiting = 0');
+        $query->where('reg.status = 1');
+
+        # inform attendees only if event had not finished since one or more hours
+        $query->where(JemHelper::getEventDateTimeWhere('end', '>', -60, 'a', true));
+
+        return $query;
+    }
+
+    private function deliverEventChange($event, $is_new, $username, array $recipients, array $additionalDates): void
+    {
         $submission = (object) array(
             'kind' => 'event',
             'is_new' => (bool) $is_new,
             'item' => $event,
+            'additionalDates' => $additionalDates,
             'actor_name' => $username,
         );
         foreach (array('user', 'all') as $recipientGroup) {
@@ -835,8 +926,6 @@ class plgJemMailer extends CMSPlugin
             $data->{$recipientField} = $recipients[$recipientGroup];
             $this->_mailer($data);
         }
-
-        return true;
     }
 
     /**
@@ -1165,31 +1254,7 @@ class plgJemMailer extends CMSPlugin
         # in here we selected the option to send an email to confirmed attendees of the event.
 
         if (!empty($send_to['registered'])) {
-            # get data
-            $query = $db->getQuery(true);
-            $query->select('CASE WHEN reg.uid IS NULL THEN reg.guest_email ELSE u.email END');
-            $query->from($db->quoteName('#__jem_register') . ' AS reg');
-            $query->join('LEFT', '#__users AS u ON reg.uid = u.id');
-            $query->join('INNER', '#__jem_events AS a ON reg.event = a.id');
-            $query->where("(u.block = 0 OR (reg.uid IS NULL AND reg.guest_verified_at IS NOT NULL AND reg.guest_email <> ''))");
-            $query->where(JemHelper::getEventPublicationWhere('a'));
-            if (!empty($eventid)) {
-                $query->where('reg.event = ' . $eventid);
-            } elseif (!empty($venueid)) {
-                $query->where('a.locid = ' . $venueid);
-                $query->join('LEFT', '#__jem_venues AS l ON a.locid = l.id');
-                $query->where('l.published = 1');
-            } else {
-                $query->where('0');
-            }
-
-            # inform confirmed attendees only
-            $query->where('reg.waiting = 0');
-            $query->where('reg.status = 1');
-
-            # inform attendees only if event had not finished since one or more hours
-            $query->where(JemHelper::getEventDateTimeWhere('end', '>', -60, 'a', true));
-
+            $query = $this->registeredQuery($eventid ? [$eventid] : [], $venueid);
             $recipients['registered'] = array_unique($this->_loadColumn($query));
             if (!$recipients['registered']) {
                 $recipients['registered'] = false;
@@ -1484,7 +1549,7 @@ class plgJemMailer extends CMSPlugin
             $sessionValues = JemNotificationTemplateService::localiseEventValues(
                 array('event_title' => $date->title), (int) $date->id, (string) $language->resolved, $language->user
             );
-            $sessions[] = rtrim($sessionValues['event_title'] . ' — ' . $when['event_date'] . ' ' . $when['event_time']);
+            $sessions[] = rtrim($sessionValues['event_title'] . ' â€” ' . $when['event_date'] . ' ' . $when['event_time']);
             if ($action === 'accepted' && (int) $registration->status === 1 && !$registration->waiting) {
                 if (JemOnlineMeeting::restricted($date) && !empty($date->online_meeting_url)
                     && (int) JemHelper::globalattribs()->get('event_show_online_meeting', 1) === 1) {
@@ -1818,6 +1883,22 @@ class plgJemMailer extends CMSPlugin
             }
             $values['publication_status'] = $publication;
             $message = $this->_renderNotification($subjectKey, $bodyKey, $values, $kind === 'event' ? $item : null, $resolved->resolved);
+            foreach ($submission->additionalDates ?? [] as $date) {
+                $extra = JemNotificationTemplateService::localiseEventValues([
+                    'event_title' => $date->title,
+                    'event_description' => OutputFilter::cleanText($date->text),
+                ], (int) $date->id, $resolved->resolved, $resolved->user);
+                $when = JemNotificationTemplateService::formatEventDateTime($date->dates, $date->times, $resolved->resolved);
+                $url = JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($date->slug));
+                $details = $this->_appendEventStatusInfo(Text::sprintf('PLG_JEM_MAILER_EVENT_PUBLISHED', $url), $date);
+                $details = $this->_appendOnlineMeetingInfo($details, $date);
+                $block = $extra['event_title'] . "\n" . trim($when['event_date'] . ' ' . $when['event_time'])
+                    . "\n" . trim($date->venue . ' ' . $date->city) . "\n" . $extra['event_description'] . "\n" . $details;
+                $message->body .= "\n\n---\n" . $block;
+                if ($message->htmlbody !== '') {
+                    $message->htmlbody .= '<hr>' . nl2br(htmlspecialchars($block, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+                }
+            }
             $because = $this->_recipientBecause($causes, $resolved->resolved);
             $message->body .= $because;
             if ($message->htmlbody !== '' && $because !== '') {
