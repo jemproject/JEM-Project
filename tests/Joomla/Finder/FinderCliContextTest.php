@@ -161,15 +161,22 @@ final class FinderCliContextTest extends TestCase
         $container->set('DatabaseDriver', $db, true);
         (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
         Factory::$application = new FinderContextWebApplication(new FinderContextUser([1, 2, 7]));
+        Factory::$language = new class {
+            public function _($key, ...$options): string
+            {
+                return $key;
+            }
+        };
 
         foreach ([
             'CREATE TEMPORARY TABLE #__jem_events (id INT PRIMARY KEY, access INT, published INT, title TEXT,
                 alias TEXT, article_id INT, attribs TEXT, dates DATE, enddates DATE, times TIME, endtimes TIME,
                 datimage TEXT, image_path TEXT, publish_up DATETIME, publish_down DATETIME, start_utc DATETIME,
                 end_utc DATETIME, created_by INT, modified DATETIME, version INT, parent_event_id INT,
-                event_tree_order INT, show_in_calendar INT, ' . $db->quoteName('fulltext') . ' TEXT, introtext TEXT, locid INT)',
+                event_tree_order INT, show_in_calendar INT, ' . $db->quoteName('fulltext') . ' TEXT, introtext TEXT, locid INT, type_id INT, recurrence_first_id INT)',
             'CREATE TEMPORARY TABLE #__jem_venues (id INT, venue TEXT, alias TEXT, city TEXT, state TEXT,
-                url TEXT, street TEXT, published INT, country TEXT)',
+                url TEXT, street TEXT, published INT, country TEXT, access INT, parent_venue_id INT)',
+            'CREATE TEMPORARY TABLE #__jem_types (id INT, entity INT, published INT, access INT)',
             'CREATE TEMPORARY TABLE #__jem_countries (iso2 TEXT, name TEXT)',
             'CREATE TEMPORARY TABLE #__jem_cats_event_relations (itemid INT, catid INT)',
             'CREATE TEMPORARY TABLE #__jem_categories (id INT PRIMARY KEY, published INT, access INT, catname TEXT, alias TEXT)',
@@ -274,6 +281,57 @@ final class FinderCliContextTest extends TestCase
         $plugin->reindex(42);
         self::assertSame([42, 42, 42], $plugin->removed);
         self::assertSame([], $this->recorder->items);
+
+        $plugin->removed = [];
+        $db->setQuery('INSERT INTO #__jem_cats_event_relations VALUES (42,9)')->execute();
+        $db->setQuery('UPDATE #__jem_categories SET published = 1, access = 1')->execute();
+        $db->setQuery('INSERT INTO #__jem_venues (id, published, access) VALUES (10,1,7),(11,1,1)')->execute();
+        $db->setQuery('INSERT INTO #__jem_types VALUES (20,1,1,1)')->execute();
+        $db->setQuery('UPDATE #__jem_events SET locid = 10, type_id = 20')->execute();
+        $plugin->reindex(42);
+        self::assertSame(7, array_pop($this->recorder->items)->access);
+
+        $db->setQuery('UPDATE #__jem_types SET access = 2')->execute();
+        $plugin->onFinderAfterSave('com_jem.type', (object) ['id' => 20], false);
+        self::assertSame([42], $plugin->removed);
+        self::assertSame([], $this->recorder->items);
+        $db->setQuery('UPDATE #__jem_venues SET access = 1 WHERE id = 10')->execute();
+        $plugin->onFinderAfterSave('com_jem.venue', (object) ['id' => 10], false);
+        self::assertSame(2, array_pop($this->recorder->items)->access);
+        $db->setQuery('UPDATE #__jem_types SET published = 0')->execute();
+        $plugin->onFinderChangeState('com_jem.type', [20], 0);
+        self::assertSame([42, 42], $plugin->removed);
+
+        $db->setQuery('UPDATE #__jem_events SET published = 0, type_id = NULL')->execute();
+        $plugin->refreshRecords('com_jem.event', [42, 42]);
+        self::assertSame(0, (int) array_pop($this->recorder->items)->state);
+        self::assertSame([], $this->recorder->items);
+        $db->setQuery('UPDATE #__jem_events SET published = 1, access = 7')->execute();
+        $plugin->refreshRecords('com_jem.event', [42]);
+        self::assertSame(7, array_pop($this->recorder->items)->access);
+
+        $db->setQuery('UPDATE #__jem_events SET access = 1')->execute();
+        $db->setQuery('UPDATE #__jem_venues SET parent_venue_id = 11 WHERE id = 10')->execute();
+        $db->setQuery('UPDATE #__jem_venues SET access = 2 WHERE id = 11')->execute();
+        $plugin->refreshRecords('com_jem.venue', [11]);
+        self::assertSame(2, array_pop($this->recorder->items)->access);
+        $db->setQuery('UPDATE #__jem_venues SET published = 0 WHERE id = 11')->execute();
+        $plugin->onFinderChangeState('com_jem.venue', [11], 0);
+        self::assertSame([42, 42, 42], $plugin->removed);
+        $db->setQuery('UPDATE #__jem_venues SET published = 1, access = 1 WHERE id = 11')->execute();
+        $plugin->onFinderChangeState('com_jem.venue', [11], 1);
+        self::assertSame(1, array_pop($this->recorder->items)->access);
+
+        $db->setQuery("INSERT INTO #__jem_events (id,access,published,title,alias) VALUES (43,7,1,'Parent','parent')")->execute();
+        $db->setQuery('INSERT INTO #__jem_cats_event_relations VALUES (43,9)')->execute();
+        $db->setQuery('UPDATE #__jem_events SET parent_event_id = 43 WHERE id = 42')->execute();
+        $plugin->reindex(42);
+        self::assertSame(7, array_pop($this->recorder->items)->access);
+        $db->setQuery('UPDATE #__jem_events SET access = 2 WHERE id = 43')->execute();
+        $plugin->onFinderAfterSave('com_jem.event', (object) ['id' => 43, 'access' => 2], false);
+        self::assertSame([43, 42], array_map(static fn ($row) => (int) $row->id, $this->recorder->items));
+        self::assertSame([2, 2], array_map(static fn ($row) => $row->access, $this->recorder->items));
+        $this->recorder->items = [];
     }
 
     /** @return Result A published event with restricted access, alias and category context. */
