@@ -1180,7 +1180,7 @@ $renderVenueCompact = function ($venueaccess, $includeAddress = true) use ($para
                             <dl class="contact-item-wrapper">
                                 <dt class="con-main-info">
                                     <span class="con-name">
-                                        <?php if ($params->get('event_show_contact_link', 0) && !empty($contact->conid)) : ?>
+                                        <?php if ($params->get('event_link_contact', 0) && !empty($contact->conid)) : ?>
                                             <a href="<?php echo Route::_('index.php?option=com_contact&view=contact&id=' . $contact->conid); ?>"
                                                title="<?php echo Text::_('COM_JEM_EVENT_CONTACT_SEND_MESSAGE'); ?>">
                                                 <?php echo $this->escape($contact->conname); ?>

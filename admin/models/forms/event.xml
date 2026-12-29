@@ -725,7 +725,7 @@
                 label="COM_JEM_EVENT_FIELD_LINK_CONTACT_LABEL"
                 description="COM_JEM_EVENT_FIELD_LINK_CONTACT_DESC"
                 default=""
-                showon="event_show_contact:1"
+                showon="event_show_contact!:0"
             >
                 <option value="">JGLOBAL_USE_GLOBAL</option>
                 <option    value="0">JNO</option>

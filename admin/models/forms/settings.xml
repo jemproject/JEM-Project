@@ -1840,15 +1840,6 @@
                 <option    value="1">JYES</option>
                 <option    value="0">JNO</option>
             </field>
-            <field name="event_show_contact_link" type="radio"
-                   label="COM_JEM_EVENT_FIELD_SHOW_CONTACT_LINK_LABEL"
-                   description="COM_JEM_EVENT_FIELD_SHOW_CONTACT_LINK_DESC"
-                   class="inputbox btn-group btn-group-yesno"
-                   default="0"
-            >
-                <option value="1">JYES</option>
-                <option value="0">JNO</option>
-            </field>
             <field name="spacer4" type="spacer"
                    hr="true"
             />

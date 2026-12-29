@@ -1108,7 +1108,7 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
                                 <div class="contact-entry mb-4" style="display: flex; flex-direction: column; border-bottom: 1px dashed #ddd; padding-bottom: 15px;">
 
                                     <div class="con_name" style="font-weight: 600; font-size: 1.1em; margin-bottom: 4px;">
-                                        <?php if ($params->get('event_show_contact_link', 0) && !empty($contact->conid)) : ?>
+                                        <?php if ($params->get('event_link_contact', 0) && !empty($contact->conid)) : ?>
                                             <?php $link = Route::_('index.php?option=com_contact&view=contact&id=' . $contact->conid); ?>
                                             <a href="<?php echo $link; ?>" title="<?php echo Text::_('COM_JEM_EVENT_CONTACT_SEND_MESSAGE'); ?>">
                                                 <?php echo $this->escape($contact->conname); ?> <i class="fas fa-external-link-alt" style="font-size: 0.8em;"></i>
