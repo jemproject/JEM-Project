@@ -107,6 +107,33 @@ final class FrontendPublicationResultTest extends TestCase
         }
     }
 
+    public function testBlockedDateRejectsTheWholePublishSelectionOnly(): void
+    {
+        $model = $this->prepare('events', 'publish');
+        $this->db->setQuery('ALTER TABLE t_jem_events ADD COLUMN dates TEXT')->execute();
+        $this->db->setQuery('ALTER TABLE t_jem_events ADD COLUMN enddates TEXT')->execute();
+        $this->db->setQuery("UPDATE t_jem_events SET dates='2027-03-17' WHERE id IN (1, 2, 3, 4)")->execute();
+        $this->db->setQuery('CREATE TABLE t_jem_types (id INTEGER, name TEXT, entity INTEGER, published INTEGER, attribs TEXT)')->execute();
+        $this->db->setQuery("INSERT INTO t_jem_types VALUES (101, 'Closed', 4, 1, '{\"block_events\":1}')")->execute();
+        $this->db->setQuery('CREATE TABLE t_jem_special_days (day_type_id INTEGER, day_type TEXT, published INTEGER,
+            start_date TEXT, end_date TEXT, weekdays TEXT)')->execute();
+        $this->db->setQuery("INSERT INTO t_jem_special_days VALUES (101, 'Closed', 1, '2027-03-17', '2027-03-17', '')")->execute();
+        $container = new Joomla\DI\Container();
+        $container->set('DatabaseDriver', $this->db, true);
+        (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
+        JemHelper::globalattribs()->set('calendar_special_days_enabled', 1);
+        $before = $this->states('events');
+        $ids = [1, 5];
+        self::assertFalse($model->publish($ids, 1));
+        self::assertSame($before, $this->states('events'));
+        self::assertStringContainsString('2027-03-17', $model->getError());
+        $ids = [2, 3, 4, 5];
+        self::assertTrue($model->publish($ids, 1));
+        self::assertSame(1, (int) $this->db->setQuery('SELECT published FROM t_jem_events WHERE id=5')->loadResult());
+        $ids = [4];
+        self::assertTrue($model->publish($ids, 0));
+    }
+
     private function prepare(string $entity, string $task): object
     {
         $target = ['publish' => 1, 'unpublish' => 0, 'trash' => -2][$task];

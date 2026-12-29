@@ -18,6 +18,8 @@ final class PublicationDatabase extends \Joomla\Database\Sqlite\SqliteDriver
     }
 }
 
+require_once JEM_TEST_ROOT . '/tests/Support/special_day_environment.php';
+
 final class JemFactory
 {
     public static function getUser(): self

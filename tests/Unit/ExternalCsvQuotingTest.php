@@ -22,6 +22,7 @@ final class ExternalCsvQuotingTest extends TestCase
         if (!getenv('JEM_TEST_JOOMLA_ROOT')) {
             self::markTestSkipped('Set JEM_TEST_JOOMLA_ROOT to installed Joomla libraries.');
         }
+        require_once JEM_TEST_ROOT . '/tests/Support/special_day_environment.php';
         require JEM_TEST_ROOT . '/tests/Support/ics_import_environment.php';
         require_once JEM_TEST_ROOT . '/site/classes/config.class.php';
         Joomla\CMS\Factory::$language->load('com_jem', JEM_TEST_ROOT . '/admin', 'en-GB', true);
