@@ -71,6 +71,7 @@ final class SeriesRegistrationChangeTest extends JoomlaTestCase
 
     public function testChangedDatesOnlyAndOneMessagePerRecipient(): void
     {
+        $this->sql("UPDATE #__jem_events SET introtext='<p>Rock &amp; Pop</p><p>&quot;Doors&quot;</p>' WHERE id=20");
         $edit = new JemSeriesRegistrationChange($this->db, 6, 0);
         $this->sql("UPDATE #__jem_events SET modified='2026-05-01', version=9");
         self::assertSame([], $edit->changes());
@@ -86,6 +87,9 @@ final class SeriesRegistrationChangeTest extends JoomlaTestCase
         self::assertStringContainsString('Date-6', $mail['rob@example.invalid'][0]);
         self::assertStringContainsString('Date-20', $mail['rob@example.invalid'][0]);
         self::assertStringNotContainsString('Date-13', $mail['rob@example.invalid'][0]);
+        foreach (['rob@example.invalid', 'tess@example.invalid'] as $recipient) {
+            self::assertStringContainsString("Rock & Pop\n\"Doors\"", $mail[$recipient][0]);
+        }
         self::assertStringNotContainsString('Date-6', $mail['tess@example.invalid'][0]);
         self::assertStringContainsString('Date-20', $mail['tess@example.invalid'][0]);
         self::assertStringContainsString('Cancelled', $mail['tess@example.invalid'][0]);

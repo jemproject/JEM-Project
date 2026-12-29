@@ -13,13 +13,13 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\HTML\HTMLHelper;
 
 require_once(JPATH_SITE.'/components/com_jem/helpers/route.php');
 require_once(JPATH_SITE.'/components/com_jem/helpers/helper.php');
 require_once(JPATH_SITE.'/components/com_jem/factory.php');
 require_once(JPATH_SITE.'/components/com_jem/classes/output.class.php');
+require_once JPATH_SITE . '/components/com_jem/classes/mailtext.class.php';
 require_once(JPATH_SITE.'/components/com_jem/classes/maillocation.class.php');
 
 
@@ -146,7 +146,7 @@ class plgJemMailer extends CMSPlugin
         $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
 
         // Strip tags/scripts, etc. from description
-        $text_description = OutputFilter::cleanText($event->text);
+        $text_description = JemMailText::fromHtml($event->text);
         $comment = (string) ($event->comment ?? '');
         $hasComment = $comment !== '';
 
@@ -345,7 +345,7 @@ class plgJemMailer extends CMSPlugin
         $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
 
         // Strip tags/scripts, etc. from description
-        $text_description = OutputFilter::cleanText($event->text);
+        $text_description = JemMailText::fromHtml($event->text);
 
         $recipients = $this->_getRecipients($send_to, array('user'), $event->id, $event->created_by, $attendee->get('id'));
 
@@ -477,7 +477,7 @@ class plgJemMailer extends CMSPlugin
         $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
 
         // Strip tags/scripts, etc. from description
-        $text_description = OutputFilter::cleanText($event->text);
+        $text_description = JemMailText::fromHtml($event->text);
         $comment = (string) ($event->comment ?? '');
         $hasComment = $comment !== '';
 
@@ -720,7 +720,7 @@ class plgJemMailer extends CMSPlugin
         $link = JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug));
 
         // Strip tags/scripts, etc. from description
-        $text_description = OutputFilter::cleanText($event->text);
+        $text_description = JemMailText::fromHtml($event->text);
 
         // Define published-state message
         switch ($event->published) {
@@ -756,7 +756,7 @@ class plgJemMailer extends CMSPlugin
             $details = $this->_appendEventStatusInfo(Text::sprintf('PLG_JEM_MAILER_EVENT_PUBLISHED', $url), $date);
             $details = $this->_appendOnlineMeetingInfo($details, $date);
             $block = "\n\n---\n" . $date->title . "\n" . trim($date->dates . ' ' . $date->times)
-                . "\n" . trim($date->venue . ' ' . $date->city) . "\n" . OutputFilter::cleanText($date->text) . "\n" . $details;
+                . "\n" . trim($date->venue . ' ' . $date->city) . "\n" . JemMailText::fromHtml($date->text) . "\n" . $details;
             $adminstate .= $block;
             $userstate .= $block;
         }
@@ -870,7 +870,7 @@ class plgJemMailer extends CMSPlugin
         $userstate = $venue->published ? Text::sprintf('PLG_JEM_MAILER_USER_MAIL_VENUE_PUBLISHED', $link) : Text::_('PLG_JEM_MAILER_USER_MAIL_VENUE_UNPUBLISHED');
 
         // Strip tags/scripts,etc from description
-        $text_description = OutputFilter::cleanText($venue->locdescription);
+        $text_description = JemMailText::fromHtml($venue->locdescription);
 
         $recipients = $this->_getRecipients($send_to, array('user'), 0, ($venue->created_by != $userid) ? $venue->created_by : 0, $userid, $venue_id);
         if ($venue->modified == 0) {  //when state switches modified date is not updated

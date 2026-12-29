@@ -54,7 +54,7 @@ final class JemOnlineMeeting { public static function restricted(...$args): bool
 final class Log { public const WARNING = 'warning'; public const ERROR = 'error'; }
 class_alias(Log::class, 'Joomla\\CMS\\Log\\Log');
 final class Text { public static function plural($key, $count): string { return $key . ':' . $count; } public static function _($key): string { return $key; } public static function sprintf($key, ...$args): string { return $key; } }
-final class OutputFilter { public static function cleanText($text): string { return strip_tags($text); } }
+require_once $source . '/site/classes/mailtext.class.php';
 final class Multilanguage { public static function isEnabled(): bool { return false; } }
 final class JEMHelperRoute
 {
