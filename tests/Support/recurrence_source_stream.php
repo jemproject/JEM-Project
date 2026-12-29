@@ -55,7 +55,12 @@ final class RecurrenceSourceStream
 
     public function url_stat(string $path, int $flags): array|false
     {
-        return stat(self::resolve($path));
+        try {
+            return @stat(self::resolve($path));
+        } catch (RuntimeException $error) {
+            // Joomla probes optional language/override files outside the mapped component.
+            return false;
+        }
     }
 
     public function stream_close(): void

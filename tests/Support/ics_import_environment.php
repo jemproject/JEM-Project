@@ -7,7 +7,7 @@ $loader = require $j . '/libraries/vendor/autoload.php';
 $loader->addPsr4('Joomla\\CMS\\', $j . '/libraries/src');
 define('JPATH_BASE', $j);
 define('JPATH_ROOT', $j);
-define('JPATH_SITE', $j);
+defined('JPATH_SITE') || define('JPATH_SITE', $j);
 define('JPATH_ADMINISTRATOR', $j . '/administrator');
 define('JPATH_LIBRARIES', $j . '/libraries');
 define('JPATH_CACHE', sys_get_temp_dir());

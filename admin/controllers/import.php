@@ -467,7 +467,7 @@ class JemControllerImport extends BaseController
             $options['type_label'] = $this->getTypeLabel($options['type_id']);
             $options['venue_label'] = $this->getVenueLabel($options['locid']);
             $options['language_label'] = $this->getLanguageLabel($options['language']);
-            $options['record_fields'] = $this->getExternalEventRecordFields($postedMapping);
+            $options['record_fields'] = $this->getExternalEventRecordFields($postedMapping, $postedStaticValues);
             try {
                 $preview = $this->buildExternalStructuredPreviewFromRecords((array) $preview['source_records'], $options, (array) ($preview['source_fields'] ?? array()));
                 $preview['format'] = strtolower((string) ($app->getUserState('com_jem.import.external_import.preview', array())['format'] ?? 'csv'));
@@ -934,7 +934,7 @@ class JemControllerImport extends BaseController
             $options['type_label'] = $this->getTypeLabel($options['type_id']);
             $options['venue_label'] = $this->getVenueLabel($options['locid']);
             $options['language_label'] = $this->getLanguageLabel($options['language']);
-            $options['record_fields'] = $this->getExternalEventRecordFields($postedMapping);
+            $options['record_fields'] = $this->getExternalEventRecordFields($postedMapping, $postedStaticValues);
             $remapOptions = $options;
             $preview['mapping'] = $postedMapping;
             $preview['static_values'] = $postedStaticValues;
@@ -2887,7 +2887,7 @@ class JemControllerImport extends BaseController
         $rowOptions = $options;
         $rowOptions['mapping'] = $effectiveMapping;
         $rowOptions['static_values'] = $staticValues;
-        $rowOptions['record_fields'] = $this->mergeImportRecordFields($this->getExternalEventRecordFields($effectiveMapping), $staticValues);
+        $rowOptions['record_fields'] = $this->mergeImportRecordFields($this->getExternalEventRecordFields($effectiveMapping, $staticValues), $staticValues);
         $line = 1;
 
         while (($raw = fgetcsv($handle, JemImportBudgetHelper::MAX_LINE_BYTES + 1, $separator, $delimiter, '')) !== false) {
@@ -3021,7 +3021,7 @@ class JemControllerImport extends BaseController
         $rowOptions = $options;
         $rowOptions['mapping'] = $effectiveMapping;
         $rowOptions['static_values'] = $staticValues;
-        $rowOptions['record_fields'] = $this->mergeImportRecordFields($this->getExternalEventRecordFields($effectiveMapping), $staticValues);
+        $rowOptions['record_fields'] = $this->mergeImportRecordFields($this->getExternalEventRecordFields($effectiveMapping, $staticValues), $staticValues);
         $line = (int) ($options['source_line_offset'] ?? 0);
 
         foreach ($records as $record) {
@@ -4564,6 +4564,8 @@ class JemControllerImport extends BaseController
             'enddates',
             'times',
             'endtimes',
+            'timezone_mode',
+            'timezone',
             'start_datetime',
             'end_datetime',
             'introtext',
@@ -4661,10 +4663,15 @@ class JemControllerImport extends BaseController
         return array_values(array_unique($fields));
     }
 
-    protected function getExternalEventRecordFields(array $mapping = array())
+    protected function getExternalEventRecordFields(array $mapping = array(), array $staticValues = array())
     {
         $required = array('title', 'dates', 'enddates', 'times', 'endtimes', 'introtext', 'fulltext', 'metadata', 'published', 'publish_up', 'type_id', 'locid', 'language', 'categories');
         $mapped = $this->getMappedExternalFields($mapping, $this->getExternalEventAllowedFields());
+        // Keep the pair together, including profiles that provide a fixed time zone.
+        if (array_intersect(['timezone_mode', 'timezone'], array_merge($mapped, array_column($staticValues, 'field')))) {
+            $mapped[] = 'timezone_mode';
+            $mapped[] = 'timezone';
+        }
 
         return array_values(array_unique(array_merge($required, $mapped)));
     }
@@ -5319,12 +5326,35 @@ class JemControllerImport extends BaseController
                 $notes[] = Text::sprintf($isTime ? 'COM_JEM_IMPORT_EXTERNAL_ERROR_INVALID_TIME' : 'COM_JEM_IMPORT_EXTERNAL_ERROR_INVALID_DATE', $field, $raw);
             }
         }
+        $venueId = $this->resolveExternalVenueId($data, $options['locid'] ?? 0, $notes, $valid);
+        $zoneMode = strtolower(trim((string) ($data['timezone_mode'] ?? '')));
+        $zone = trim((string) ($data['timezone'] ?? ''));
+        if ($zoneMode === '') {
+            $zoneMode = $zone === '' ? 'joomla' : 'custom';
+        }
+        if (!in_array($zoneMode, ['joomla', 'venue', 'custom'], true)) {
+            $valid = false;
+            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_TIMEZONE_MODE');
+        }
+        if (($zoneMode === 'custom' || $zone !== '') && !JemHelper::isValidTimeZone($zone)) {
+            $valid = false;
+            $notes[] = Text::_('COM_JEM_IMPORT_EXTERNAL_ERROR_TIMEZONE');
+        }
+
+        $targetZone = null;
         foreach (array('start_datetime', 'end_datetime') as $field) {
             $raw = trim((string) ($data[$field] ?? ''));
             if ($raw === '' || strtoupper($raw) === 'NULL') {
                 continue;
             }
-            $parts = $this->normaliseExternalCsvDateTime($raw, $options['mode'] === 'openday');
+            // Offset-bearing timestamps represent instants. Convert once to the event's wall clock.
+            if ($valid && $zoneMode !== 'joomla' && $options['mode'] !== 'openday'
+                && preg_match('/(Z|[+-]\d{2}:?\d{2})$/iD', $raw)) {
+                $targetZone ??= JemHelper::getEventTimeZoneName([
+                    'timezone_mode' => $zoneMode, 'timezone' => $zone, 'locid' => $venueId,
+                ]);
+            }
+            $parts = $this->normaliseExternalCsvDateTime($raw, $options['mode'] === 'openday', $targetZone);
             if (!$parts['valid']) {
                 $valid = false;
                 $notes[] = Text::sprintf('COM_JEM_IMPORT_EXTERNAL_ERROR_INVALID_DATETIME', $field, $raw);
@@ -5393,7 +5423,9 @@ class JemControllerImport extends BaseController
             'published' => array_key_exists('published', $data) ? (int) $data['published'] : (int) $options['published'],
             'publish_up' => (string) ($data['publish_up'] ?? $this->externalPublishUpUtc((string) $options['publish_up'])),
             'type_id' => array_key_exists('type_id', $data) ? (int) $data['type_id'] : (!empty($options['type_id']) ? (int) $options['type_id'] : null),
-            'locid' => $this->resolveExternalVenueId($data, $options['locid'] ?? 0, $notes, $valid),
+            'locid' => $venueId,
+            'timezone_mode' => $zoneMode,
+            'timezone' => $zoneMode === 'custom' ? $zone : '',
             'language' => (string) ($data['language'] ?? $options['language']),
             'categories' => $this->resolveExternalCategoryIds(
                 !empty($data['categories']) ? $data['categories'] : ($data['category_ids'] ?? ''),
@@ -5593,9 +5625,10 @@ class JemControllerImport extends BaseController
      *
      * @param mixed $value Combined ISO/day-first value, optionally carrying a numeric UTC offset.
      * @param bool $ignoreTime Open-day mode deliberately discards the clock component.
+     * @param string|null $targetZone Event zone for explicit offsets. Defaults to the site zone.
      * @return array Date, time and explicit validity; invalid input must never trigger silent fallback.
      */
-    protected function normaliseExternalCsvDateTime($value, $ignoreTime = false)
+    protected function normaliseExternalCsvDateTime($value, $ignoreTime = false, ?string $targetZone = null)
     {
         $value = trim((string) $value);
         $invalid = array('date' => null, 'time' => null, 'valid' => false);
@@ -5627,7 +5660,7 @@ class JemControllerImport extends BaseController
         }
         if ($offset !== null) {
             $moment = new \DateTimeImmutable($date . 'T' . $time . $offset);
-            $moment = $moment->setTimezone(new \DateTimeZone((string) Factory::getApplication()->get('offset', 'UTC')));
+            $moment = $moment->setTimezone(new \DateTimeZone($targetZone ?? (string) Factory::getApplication()->get('offset', 'UTC')));
             $date = $moment->format('Y-m-d');
             $time = $moment->format('H:i:s');
         }
