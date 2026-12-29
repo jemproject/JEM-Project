@@ -259,7 +259,13 @@ final class FinderDeferralTest extends TestCase
         self::assertLessThan(strpos($save, 'parent::save($data)'), strpos($save, 'JemFinderDeferral::begin();'));
         self::assertStringContainsString('$finderCommitted = false;', $save);
         foreach (str_contains($save, '$pricingDb') ? ['series', 'pricing'] : ['series'] as $kind) {
-            self::assertStringContainsString('$' . $kind . "Db->transactionCommit();\n                $" . $kind . "TransactionActive = false;\n                " . '$finderCommitted = true;', str_replace("\r\n", "\n", $save));
+            $expected = ['$' . $kind . 'Db->transactionCommit();'];
+            if ($kind === 'series') {
+                $expected[] = "\$this->setState('event.series_changes', \$changes);";
+            }
+            $expected[] = '$' . $kind . 'TransactionActive = false;';
+            $expected[] = '$finderCommitted = true;';
+            self::assertStringContainsString(implode("\n                ", $expected), str_replace("\r\n", "\n", $save));
         }
         $finallyOffset = strpos($save, '} finally {');
         self::assertNotFalse($finallyOffset);
