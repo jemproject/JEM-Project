@@ -315,16 +315,15 @@ final class JemReminderService
                 continue;
             }
             $result->due++;
-            if ($notification->notification_type === 'reminder' && !$this->notificationStillEligible($notification)) {
-                $result->cancelled += $this->notifications->cancelPendingReminders(
-                    (int) $notification->registration_id,
-                    0,
-                    (int) $notification->reminder_definition_id
-                );
-                continue;
+            if ($notification->notification_type === 'reminder') {
+                $notification = $this->prepareDelivery($notification);
+                if (!$notification) {
+                    $result->cancelled++;
+                    continue;
+                }
             }
 
-            if ((bool) $sender((int) $notificationId)) {
+            if ((bool) $sender((int) $notification->id)) {
                 $result->sent++;
             } else {
                 $result->failed++;
@@ -373,7 +372,7 @@ final class JemReminderService
         }
     }
 
-    private function createReminder($registration, $definition, $scheduledAt, $force)
+    private function createReminder($registration, $definition, $scheduledAt, $force, ?object $previous = null)
     {
         require_once dirname(__DIR__) . '/helpers/route.php';
 
@@ -473,6 +472,9 @@ final class JemReminderService
             'scheduled_at' => $scheduledAt,
             'idempotency_key' => hash('sha256', $material),
             'source' => 'scheduled_reminder',
+            'queue_now' => $previous !== null,
+            'resend_of' => $previous->id ?? null,
+            'max_attempts' => $previous ? (int) $previous->max_attempts - (int) $previous->attempt_count : null,
         ));
     }
 
@@ -510,30 +512,85 @@ final class JemReminderService
             && JemRegistrationAccessPolicy::eventStatusMessage($registration) === '';
     }
 
-    /** Recheck the live event at dispatch, including retries of a stored reminder. */
+    /** Recheck the exact snapshot before claiming a delivery attempt. */
     public function notificationStillEligible(object $notification): bool
+    {
+        $registration = $this->eligibleRegistration($notification);
+
+        return $registration && $registration->user_email === $notification->recipient_email;
+    }
+
+    /** Resolve the account and definition without changing the saved recipient or earlier attempts. */
+    private function eligibleRegistration(object $notification): ?object
     {
         $registration = $this->loadRegistration((int) $notification->registration_id);
         if (!$this->isEnabled() || !$this->isEligible($registration)
             || (int) $registration->event_id !== (int) $notification->event_id
+            || (int) $registration->user_id !== (int) $notification->recipient_user_id
             || !JemHelper::isEventPublishedNow($registration)) {
-            return false;
+            return null;
         }
 
         $start = $this->reminderStartUtc($registration);
         if (!$start || $start->getTimestamp() <= time()) {
-            return false;
+            return null;
         }
 
         $query = $this->db->getQuery(true)
-            ->select('COUNT(*)')
+            ->select('id, code, title')
             ->from($this->db->quoteName('#__jem_reminders'))
             ->where($this->db->quoteName('id') . ' = ' . (int) $notification->reminder_definition_id)
             ->where($this->db->quoteName('event_id') . ' = ' . (int) $notification->event_id)
             ->where($this->db->quoteName('published') . ' = 1');
         $this->db->setQuery($query);
 
-        return (int) $this->db->loadResult() === 1;
+        $registration->definition = $this->db->loadObject();
+
+        return $registration->definition ? $registration : null;
+    }
+
+    /** Replace a due reminder only for the same account, including an explicit retry of a failed delivery. */
+    public function prepareDelivery(object $notification): ?object
+    {
+        $pending = [JemNotificationService::STATE_QUEUED, JemNotificationService::STATE_FAILED];
+        if ($notification->notification_type !== 'reminder' || !in_array($notification->state, $pending, true)
+            || (int) $notification->attempt_count >= (int) $notification->max_attempts) {
+            return null;
+        }
+
+        $registration = $this->eligibleRegistration($notification);
+        if (!$registration) {
+            $this->notifications->cancelPendingAttempt($notification);
+            return null;
+        }
+        if ($registration->user_email === $notification->recipient_email) {
+            return $notification;
+        }
+
+        // Only the worker that cancelled this exact pending snapshot may create its successor.
+        $this->db->transactionStart(true);
+        try {
+            $replacement = null;
+            if ($this->notifications->cancelPendingAttempt($notification)) {
+                $replacement = $this->createReminder(
+                    $registration,
+                    $registration->definition,
+                    $notification->scheduled_at,
+                    false,
+                    $notification
+                );
+                if (!$replacement->_created) {
+                    // A matching reminder already has its own delivery lifecycle.
+                    $replacement = null;
+                }
+            }
+            $this->db->transactionCommit(true);
+
+            return $replacement;
+        } catch (Throwable $e) {
+            $this->db->transactionRollback(true);
+            throw $e;
+        }
     }
 
     private function getSelectedDefinitions($eventId)

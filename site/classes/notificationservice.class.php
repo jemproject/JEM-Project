@@ -134,6 +134,8 @@ final class JemNotificationService
             return $existing;
         }
 
+        // A replacement for a due reminder retains the original schedule in the journal.
+        $scheduled = !empty($data['scheduled_at']) && empty($data['queue_now']);
         $row = (object) array(
             'notification_uuid' => self::uuidV4(),
             'registration_id' => (int) ($data['registration_id'] ?? 0),
@@ -158,9 +160,9 @@ final class JemNotificationService
             'payload_json' => $payloadJson,
             'attachments_json' => $attachmentsJson,
             'content_hash' => $contentHash,
-            'state' => !empty($data['scheduled_at']) ? self::STATE_SCHEDULED : self::STATE_QUEUED,
+            'state' => $scheduled ? self::STATE_SCHEDULED : self::STATE_QUEUED,
             'scheduled_at' => !empty($data['scheduled_at']) ? (string) $data['scheduled_at'] : null,
-            'queued_at' => !empty($data['scheduled_at']) ? null : $now,
+            'queued_at' => $scheduled ? null : $now,
             'processing_started_at' => null,
             'sent_at' => null,
             'failed_at' => null,
@@ -295,26 +297,27 @@ final class JemNotificationService
             return false;
         }
 
-        // A manual retry goes directly to the journal, outside the scheduler's due queue.
-        $reminderEligible = true;
+        // Direct callers have the original message and may only claim that exact snapshot.
         if ($notification->notification_type === 'reminder') {
             require_once __DIR__ . '/reminderservice.class.php';
-            $reminderEligible = (new JemReminderService($this->db))->notificationStillEligible($notification);
+            if (!(new JemReminderService($this->db))->notificationStillEligible($notification)) {
+                $this->cancelPendingAttempt($notification);
+                return false;
+            }
         }
 
-        if (!$reminderEligible || !$this->invitationStillDeliverable($notification)
-            || !$this->meetingSnapshotStillPublic($notification)) {
-            $query = $this->db->getQuery(true)
-                ->update($this->db->quoteName('#__jem_notifications'))
-                ->set($this->db->quoteName('state') . ' = ' . $this->db->quote(self::STATE_CANCELLED))
-                ->set($this->db->quoteName('cancelled_at') . ' = ' . $this->db->quote(Factory::getDate()->toSql()))
-                ->set($this->db->quoteName('next_attempt_at') . ' = NULL')
-                ->where('id = ' . (int) $notificationId)
-                ->where('state IN (' . $this->db->quote(self::STATE_QUEUED) . ',' . $this->db->quote(self::STATE_FAILED) . ')');
-            $this->db->setQuery($query)->execute();
+        return $this->claimSnapshot($notification, $source, $actorId);
+    }
+
+    /** Claim the validated snapshot without repeating the reminder lookups on every retry. */
+    private function claimSnapshot(object $notification, $source, $actorId)
+    {
+        if (!$this->invitationStillDeliverable($notification) || !$this->meetingSnapshotStillPublic($notification)) {
+            $this->cancelPendingAttempt($notification);
             return false;
         }
 
+        $notificationId = (int) $notification->id;
         $attemptNumber = (int) $notification->attempt_count + 1;
         $now = Factory::getDate()->toSql();
         $query = $this->db->getQuery(true)
@@ -348,6 +351,22 @@ final class JemNotificationService
         $this->db->insertObject('#__jem_notifications_attempts', $attempt, 'id');
 
         return $attempt;
+    }
+
+    /** Cancel just this pending attempt, leaving newer attempts and other reminders untouched. */
+    public function cancelPendingAttempt(object $notification): bool
+    {
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName('#__jem_notifications'))
+            ->set($this->db->quoteName('state') . ' = ' . $this->db->quote(self::STATE_CANCELLED))
+            ->set($this->db->quoteName('cancelled_at') . ' = ' . $this->db->quote(Factory::getDate()->toSql()))
+            ->set($this->db->quoteName('next_attempt_at') . ' = NULL')
+            ->where('id = ' . (int) $notification->id)
+            ->where('state IN (' . $this->db->quote(self::STATE_QUEUED) . ',' . $this->db->quote(self::STATE_FAILED) . ')')
+            ->where('attempt_count = ' . (int) $notification->attempt_count);
+        $this->db->setQuery($query)->execute();
+
+        return (int) $this->db->getAffectedRows() === 1;
     }
 
     public function finishAttempt($notificationId, $attemptId, $success, $errorMessage = '', $messageId = '')
@@ -544,7 +563,7 @@ final class JemNotificationService
     }
 
     /**
-     * Deliver the exact stored snapshot as a controlled retry.
+     * Retry the stored message, replacing a reminder only if the same account has changed address.
      */
     public function retryStored($notificationId, callable $sender, $actorId = 0, $source = 'admin_retry')
     {
@@ -553,7 +572,17 @@ final class JemNotificationService
             return false;
         }
 
-        $attempt = $this->beginAttempt($notification->id, $source, $actorId);
+        if ($notification->notification_type === 'reminder') {
+            require_once __DIR__ . '/reminderservice.class.php';
+            $notification = (new JemReminderService($this->db))->prepareDelivery($notification);
+            if (!$notification) {
+                return false;
+            }
+        }
+
+        $attempt = $notification->notification_type === 'reminder'
+            ? $this->claimSnapshot($notification, $source, $actorId)
+            : $this->beginAttempt($notification->id, $source, $actorId);
         if (!$attempt) {
             return false;
         }

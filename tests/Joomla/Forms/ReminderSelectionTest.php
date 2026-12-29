@@ -229,8 +229,8 @@ final class ReminderSelectionTest extends TestCase
         $db->setQuery("INSERT INTO #__jem_register VALUES (7,42,1,1,0,1,'R',1,NULL)")->execute();
         $db->setQuery('CREATE TABLE #__jem_notifications (id, registration_id, event_id, reminder_definition_id,
             notification_type, state, attempt_count, max_attempts, next_attempt_at, queued_at, processing_started_at,
-            scheduled_at, modified, cancelled_at)')->execute();
-        $db->setQuery("INSERT INTO #__jem_notifications VALUES (9,7,42,4,'reminder','queued',0,3,NULL,NULL,NULL,NULL,NULL,NULL)")->execute();
+            scheduled_at, modified, cancelled_at, recipient_user_id, recipient_email)')->execute();
+        $db->setQuery("INSERT INTO #__jem_notifications VALUES (9,7,42,4,'reminder','queued',0,3,NULL,NULL,NULL,NULL,NULL,NULL,1,'test@example.invalid')")->execute();
         $service = new JemReminderService($db);
         $journal = new JemNotificationService($db);
         foreach ([
