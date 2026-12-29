@@ -538,7 +538,13 @@ class JemModelEvent extends JemModelAdmin
 
         $this->prepareBackendEventEdit($table);
 
-        return (bool) $table->store();
+        if (!$table->store()) {
+            return false;
+        }
+
+        JemFinderDeferral::refresh('com_jem.event', [(int) $table->id]);
+
+        return true;
     }
 
     /**
@@ -4040,6 +4046,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             return false;
         }
 
+        JemFinderDeferral::refresh('com_jem.event', $pks);
         $this->cleanCache();
 
         return true;
@@ -4141,6 +4148,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             return false;
         }
 
+        JemFinderDeferral::refresh('com_jem.event', $pks);
         $this->cleanCache();
 
         return true;

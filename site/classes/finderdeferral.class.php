@@ -10,6 +10,7 @@ defined('_JEXEC') or die;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use Joomla\CMS\Plugin\PluginHelper;
 
 /** Keep Finder's implicitly committing SQL outside JEM event transactions. */
 final class JemFinderDeferral
@@ -57,6 +58,28 @@ final class JemFinderDeferral
         }
 
         return true;
+    }
+
+    /** Notify only JEM's Finder adapter for direct writes that bypass Joomla model events. */
+    public static function refresh(string $context, array $ids): void
+    {
+        if ($context === 'com_jem.event' && self::$depth > 0) {
+            foreach ($ids as $id) {
+                self::defer((int) $id, static function () use ($context, $id): void {
+                    self::refresh($context, [$id]);
+                }, true);
+            }
+
+            return;
+        }
+
+        try {
+            if (PluginHelper::isEnabled('finder', 'jem')) {
+                Factory::getApplication()->bootPlugin('jem', 'finder')->refreshRecords($context, $ids);
+            }
+        } catch (Throwable $error) {
+            self::reportIndexFailure((int) reset($ids), $error, true);
+        }
     }
 
     /**

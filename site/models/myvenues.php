@@ -215,6 +215,12 @@ class JemModelMyvenues extends BaseDatabaseModel
             return false;
         }
 
+        if ($updated > 0) {
+            // Reload stored values even for mixed selections with checked-out rows.
+            require_once __DIR__ . '/../classes/finderdeferral.class.php';
+            JemFinderDeferral::refresh('com_jem.venue', $allowed);
+        }
+
         return true;
     }
 

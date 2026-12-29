@@ -177,6 +177,10 @@ class plgFinderJEM extends Adapter
             $this->indexSavedEvent($row, $accessChanged);
         }
 
+        if (in_array($context, ['com_jem.venue', 'com_jem.editvenue', 'com_jem.type'], true)) {
+            $this->refreshRecords($context, [(int) $row->id]);
+        }
+
         if (
             $context === 'com_jem.category' && !$isNew
             && ($this->old_cataccess != $row->access || $this->oldCategoryState !== (int) ($row->published ?? 0))
@@ -201,6 +205,7 @@ class plgFinderJEM extends Adapter
         }
 
         $this->reindex((int) $row->id);
+        $this->refreshEvents($this->dependentEvents([(int) $row->id]), false);
     }
 
     /**
@@ -249,10 +254,8 @@ class plgFinderJEM extends Adapter
      */
     public function onFinderChangeState($context, $pks, $value)
     {
-        // We only want to handle events here
-        if ($context === 'com_jem.event' || $context === 'com_jem.editevent') {
-            $this->itemStateChange($pks, $value);
-        }
+        // Reload the final state, including all related access levels.
+        $this->refreshRecords($context, $pks);
         // Handle when the plugin is disabled
         if ($context === 'com_plugins.plugin' && $value === 0) {
             $this->pluginDisable($pks);
@@ -274,19 +277,23 @@ class plgFinderJEM extends Adapter
             return;
         }
 
-        // Finder stores one view level per URL. Never combine unrelated levels by their numeric IDs.
-        $eventAccess = (int) $item->access;
-        $categoryAccess = (int) $item->cat_access;
-        if (
-            (int) $item->cat_state !== 1 || $eventAccess < 1 || $categoryAccess < 1
-            || ($eventAccess !== 1 && $categoryAccess !== 1 && $eventAccess !== $categoryAccess)
-        ) {
+        // Finder can store just one view level per URL. Different restricted
+        // levels cannot be combined safely by sorting their numeric IDs.
+        $levels = [(int) $item->access, (int) $item->cat_access];
+        if (!empty($item->event_type)) {
+            $levels[] = (int) $item->type_access;
+        }
+        if (!empty($item->locid)) {
+            $levels[] = (int) $item->loc_published === 1 ? (int) $item->venue_access : 0;
+        }
+        $restricted = array_unique(array_diff($levels, [1]));
+        if ((int) $item->cat_state !== 1 || min($levels) < 1 || count($restricted) > 1) {
             $this->remove((int) $item->id);
 
             return;
         }
 
-        $item->access = $eventAccess === 1 ? $categoryAccess : $eventAccess;
+        $item->access = $restricted ? reset($restricted) : 1;
 
         $identity = Factory::getApplication()->getIdentity();
         $levels = $identity !== null ? $identity->getAuthorisedViewLevels() : array(1);
@@ -392,7 +399,11 @@ class plgFinderJEM extends Adapter
         $sql->select('a.created_by, a.modified, a.version, a.published AS state');
         $sql->select('a.fulltext, a.introtext, a.fulltext AS body, a.introtext AS summary');
         $sql->select('l.venue, l.city, l.state as loc_state, l.url, l.street');
-        $sql->select('l.published AS loc_published');
+        $sql->select('a.locid, l.published AS loc_published, l.access AS venue_access');
+        $eventType = 'COALESCE(NULLIF(a.type_id, 0), series.type_id)';
+        $sql->select($eventType . ' AS event_type, et.access AS type_access');
+        $sql->join('LEFT', '#__jem_events AS series ON series.id = a.recurrence_first_id');
+        $sql->join('LEFT', '#__jem_types AS et ON et.id = ' . $eventType . ' AND et.entity = 1 AND et.published = 1');
         $sql->select('ct.name AS countryname');
         $sql->select('c.catname AS category, c.published AS cat_state, c.access AS cat_access');
 
@@ -463,6 +474,56 @@ class plgFinderJEM extends Adapter
             ->from('#__jem_cats_event_relations')
             ->where('catid IN (' . implode(',', $ids) . ')');
         $events = array_map('intval', $this->db->setQuery($query)->loadColumn());
+
+        $this->refreshEvents($events);
+    }
+
+    /** Refresh direct model writes and changes to related records. */
+    public function refreshRecords($context, $ids): void
+    {
+        if (!in_array($context, ['com_jem.event', 'com_jem.editevent', 'com_jem.venue', 'com_jem.editvenue', 'com_jem.type'], true)) {
+            return;
+        }
+
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) $ids))));
+        if (!$ids) {
+            return;
+        }
+
+        if ($context === 'com_jem.event' || $context === 'com_jem.editevent') {
+            $this->refreshEvents($ids);
+
+            return;
+        }
+
+        $field = $context === 'com_jem.type' ? 'type_id' : 'locid';
+        $query = $this->db->getQuery(true)
+            ->select('id')->from('#__jem_events')
+            ->where($field . ' IN (' . implode(',', $ids) . ')');
+        $this->refreshEvents($this->db->setQuery($query)->loadColumn());
+    }
+
+    /** Include dates inheriting the series type. */
+    protected function dependentEvents(array $ids): array
+    {
+        $list = implode(',', $ids);
+        $query = $this->db->getQuery(true)
+            ->select('id')->from('#__jem_events')
+            ->where('((type_id IS NULL OR type_id = 0) AND recurrence_first_id IN (' . $list . '))');
+
+        return $this->db->setQuery($query)->loadColumn();
+    }
+
+    private function refreshEvents(array $events, bool $includeDependents = true): void
+    {
+        $events = array_values(array_unique(array_filter(array_map('intval', $events))));
+        if (!$events) {
+            return;
+        }
+
+        if ($includeDependents) {
+            $events = array_unique(array_merge($events, $this->dependentEvents($events)));
+        }
 
         $this->invalidateLinks($events);
         foreach ($events as $id) {

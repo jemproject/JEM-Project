@@ -21,6 +21,29 @@ final class FinderDeferralTest extends TestCase
         require_once JEM_TEST_ROOT . '/tests/Support/finder_deferral_environment.php';
     }
 
+    /** Direct series writes must respect the same transaction boundary as Joomla saves. */
+    public function testDirectRefreshRunsOncePerCommittedDateOnly(): void
+    {
+        JemFinderDeferral::begin();
+        JemFinderDeferral::refresh('com_jem.event', [20, 21]);
+        JemFinderDeferral::end(false);
+        self::assertSame([], Factory::$refreshes);
+
+        JemFinderDeferral::begin();
+        JemFinderDeferral::refresh('com_jem.event', [10, 11]);
+        JemFinderDeferral::refresh('com_jem.event', [11]);
+        self::assertSame([], Factory::$refreshes);
+        JemFinderDeferral::end(true);
+        self::assertSame([['com_jem.event', [10]], ['com_jem.event', [11]]], Factory::$refreshes);
+
+        JemFinderDeferral::refresh('com_jem.event', [12, 13]);
+        self::assertSame(['com_jem.event', [12, 13]], Factory::$refreshes[2]);
+        \Joomla\CMS\Plugin\PluginHelper::$enabled = false;
+        JemFinderDeferral::refresh('com_jem.venue', [15]);
+        self::assertCount(3, Factory::$refreshes);
+        self::assertSame([], Factory::$messages);
+    }
+
     /** @return iterable<string, array{string}> Both event entry contexts. */
     public static function contexts(): iterable
     {

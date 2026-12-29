@@ -7,11 +7,26 @@ namespace Joomla\CMS {
     {
         public static array $messages = [];
         public static bool $failWarning = false;
+        public static array $refreshes = [];
 
         /** @return object Recording application; global plugin replay is forbidden. */
         public static function getApplication(): object
         {
             return new class {
+                public function bootPlugin(string $name, string $type): object
+                {
+                    if ($type !== 'finder' || $name !== 'jem') {
+                        throw new \LogicException('Unexpected plugin');
+                    }
+
+                    return new class {
+                        public function refreshRecords(string $context, array $ids): void
+                        {
+                            Factory::$refreshes[] = [$context, $ids];
+                        }
+                    };
+                }
+
                 /** @return void Record a user warning or simulate a notification failure. */
                 public function enqueueMessage($message, $type): void
                 {
@@ -27,6 +42,18 @@ namespace Joomla\CMS {
                     throw new \LogicException('Unexpected global plugin replay');
                 }
             };
+        }
+    }
+}
+
+namespace Joomla\CMS\Plugin {
+    final class PluginHelper
+    {
+        public static bool $enabled = true;
+
+        public static function isEnabled(string $type, string $name): bool
+        {
+            return self::$enabled && $type === 'finder' && $name === 'jem';
         }
     }
 }
@@ -92,6 +119,12 @@ namespace {
 
     final class FinderDeferralPluginProbe extends plgFinderJEM
     {
+        /** No related events in these transaction fixtures. */
+        protected function dependentEvents(array $ids): array
+        {
+            return [];
+        }
+
         /** Record link invalidation before deferred indexing. */
         protected function invalidateLinks(array $ids): void
         {

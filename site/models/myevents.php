@@ -235,6 +235,12 @@ class JemModelMyevents extends BaseDatabaseModel
             return false;
         }
 
+        if ($updated > 0) {
+            // Reload stored values even for mixed selections with checked-out rows.
+            require_once __DIR__ . '/../classes/finderdeferral.class.php';
+            JemFinderDeferral::refresh('com_jem.event', $allowed);
+        }
+
         return true;
     }
 
