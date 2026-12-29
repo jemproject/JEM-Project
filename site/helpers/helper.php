@@ -796,19 +796,22 @@ class JemHelper
     }
 
     /**
-     * Return venues whose complete ancestry is published and viewable.
+     * Return venues whose complete ancestry is viewable. Only venue lists request editor previews.
      *
      * @param   array  $levels  Authorised view level ids.
      *
+     * @param   object|null  $editor  Optional venue editor for unpublished ancestors.
+     *
      * @return array
      */
-    static public function getVisibleVenueHierarchyIds(array $levels)
+    static public function getVisibleVenueHierarchyIds(array $levels, ?object $editor = null)
     {
         static $cache = array();
 
         $levels = array_values(array_unique(array_filter(array_map('intval', $levels))));
         sort($levels);
-        $cacheKey = implode(',', $levels);
+        $preview = !empty($editor->id);
+        $cacheKey = implode(',', $levels) . ':' . ($preview ? (int) $editor->id : 0);
         if (isset($cache[$cacheKey])) {
             return $cache[$cacheKey];
         }
@@ -817,6 +820,9 @@ class JemHelper
         $query = $db->getQuery(true)
             ->select(array('id', 'parent_venue_id', 'published', 'access'))
             ->from($db->quoteName('#__jem_venues'));
+        if ($preview) {
+            $query->select('created_by');
+        }
         $db->setQuery($query);
         $venues = array();
 
@@ -825,7 +831,7 @@ class JemHelper
         }
 
         $visibility = array();
-        $isVisible = function ($id) use (&$visibility, $venues, $levels) {
+        $isVisible = function ($id) use (&$visibility, $venues, $levels, $preview, $editor) {
             $id = (int) $id;
             if (array_key_exists($id, $visibility)) {
                 return $visibility[$id] === true;
@@ -840,7 +846,11 @@ class JemHelper
                 }
                 $seen[$current] = true;
                 $venue = $venues[$current];
-                if ((int) $venue->published !== 1 || !in_array((int) $venue->access, $levels, true)) {
+                $published = (int) $venue->published === 1;
+                $canPreview = !$published && $preview && (int) $venue->published === 0
+                    && ($editor->can('edit', 'venue', $current, (int) $venue->created_by)
+                        || $editor->can('publish', 'venue', $current, (int) $venue->created_by));
+                if ((!$published && !$canPreview) || !in_array((int) $venue->access, $levels, true)) {
                     $visibility[$id] = false;
                     return false;
                 }

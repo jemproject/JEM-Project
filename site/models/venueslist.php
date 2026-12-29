@@ -192,6 +192,11 @@ class JemModelVenueslist extends ListModel
         ## FILTER-ACCESS ##
         ###################
 
+        // Locked venue previews do not grant access to a hidden parent.
+        $parents = JemHelper::getVisibleVenueHierarchyIds($levels, $user);
+        $parentIds = $parents ? implode(',', $parents) : '0';
+        $query->where('(a.parent_venue_id IS NULL OR a.parent_venue_id = 0 OR a.parent_venue_id IN (' . $parentIds . '))');
+
         # Filter by access level - public or with access_level_locked_venues active.
         if($jemsettings->access_level_locked_venues != "[\"1\"]") {
             $accessLevels = json_decode($jemsettings->access_level_locked_venues, true);

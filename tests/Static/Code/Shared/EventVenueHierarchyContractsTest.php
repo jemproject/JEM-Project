@@ -80,6 +80,16 @@ final class EventVenueHierarchyContractsTest extends TestCase
         self::assertStringContainsString('visibleUserVenueList', $model);
     }
 
+    public function testVenueListsRequireVisibleParentsEvenWhenLockedPreviewsAreEnabled(): void
+    {
+        foreach (['venues' => 'l', 'venueslist' => 'a'] as $model => $alias) {
+            $source = $this->read('site/models/' . $model . '.php');
+            self::assertStringContainsString('getVisibleVenueHierarchyIds($levels, $user)', $source);
+            self::assertStringContainsString($alias . '.parent_venue_id IN (', $source);
+            self::assertStringContainsString($alias . '.parent_venue_id IS NULL', $source);
+        }
+    }
+
     public function testEventAndVenueDetailModelsLoadTheirTrees(): void
     {
         $event = $this->read('site/models/event.php');
