@@ -624,7 +624,7 @@ class JemHelper
             $end   = new \DateTimeImmutable($endDate . ' ' . $endTime, $timeZone);
 
             if (JemEventSchedule::definition($event) !== null) {
-                $sessions = JemEventSchedule::intervals($event, $timeZoneName);
+                $sessions = JemEventSchedule::intervals($event, $timeZoneName, null, null, true);
                 if ($sessions) {
                     $start = $sessions[0]['start'];
                     $finalSession = $sessions[count($sessions) - 1];
@@ -4401,7 +4401,7 @@ class JemHelper
         // Configured sessions share one JEM event. Legacy exports remain unchanged.
         if (empty($event->jem_schedule_session) && JemEventSchedule::definition($event) !== null
             && JemEventSchedule::definition($event)['mode'] !== 'continuous' && !empty($event->dates)) {
-            foreach (JemEventSchedule::intervals($event, JemHelper::getEventTimeZoneName($event)) as $session) {
+            foreach (JemEventSchedule::intervals($event, JemHelper::getEventTimeZoneName($event), null, null, true) as $session) {
                 $part = clone $event;
                 $part->jem_schedule_session = $session['key'];
                 $part->dates = $session['start']->format('Y-m-d');

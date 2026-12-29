@@ -113,6 +113,76 @@ final class DayScheduleTest extends TestCase
         }
     }
 
+    public function testSpringGapInsideLegacyOvernightSpanStaysContinuous(): void
+    {
+        $event = $this->event();
+        $event->dates = '2027-03-26';
+        $event->enddates = '2027-03-29';
+        $event->times = '20:00:00';
+        $event->endtimes = '02:00:00';
+        foreach ([26 => '20:00 - 24:00', 27 => '00:00 - 24:00', 28 => '00:00 - 24:00', 29 => '00:00 - 02:00'] as $day => $label) {
+            $projected = JemDaySchedule::project($event, '2027-03-' . $day, 'Europe/Amsterdam');
+            self::assertSame($label, $projected[0]->day_schedule['label']);
+        }
+    }
+
+    #[DataProvider('springGapCases')]
+    public function testSpringGapInStoredHoursIsProjectedWithoutChangingTheSource(
+        ?string $mode,
+        string $zone,
+        string $day,
+        string $time,
+        string $expected
+    ): void {
+        $event = $this->event($mode);
+        $event->enddates = $day;
+        $event->dates = $mode === 'daily' ? $day : (new DateTimeImmutable($day))->modify('-1 day')->format('Y-m-d');
+        $event->times = $mode === 'daily' ? '01:00:00' : '20:00:00';
+        $event->endtimes = $time;
+        $rows = JemDaySchedule::project($event, $day, $zone);
+        self::assertCount(1, $rows);
+        self::assertSame($expected, $rows[0]->day_schedule['end_label']);
+        self::assertSame($time, $event->endtimes);
+    }
+
+    public static function springGapCases(): iterable
+    {
+        yield 'legacy' => [null, 'Europe/Amsterdam', '2027-03-28', '02:00:00', '03:00'];
+        yield 'continuous' => ['continuous', 'Europe/Amsterdam', '2027-03-28', '02:30:00', '03:30'];
+        yield 'daily' => ['daily', 'Europe/Amsterdam', '2027-03-28', '02:15:00', '03:15'];
+        yield 'half hour' => ['daily', 'Australia/Lord_Howe', '2026-10-04', '02:10:00', '02:40'];
+        yield 'no gap' => [null, 'UTC', '2027-03-28', '02:00:00', '02:00'];
+        yield 'autumn' => [null, 'Europe/Amsterdam', '2027-10-31', '02:00:00', '02:00'];
+    }
+
+    public function testSpringGapInPerDaySlotsUsesSameTimeInDayAndCalendar(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/calendarschedule.class.php';
+        $event = $this->event('per_day');
+        $event->dates = $event->enddates = '2027-03-28';
+        $event->attribs['event_schedule']['days'][] = [
+            'offset' => 0, 'closed' => false, 'all_day' => false,
+            'slots' => [['start' => '01:00', 'end' => '02:30'], ['start' => '12:00', 'end' => '14:00']],
+        ];
+        $rows = JemDaySchedule::project($event, $event->dates, 'Europe/Amsterdam');
+        self::assertSame('01:00 - 03:30', $rows[0]->day_schedule['label']);
+        self::assertSame('12:00 - 14:00', $rows[1]->day_schedule['label']);
+        $calendar = JemCalendarSchedule::projectPerDay($event, 'Europe/Amsterdam');
+        self::assertSame(['03:30:00', '14:00:00'], array_column($calendar, 'endtimes'));
+
+        $this->expectExceptionMessage('COM_JEM_SCHEDULE_INVALID_LOCAL_TIME');
+        JemEventSchedule::intervals($event, 'Europe/Amsterdam');
+    }
+
+    public function testSpringGapDoesNotTurnAPointIntoALongerEvent(): void
+    {
+        $event = $this->event('daily');
+        $event->dates = $event->enddates = '2027-03-28';
+        $event->times = $event->endtimes = '02:30:00';
+        $rows = JemDaySchedule::project($event, $event->dates, 'Europe/Amsterdam');
+        self::assertSame('03:30', $rows[0]->day_schedule['label']);
+    }
+
     public function testLanesUseFinalRenderedExtentsAndReuseFreeLanes(): void
     {
         $items = [];

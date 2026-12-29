@@ -212,14 +212,66 @@ final class JemEventSchedule
             . ':' . str_pad($minute === '' ? '0' : $minute, 2, '0', STR_PAD_LEFT));
     }
 
-    private static function instant(string $date, string $time, DateTimeZone $zone): DateTimeImmutable
-    {
+    private static function instant(
+        string $date,
+        string $time,
+        DateTimeZone $zone,
+        bool $adjustGap = false,
+        ?DateTimeImmutable $end = null
+    ): DateTimeImmutable {
         $value = new DateTimeImmutable($date . ' ' . $time, $zone);
-        // PHP otherwise silently advances nonexistent local times during a DST jump.
-        if ($value->format('Y-m-d H:i:s') !== $date . ' ' . $time) {
+        // Only projections and generated occurrences may advance by the local DST gap.
+        // An explicitly entered time must still round-trip exactly.
+        if ($value->format('Y-m-d H:i:s') === $date . ' ' . $time) {
+            return $value;
+        }
+        if (!$adjustGap || $value->format('Y-m-d') !== $date) {
             throw new InvalidArgumentException('COM_JEM_SCHEDULE_INVALID_LOCAL_TIME');
         }
+
+        // A 02:45 start normalised to 03:45 must not overtake a valid 03:15 finish.
+        // In that case use the transition itself, the first valid instant after the gap.
+        if ($end !== null && $date === $end->format('Y-m-d') && $value > $end) {
+            $changes = $zone->getTransitions($end->getTimestamp() - 86400, $value->getTimestamp() + 1);
+            if ($changes && count($changes) > 1) {
+                $transition = $value->setTimestamp(end($changes)['ts']);
+                if ($transition <= $end) {
+                    return $transition;
+                }
+            }
+        }
         return $value;
+    }
+
+    /** Adjust only a generated copy. The next occurrence inherits the original hours again. */
+    public static function adjustGeneratedBounds($event, string $timezone): void
+    {
+        if (empty($event->dates)) {
+            return;
+        }
+
+        $mode = self::definition($event)['mode'] ?? null;
+        $first = (string) $event->dates;
+        $last = !empty($event->enddates) ? (string) $event->enddates : $first;
+        if ($mode === 'per_day' || ($mode === 'daily' && $first !== $last)) {
+            // These hours belong to slots or repeat across days. Resolve each interval separately.
+            return;
+        }
+
+        $zone = new DateTimeZone($timezone);
+        self::date($first);
+        self::date($last);
+        $end = null;
+        $endTime = self::time($event->endtimes ?? null, true);
+        $startTime = self::time($event->times ?? null, true);
+        if ($endTime !== null) {
+            $end = self::instant($last, $endTime, $zone, true);
+            $event->endtimes = $end->format('H:i:s');
+        }
+        if ($startTime !== null) {
+            $start = self::instant($first, $startTime, $zone, true, $end);
+            $event->times = $start->format('H:i:s');
+        }
     }
 
     /** Validate the entered wall-clock boundaries before UTC conversion can normalise a DST gap. */
@@ -243,8 +295,13 @@ final class JemEventSchedule
     }
 
     /** Session boundaries are half-open. Null/unknown end times are flagged, never invented. */
-    public static function intervals($event, string $timezone = 'UTC', ?string $from = null, ?string $until = null): array
-    {
+    public static function intervals(
+        $event,
+        string $timezone = 'UTC',
+        ?string $from = null,
+        ?string $until = null,
+        bool $adjustGap = false
+    ): array {
         if (empty($event->dates)) {
             return [];
         }
@@ -257,10 +314,18 @@ final class JemEventSchedule
         }
         $zone = new DateTimeZone($timezone);
         $result = [];
-        $add = static function ($date, $start, $end, $key, $allDay, $endKnown, $endDate = null) use (&$result, $zone) {
-            $a = self::instant($date, $start ?: '00:00:00', $zone);
-            $b = $allDay ? self::instant($endDate ?: $date, '00:00:00', $zone)->modify('+1 day')
-                : self::instant($endDate ?: $date, $end ?: '23:59:59', $zone);
+        $add = static function (
+            $date,
+            $start,
+            $end,
+            $key,
+            $allDay,
+            $endKnown,
+            $endDate = null
+        ) use (&$result, $zone, $adjustGap) {
+            $b = $allDay ? self::instant($endDate ?: $date, '00:00:00', $zone, $adjustGap)->modify('+1 day')
+                : self::instant($endDate ?: $date, $end ?: '23:59:59', $zone, $adjustGap);
+            $a = self::instant($date, $start ?: '00:00:00', $zone, $adjustGap, $b);
             if ($b < $a) {
                 return;
             }
@@ -309,7 +374,7 @@ final class JemEventSchedule
         $start = new DateTimeImmutable($day, new DateTimeZone($timezone));
         $end = $start->modify('+1 day');
         $result = [];
-        foreach (self::intervals($event, $timezone, $day, $day) as $interval) {
+        foreach (self::intervals($event, $timezone, $day, $day, true) as $interval) {
             if ($interval['start'] >= $end || $interval['end'] < $start
                 || ($interval['end'] == $start && $interval['start'] != $start)) {
                 continue;

@@ -137,6 +137,69 @@ final class EventScheduleIntegrationTest extends TestCase
         self::assertEquals(JemEventSchedule::definition($stored), JemEventSchedule::definition($copied));
     }
 
+    public function testSpringGapDoesNotSkipAWeeklyOccurrenceOrShiftTheNextWeek(): void
+    {
+        $row = ['dates' => '2027-03-13', 'enddates' => '2027-03-14',
+            'recurrence_type' => 2, 'recurrence_number' => 1, 'recurrence_byday' => ''];
+        $root = ['times' => '20:00:00', 'endtimes' => '02:00:00', 'timezone_mode' => 'custom',
+            'timezone' => 'Europe/Amsterdam', 'attribs' => '{}'];
+        $stored = [];
+        for ($i = 0; $i < 4; ++$i) {
+            $row = JemHelper::calculate_recurrence($row);
+            $event = $this->store($root + ['dates' => $row['dates'], 'enddates' => $row['enddates']]);
+            $stored[$event->dates] = [$event->endtimes, $event->end_utc];
+        }
+        self::assertSame([
+            '2027-03-20' => ['02:00:00', '2027-03-21 01:00:00'],
+            '2027-03-27' => ['03:00:00', '2027-03-28 01:00:00'],
+            '2027-04-03' => ['02:00:00', '2027-04-04 00:00:00'],
+            '2027-04-10' => ['02:00:00', '2027-04-11 00:00:00'],
+        ], $stored);
+    }
+
+    public function testSpringGapInContinuousOccurrenceResolvesTheVenueOffset(): void
+    {
+        $event = $this->store(['dates' => '2027-03-13', 'enddates' => '2027-03-14',
+            'times' => '20:00:00', 'endtimes' => '02:30:00', 'locid' => 1, 'timezone_mode' => 'venue',
+            'attribs' => ['event_schedule' => ['version' => 1, 'mode' => 'continuous', 'days' => []]]]);
+        self::assertSame('03:30:00', $event->endtimes);
+        self::assertSame('2027-03-14 07:30:00', $event->end_utc);
+    }
+
+    public function testSpringGapInDailyOccurrenceKeepsTheOtherDaysUnchanged(): void
+    {
+        $event = $this->store(['dates' => '2027-03-27', 'enddates' => '2027-03-29',
+            'times' => '01:00:00', 'endtimes' => '02:30:00', 'timezone_mode' => 'joomla',
+            'attribs' => ['event_schedule' => ['version' => 1, 'mode' => 'daily', 'days' => []]]]);
+        self::assertSame('02:30:00', $event->endtimes);
+        self::assertSame('2027-03-29 00:30:00', $event->end_utc);
+        foreach (['27' => '02:30', '28' => '03:30', '29' => '02:30'] as $day => $expected) {
+            $slots = JemEventSchedule::onDay($event, '2027-03-' . $day, 'Europe/Madrid');
+            self::assertSame($expected, $slots[0]['end']->format('H:i'));
+        }
+    }
+
+    public function testSpringGapCannotMoveStartPastValidFinish(): void
+    {
+        $event = $this->store(['dates' => '2027-03-28', 'enddates' => null,
+            'times' => '02:45:00', 'endtimes' => '03:15:00', 'timezone_mode' => 'joomla', 'attribs' => '{}']);
+        self::assertSame('03:00:00', $event->times);
+        self::assertSame('03:15:00', $event->endtimes);
+        self::assertSame('2027-03-28 01:00:00', $event->start_utc);
+        self::assertSame('2027-03-28 01:15:00', $event->end_utc);
+    }
+
+    public function testSpringGapStillRejectedOnDirectManualStore(): void
+    {
+        $table = new JemTableEvent($this->db);
+        $data = ['dates' => '2027-03-27', 'enddates' => '2027-03-28', 'times' => '20:00:00',
+            'endtimes' => '02:00:00', 'timezone_mode' => 'custom', 'timezone' => 'Europe/Amsterdam', 'attribs' => '{}'];
+        self::assertTrue($table->bind($data));
+        self::assertFalse($table->store());
+        self::assertSame('COM_JEM_SCHEDULE_INVALID_LOCAL_TIME', $table->getError());
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM t_jem_events')->loadResult());
+    }
+
     public function testDirectInvalidCopyFailsBeforeAnyWrite(): void
     {
         $source = $this->source();

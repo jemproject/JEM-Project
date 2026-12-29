@@ -342,15 +342,19 @@ class JemTableEvent extends Table
         return true;
     }
 
-    private function checkEventSchedule(): bool
+    private function checkEventSchedule(bool $generated = false): bool
     {
         try {
             JemEventSchedule::validate($this);
+            $timezone = JemHelper::getEventTimeZoneName($this);
+            if ($generated) {
+                JemEventSchedule::adjustGeneratedBounds($this, $timezone);
+            }
             JemEventSchedule::synchroniseEnvelope($this);
             if (JemEventSchedule::definition($this) !== null) {
-                JemEventSchedule::intervals($this, JemHelper::getEventTimeZoneName($this));
+                JemEventSchedule::intervals($this, $timezone, null, null, $generated);
             } else {
-                JemEventSchedule::validateLocalBounds($this, JemHelper::getEventTimeZoneName($this));
+                JemEventSchedule::validateLocalBounds($this, $timezone);
             }
             return true;
         } catch (InvalidArgumentException $error) {
@@ -541,7 +545,8 @@ class JemTableEvent extends Table
             $this->attribs = '{}';
         }
 
-        if (!$this->checkEventSchedule()) {
+        $generated = empty($this->id) && ($this->_autocreate ?? false) === true;
+        if (!$this->checkEventSchedule($generated)) {
             return false;
         }
 

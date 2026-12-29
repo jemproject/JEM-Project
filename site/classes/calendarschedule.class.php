@@ -23,7 +23,8 @@ final class JemCalendarSchedule
             $event,
             $timezone,
             $startDayOnly || $from === '' ? null : $from,
-            $startDayOnly || $to === '' ? null : $to
+            $startDayOnly || $to === '' ? null : $to,
+            true
         );
         $rows = [];
         $firstActiveDay = $intervals ? $intervals[0]['start']->format('Y-m-d') : '';
