@@ -568,10 +568,11 @@ class plgJemMailer extends CMSPlugin
      * @access  public
      * @param   int  $event_id  Event identifier
      * @param   int  $is_new    Event new or edited
+     * @param   int[]|null  $changedDates  Changed series dates with registrations, or null for a single edit.
      * @return  boolean
      *
      */
-    public function onEventEdited($event_id, $is_new)
+    public function onEventEdited($event_id, $is_new, ?array $changedDates = null)
     {
         ####################
         ## DEFINING ARRAY ##
@@ -615,15 +616,106 @@ class plgJemMailer extends CMSPlugin
         $query->select($case_when);
         $query->from($db->quoteName('#__jem_events').' AS a');
         $query->join('LEFT', '#__jem_venues AS v ON v.id = a.locid');
-        $query->where(array('a.id = '.(int) $event_id));
-
-        $db->setQuery($query);
-        if (is_null($event = $db->loadObject())) {
+        $event_id = (int) $event_id;
+        $series = $changedDates !== null && $send_to['registered'];
+        $attendees = [];
+        if ($series) {
+            // Ordinary recipients belong to the edited event only. Fetch all confirmed
+            // attendees after promotion, retaining the exact dates for each address.
+            $send_to['registered'] = false;
+            if ($changedDates) {
+                $registered = $this->registeredQuery(array_map('intval', $changedDates));
+                $registered->select('reg.event')->order('a.dates, a.times, a.id');
+                $attendees = $db->setQuery($registered)->loadRowList();
+            }
+        }
+        $ids = array_values(array_unique(array_merge([$event_id], array_column($attendees, 1))));
+        $query->whereIn('a.id', $ids);
+        $events = $db->setQuery($query)->loadObjectList('id');
+        if (!isset($events[$event_id])) {
             return false;
         }
-        $this->_applyAssociatedArticleContent($event);
-        $this->_formatEventMailDateTime($event);
+        foreach ($events as $event) {
+            $this->_applyAssociatedArticleContent($event);
+            $this->_formatEventMailDateTime($event);
+        }
+        $root = $events[$event_id];
+        $recipients = $this->_getRecipients($send_to, ['user'], $event_id, $root->created_by != $userid ? $root->created_by : 0, $userid);
+        if (!$series) {
+            $this->deliverEventChange($root, $is_new, $username, $recipients, []);
+            return true;
+        }
 
+        foreach ($this->seriesRecipients($event_id, $recipients, $attendees) as $delivery) {
+            $dates = [];
+            foreach ($delivery['dates'] as $dateId => $unused) {
+                if (isset($events[$dateId])) {
+                    $dates[$dateId] = $events[$dateId];
+                }
+            }
+            if ($dates) {
+                $this->deliverEventChange(array_shift($dates), false, $username, $delivery, $dates);
+            }
+        }
+
+        return true;
+    }
+
+    /** Merge overlapping roles, without ever sharing one attendee's dates with another. */
+    private function seriesRecipients(int $rootId, array $recipients, array $attendees): array
+    {
+        $messages = [];
+        foreach (($recipients['user'] ?: []) as $email) {
+            $key = strtolower(trim((string) $email));
+            $messages[$key] = ['user' => [$email], 'all' => [], 'dates' => [$rootId => true]];
+        }
+        foreach ($recipients['all'] as $email => $causes) {
+            $key = strtolower(trim($email));
+            $messages[$key] ??= ['user' => [], 'all' => [$email => $causes], 'dates' => [$rootId => true]];
+        }
+        foreach ($attendees as [$email, $id]) {
+            $key = strtolower(trim((string) $email));
+            $messages[$key] ??= ['user' => [], 'all' => [$email => ['registered']], 'dates' => []];
+            $messages[$key]['dates'][(int) $id] = true;
+        }
+
+        return $messages;
+    }
+
+    /** Share the publication, date, account and attendance filters with single-date notifications. */
+    private function registeredQuery(array $eventIds, int $venueid = 0)
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $query = $db->getQuery(true);
+        $query->select(array('u.email'));
+        $query->from($db->quoteName('#__users').' AS u');
+        $query->where('u.block = 0');
+        $query->join('INNER', '#__jem_register AS reg ON reg.uid = u.id');
+        if ($eventIds) {
+            $query->join('INNER', '#__jem_events AS a ON reg.event = a.id');
+            $query->whereIn('reg.event', $eventIds);
+            $query->where(JemHelper::getEventPublicationWhere('a'));
+        } elseif (!empty($venueid)) {
+            $query->join('INNER', '#__jem_events AS a ON a.locid = ' . $venueid . ' AND reg.event = a.id');
+            $query->join('LEFT', '#__jem_venues AS l ON a.locid = l.id');
+            $query->where(JemHelper::getEventPublicationWhere('a'));
+            $query->where('l.published = 1');
+        } else {
+            $query->where('0');
+        }
+
+        # inform confirmed attendees only
+        $query->where('reg.waiting = 0');
+        $query->where('reg.status = 1');
+
+        # inform attendees only if event had not finished since one or more hours
+        $query->where(JemHelper::getEventDateTimeWhere('end', '>', -60, 'a', true));
+
+        return $query;
+    }
+
+    private function deliverEventChange($event, $is_new, $username, array $recipients, array $additionalDates): void
+    {
         // Link for event
         $link = JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug));
 
@@ -659,7 +751,15 @@ class plgJemMailer extends CMSPlugin
         $adminstate = $this->_appendOnlineMeetingInfo($adminstate, $event);
         $userstate  = $this->_appendOnlineMeetingInfo($userstate, $event);
 
-        $recipients = $this->_getRecipients($send_to, array('user'), $event->id, ($event->created_by != $userid) ? $event->created_by : 0, $userid);
+        foreach ($additionalDates as $date) {
+            $url = JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($date->slug));
+            $details = $this->_appendEventStatusInfo(Text::sprintf('PLG_JEM_MAILER_EVENT_PUBLISHED', $url), $date);
+            $details = $this->_appendOnlineMeetingInfo($details, $date);
+            $block = "\n\n---\n" . $date->title . "\n" . trim($date->dates . ' ' . $date->times)
+                . "\n" . trim($date->venue . ' ' . $date->city) . "\n" . OutputFilter::cleanText($date->text) . "\n" . $details;
+            $adminstate .= $block;
+            $userstate .= $block;
+        }
 
         if ($event->modified == 0) {  //when state switches modified date is not updated
             $event->modified = 'now'; //set to now to avoid confusing email message
@@ -705,8 +805,6 @@ class plgJemMailer extends CMSPlugin
             $data->recipients = $recipients['all'];
             $this->_mailer($data);
         }
-
-        return true;
     }
 
     /**
@@ -1077,32 +1175,7 @@ class plgJemMailer extends CMSPlugin
         # in here we selected the option to send an email to confirmed attendees of the event.
 
         if (!empty($send_to['registered'])) {
-            # get data
-            $query = $db->getQuery(true);
-            $query->select(array('u.email'));
-            $query->from($db->quoteName('#__users').' AS u');
-            $query->where('u.block = 0');
-            $query->join('INNER', '#__jem_register AS reg ON reg.uid = u.id');
-            if (!empty($eventid)) {
-                $query->join('INNER', '#__jem_events AS a ON reg.event = a.id');
-                $query->where('reg.event = '.$eventid);
-                $query->where(JemHelper::getEventPublicationWhere('a'));
-            } elseif (!empty($venueid)) {
-                $query->join('INNER', '#__jem_events AS a ON a.locid = ' . $venueid . ' AND reg.event = a.id');
-                $query->join('LEFT', '#__jem_venues AS l ON a.locid = l.id');
-                $query->where(JemHelper::getEventPublicationWhere('a'));
-                $query->where('l.published = 1');
-            } else {
-                $query->where('0');
-            }
-
-            # inform confirmed attendees only
-            $query->where('reg.waiting = 0');
-            $query->where('reg.status = 1');
-
-            # inform attendees only if event had not finished since one or more hours
-            $query->where(JemHelper::getEventDateTimeWhere('end', '>', -60, 'a', true));
-
+            $query = $this->registeredQuery($eventid ? [$eventid] : [], $venueid);
             $recipients['registered'] = array_unique($this->_loadColumn($query));
             if (!$recipients['registered']) {
                 $recipients['registered'] = false;

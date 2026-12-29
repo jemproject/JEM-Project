@@ -817,6 +817,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
      */
     public function save($data)
     {
+        $this->setState('event.series_changes', null);
         $recurrenceSubmission = $data;
         $recurrencePlan = ['required' => false];
         // Variables
@@ -1275,6 +1276,13 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         JemFinderDeferral::begin();
 
         try {
+        $seriesChanges = null;
+        if ($seriesTransactionActive && !$new && $task !== 'save2copy' && !$recurrencePlan['required']
+            && ($customSeriesIsRoot || (!$isInitialEvent && empty($data['recurrence_first_id'])))) {
+            require_once JPATH_SITE . '/components/com_jem/classes/seriesregistrationchange.class.php';
+            $seriesChanges = new JemSeriesRegistrationChange($seriesDb, (int) $data['id'], $existingSeriesId);
+        }
+
         if ($recurrencePlan['required']) {
             $this->applyRecurrenceChange($recurrenceSubmission);
         }
@@ -1612,7 +1620,9 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
 
         if ($seriesTransactionActive) {
             if ($saved) {
+                $changes = $seriesChanges ? $seriesChanges->changes() : null;
                 $seriesDb->transactionCommit();
+                $this->setState('event.series_changes', $changes);
                 $seriesTransactionActive = false;
                 $finderCommitted = true;
                 if ($recurrencePlan['required']) {

@@ -277,8 +277,12 @@ class JemControllerEvent extends JemControllerForm
             $eventId = (int) $validData['id'];
         }
 
-        if ($eventId > 0) {
-            JemHelper::reconcileWaitingList($eventId, array('source' => 'site.event.save'));
+        $changes = $model->getState('event.series_changes');
+        $waitingIds = is_array($changes) ? array_keys(array_filter($changes)) : [$eventId];
+        foreach ($waitingIds as $waitingId) {
+            if ($waitingId > 0) {
+                JemHelper::reconcileWaitingList($waitingId, array('source' => 'site.event.save'));
+            }
         }
 
         $task = $this->getTask();
@@ -289,7 +293,11 @@ class JemControllerEvent extends JemControllerForm
             // trigger all jem plugins
             PluginHelper::importPlugin('jem');
             $dispatcher = JemFactory::getDispatcher();
-            $dispatcher->triggerEvent('onEventEdited', array($this->_id, $isNew));
+            $arguments = [$this->_id, $isNew];
+            if (is_array($changes)) {
+                $arguments[] = array_keys($changes);
+            }
+            $dispatcher->triggerEvent('onEventEdited', $arguments);
 
             // but show warning if mailer is disabled
             if (!PluginHelper::isEnabled('jem', 'mailer')) {

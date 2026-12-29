@@ -322,11 +322,12 @@ final class WaitingListOwnerEligibilityTest extends TestCase
      * @param int $uid Owner.
      * @param int $places Quantity.
      * @param int $waiting State.
+     * @param int $eventId Date being booked.
      * @return void
      */
-    private function registration(int $id, int $uid, int $places = 1, int $waiting = 1): void
+    private function registration(int $id, int $uid, int $places = 1, int $waiting = 1, int $eventId = 1): void
     {
-        $row = (object) ['id' => $id, 'event' => 1, 'uid' => $uid, 'places' => $places, 'waiting' => $waiting,
+        $row = (object) ['id' => $id, 'event' => $eventId, 'uid' => $uid, 'places' => $places, 'waiting' => $waiting,
             'status' => 1, 'uregdate' => sprintf('2031-11-%02d 10:00:00', $id)];
         if ($this->priced) {
             $row->reference = JemRegistrationIdentity::generateRegistrationReference();
@@ -397,6 +398,37 @@ final class WaitingListOwnerEligibilityTest extends TestCase
             self::assertStringContainsString('waiting list', $error->getMessage());
         }
         self::assertSame(0, $this->waiting(1));
+    }
+
+    public function testSeriesCapacityIncreasePromotesBothDatesAndCancellationSkipsWaitingUsers(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/seriesregistrationchange.class.php';
+        $this->sql('CREATE TABLE #__jem_cats_event_relations (itemid INT, catid INT)');
+        $this->sql('CREATE TABLE #__jem_links (id INT, event_id INT, type INT, title TEXT, url TEXT, description TEXT, params TEXT, state INT, ordering INT)');
+        $child = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=1')->loadObject();
+        $child->id = 2;
+        $child->recurrence_first_id = 1;
+        $this->db->insertObject('#__jem_events', $child);
+        $this->registration(1, 100, 1, 0);
+        $this->registration(2, 101);
+        $this->registration(3, 100, 1, 0, 2);
+        $this->registration(4, 101, 1, 1, 2);
+        $edit = new JemSeriesRegistrationChange($this->db, 1, 0);
+        $this->sql('UPDATE #__jem_events SET maxplaces=5');
+        self::assertSame([1 => true, 2 => true], $edit->changes());
+        foreach (array_keys(array_filter($edit->changes())) as $id) {
+            $result = JemWaitingListPromotion::promote($id, ['notify' => false]);
+            self::assertSame([$id * 2], $result->promotedIds, $result->reason);
+        }
+        self::assertSame(0, $this->waiting(2));
+        self::assertSame(0, $this->waiting(4));
+
+        $this->sql('UPDATE #__jem_register SET waiting=1 WHERE id=4');
+        $edit = new JemSeriesRegistrationChange($this->db, 1, 0);
+        $this->sql("UPDATE #__jem_events SET event_status='cancelled'");
+        self::assertSame([1 => false, 2 => true], $edit->changes());
+        self::assertSame('event_cancelled', JemWaitingListPromotion::promote(2, ['notify' => false])->reason);
+        self::assertSame(1, $this->waiting(4));
     }
 
     /** @return void A public request must join the queue even when a smaller party would fit. */
