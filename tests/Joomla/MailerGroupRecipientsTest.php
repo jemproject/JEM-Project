@@ -65,6 +65,93 @@ final class MailerGroupRecipientsTest extends TestCase
         }
     }
 
+    /** Install a small Joomla group tree with direct, inherited and overlapping memberships. */
+    private function categoryFixture(): void
+    {
+        foreach ([
+            'CREATE TEMPORARY TABLE #__usergroups (id INT PRIMARY KEY, parent_id INT, lft INT, rgt INT)',
+            'CREATE TEMPORARY TABLE #__user_usergroup_map (user_id INT, group_id INT)',
+            'CREATE TEMPORARY TABLE #__viewlevels (id INT PRIMARY KEY, rules TEXT)',
+            'ALTER TABLE #__jem_categories ADD access INT, ADD emailacljl INT DEFAULT 1, ADD published INT DEFAULT 1',
+            'ALTER TABLE #__jem_events ADD access INT DEFAULT 1, ADD published INT DEFAULT 1,'
+                . ' ADD publish_up DATETIME NULL, ADD publish_down DATETIME NULL',
+            'INSERT INTO #__usergroups VALUES (1,0,1,12),(2,1,2,7),(3,2,3,6),(4,3,4,5),(8,1,8,9),(9,1,10,11)',
+            "INSERT INTO #__viewlevels VALUES (1,'[1]'),(2,'[2]'),(3,'[8]'),(4,'[3]'),(5,'[2,8]')",
+            "INSERT INTO #__users VALUES (3,'author@example.invalid',0),(4,'editor@example.invalid',0),"
+                . "(5,'super@example.invalid',0),(6,'both@example.invalid',0),(7,'other@example.invalid',0)",
+            'INSERT INTO #__user_usergroup_map VALUES (1,2),(2,3),(3,3),(4,4),(5,8),(6,2),(6,8),(7,9),(7,1)',
+            'UPDATE #__jem_categories SET access = CASE id WHEN 20 THEN 3 ELSE 2 END',
+            'INSERT INTO #__jem_cats_event_relations VALUES (30,21)',
+        ] as $sql) {
+            $this->db->setQuery($sql)->execute();
+        }
+    }
+
+    /** Resolve recipient reasons without submitting mail. */
+    private function categoryRecipients(array $options = ['category_acl' => true], array $skip = []): array
+    {
+        $method = new ReflectionMethod($this->mailer, '_getRecipients');
+        $all = $method->invoke($this->mailer, $options, $skip, 30, 1, 0)['all'];
+        ksort($all);
+        return $all;
+    }
+
+    public function testCategoryMailIncludesAllMatchingGroupsOnce(): void
+    {
+        $this->categoryFixture();
+        $expected = array_fill_keys([
+            'author@example.invalid', 'both@example.invalid', 'editor@example.invalid',
+            'member@example.invalid', 'super@example.invalid',
+        ], ['category_acl']);
+        self::assertSame($expected, $this->categoryRecipients());
+        self::assertSame([], $this->categoryRecipients(['category_acl' => false]));
+        self::assertSame([], $this->categoryRecipients(['category_acl' => true], ['category_acl']));
+
+        $this->db->setQuery('UPDATE #__jem_categories SET emailacljl=0 WHERE id=20')->execute();
+        unset($expected['super@example.invalid']);
+        self::assertSame($expected, $this->categoryRecipients());
+        $this->db->setQuery('UPDATE #__jem_categories SET published=0 WHERE id=21')->execute();
+        self::assertSame([], $this->categoryRecipients());
+    }
+
+    public function testEventLevelAndCategoryLevelCanMatchThroughDifferentMemberships(): void
+    {
+        $this->categoryFixture();
+        $this->db->setQuery('UPDATE #__jem_categories SET access=1 WHERE id=20')->execute();
+        $this->db->setQuery('UPDATE #__jem_events SET access=3')->execute();
+        self::assertSame(['both@example.invalid' => ['category_acl']], $this->categoryRecipients());
+
+        $this->db->setQuery('UPDATE #__jem_events SET access=4')->execute();
+        self::assertSame(['author@example.invalid', 'editor@example.invalid'], array_keys($this->categoryRecipients()));
+        $this->db->setQuery("UPDATE #__viewlevels SET rules='[-1]' WHERE id=4")->execute();
+        self::assertSame(['member@example.invalid' => ['category_acl']], $this->categoryRecipients());
+        $this->db->setQuery("UPDATE #__viewlevels SET rules='invalid' WHERE id=4")->execute();
+        self::assertSame([], $this->categoryRecipients());
+    }
+
+    public function testPublicCategoryDoesNotMailTheSiteOrSuppressIndependentRoles(): void
+    {
+        $this->categoryFixture();
+        $this->db->setQuery('UPDATE #__jem_categories SET access=1')->execute();
+        self::assertSame([], $this->categoryRecipients());
+        self::assertSame(['member@example.invalid' => ['creator']], $this->categoryRecipients([
+            'category_acl' => true, 'creator' => true,
+        ]));
+        $this->db->setQuery("UPDATE #__viewlevels SET rules='[1]' WHERE id=5")->execute();
+        $this->db->setQuery('UPDATE #__jem_categories SET access=5')->execute();
+        self::assertSame([], $this->categoryRecipients());
+    }
+
+    public function testCategoryNoticesRequireAPublishedEvent(): void
+    {
+        $this->categoryFixture();
+        foreach (['published=0', 'published=-2', "published=1, publish_up='2099-01-01'",
+            "publish_up=NULL, publish_down='2000-01-01'"] as $change) {
+            $this->db->setQuery('UPDATE #__jem_events SET ' . $change)->execute();
+            self::assertSame([], $this->categoryRecipients(), $change);
+        }
+    }
+
     public static function contexts(): iterable
     {
         yield 'event' => [30, 0];
