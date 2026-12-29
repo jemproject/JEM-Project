@@ -11,6 +11,7 @@ defined('_JEXEC') or die;
 use Joomla\CMS\Factory;
 
 require_once __DIR__ . '/eventslist.php';
+require_once __DIR__ . '/../classes/specialdayyears.class.php';
 
 /**
  * Annual Calendar model.
@@ -34,8 +35,8 @@ class JemModelAnnualcalendar extends JemModelEventslist
         if ($this->calendarPeriod === null) {
             $app = Factory::getApplication();
             $today = JemHelper::getJoomlaDate();
-            $currentYear = (int) substr($today, 0, 4);
             $startMonth = max(1, min(12, (int) $app->getParams()->get('annual_start_month', 1)));
+            $currentYear = JemSpecialDayYears::periodYear(new DateTimeImmutable($today), $startMonth);
             $lastYear = $startMonth === 1 ? 9999 : 9998;
             $year = $app->input->getInt('yearID', $currentYear);
             $year = $year >= 1 && $year <= $lastYear ? $year : $currentYear;
