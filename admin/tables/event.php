@@ -917,41 +917,22 @@ class JemTableEvent extends Table
             }
         }
 
-        // Build the WHERE clause for the primary keys.
-        $where = $this->_db->quoteName($k) . ' IN (' . implode(',', $pks) . ')';
-
-        // Determine if there is checkin support for the table.
-        if (!property_exists($this, 'checked_out') || !property_exists($this, 'checked_out_time')) {
-            $checkin = '';
-        } else {
-            $checkin = ' AND (checked_out IS null OR checked_out = 0 OR checked_out = ' . (int) $userId . ')';
+        $checkin = property_exists($this, 'checked_out') && property_exists($this, 'checked_out_time');
+        require_once __DIR__ . '/../classes/spaceavailability.class.php';
+        // Joomla's list controller reports success for unpublish/archive on a false return.
+        // Let it catch the translated validation exception, but never expose SQL errors.
+        try {
+            $updated = JemSpaceAvailabilityService::updatePublication(
+                $this->_db,
+                $pks,
+                $state,
+                $checkin ? $userId : null
+            );
+        } catch (RuntimeException $error) {
+            throw new RuntimeException(Text::_('COM_JEM_STATUS_UPDATE_FAILED'), 0, $error);
         }
 
-        // Update the publishing state for rows with the given primary keys.
-        $query = $this->_db->getQuery(true);
-        $query->update($this->_db->quoteName($this->_tbl));
-        $query->set($this->_db->quoteName('published') . ' = ' . (int) $state);
-        $query->where($where);
-
-
-        // Check for a database error.
-        // TODO: use exception handling
-        // if ($this->_db->getErrorNum()) {
-        //     $this->setError($this->_db->getErrorMsg());
-        //     return false;
-        // }
-        try
-        {
-            $this->_db->setQuery($query . $checkin);
-            $this->_db->execute();
-        }
-        catch (RuntimeException $e)
-        {
-            Factory::getApplication()->enqueueMessage($e->getMessage(), 'notice');
-        }
-
-        // If checkin is supported and all rows were adjusted, check them in.
-        if ($checkin && (count($pks) == $this->_db->getAffectedRows())) {
+        if ($checkin && count($pks) === $updated) {
             // Checkin the rows.
             foreach ($pks as $pk) {
                 $this->checkin($pk);

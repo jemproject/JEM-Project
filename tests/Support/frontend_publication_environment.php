@@ -6,6 +6,16 @@ declare(strict_types=1);
 // models, Joomla's token check, input handling and SQL execution are production code.
 final class PublicationDatabase extends \Joomla\Database\Sqlite\SqliteDriver
 {
+    // SQLite serialises writes without MySQL's row-lock syntax.
+    public function setQuery($query, $offset = 0, $limit = 0)
+    {
+        if (is_string($query)) {
+            $query = preg_replace('/ FOR UPDATE$/i', '', $query);
+        }
+
+        return parent::setQuery($query, $offset, $limit);
+    }
+
     public static function isSupported()
     {
         return extension_loaded('pdo_sqlite');

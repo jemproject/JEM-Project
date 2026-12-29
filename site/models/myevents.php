@@ -213,23 +213,14 @@ class JemModelMyevents extends BaseDatabaseModel
                 return false;
             }
 
-            // Exclude unchanged rows even on drivers configured to count matched rows.
-            // Retain the checkout guard in SQL, not just in an earlier snapshot.
-            $query = 'UPDATE #__jem_events'
-                . ' SET published = ' . (int) $publish
-                . ' WHERE id IN (' . implode(',', $allowed) . ')'
-                . ' AND (published IS NULL OR published <> ' . (int) $publish . ')'
-                . ' AND (checked_out = 0 OR checked_out IS NULL OR checked_out = ' . $userid . ')';
-            $this->_db->setQuery($query);
-
-            if ($this->_db->execute() === false) {
-                $this->setError(Text::_('COM_JEM_STATUS_UPDATE_FAILED'));
-                return false;
-            }
-
-            $updated = (int) $this->_db->getAffectedRows();
+            require_once JPATH_SITE . '/administrator/components/com_jem/classes/spaceavailability.class.php';
+            $updated = JemSpaceAvailabilityService::updatePublication($this->_db, $allowed, (int) $publish, $userid);
             $this->setState('publish.updated', $updated);
             $this->setState('publish.skipped', count($cid) - $updated);
+        } catch (\DomainException | \InvalidArgumentException $error) {
+            $this->setError($error->getMessage());
+
+            return false;
         } catch (\RuntimeException $exception) {
             $this->setError(Text::_('COM_JEM_STATUS_UPDATE_FAILED'));
             return false;
