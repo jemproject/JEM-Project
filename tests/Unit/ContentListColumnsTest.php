@@ -23,6 +23,7 @@ final class ContentListColumnsTest extends TestCase
         $defaults = $class->getStaticPropertyValue('optionDefaults');
         $event = (object) [
             'title' => 'Alternative Night',
+            'event_status' => 'cancelled',
             'slug' => '1:alternative-night',
             'dates' => '2026-12-27',
             'times' => '12:20:00',
@@ -53,6 +54,11 @@ final class ContentListColumnsTest extends TestCase
                 if ($cell === 'eventdatetime') {
                     self::assertSame('COM_JEM_DATE', $cells[2][$i], $context);
                 }
+            }
+
+            self::assertSame($expected ? 1 : 0, substr_count($html, 'COM_JEM_EVENT_STATUS_CANCELLED'), $context);
+            if ($options['title'] === 'link') {
+                self::assertStringContainsString('</a> <span>COM_JEM_EVENT_STATUS_CANCELLED</span></td>', $html, $context);
             }
 
             $empty = $display->invoke($plugin, [], $params, 0);

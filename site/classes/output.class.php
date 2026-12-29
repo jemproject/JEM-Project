@@ -2275,7 +2275,7 @@ static public function lightbox() {
      *
      * @return array
      */
-    protected static function getEventStatusPresentation($event)
+    public static function getEventStatusPresentation($event)
     {
         $status = strtolower(trim((string) ($event->event_status ?? 'scheduled')));
         $validStatuses = array('scheduled', 'cancelled', 'postponed', 'rescheduled', 'moved_online');

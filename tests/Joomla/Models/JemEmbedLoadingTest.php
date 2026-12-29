@@ -145,6 +145,26 @@ final class JemEmbedLoadingTest extends TestCase
         self::assertCount(2, $plugin->cache);
     }
 
+    public function testStatusSurvivesHiddenTitlesAndReplacesThePreviousFeedCache(): void
+    {
+        $plugin = $this->plugin(['type' => 'all', 'title' => 'off']);
+        $event = $this->event();
+        BaseDatabaseModel::$items = [$event];
+        $old = $plugin->onAjaxJemembed();
+        self::assertSame('scheduled', $old['data'][0]['event_status']);
+        unset($old['data'][0]['event_status'], $old['data'][0]['event_status_label']);
+        $oldKey = hash('sha256', json_encode([2, $old['meta']['parameters'], 'https://example.test', 'en-GB']));
+        $plugin->cache = [$oldKey => $old];
+
+        $event->event_status = 'cancelled';
+        $response = $plugin->onAjaxJemembed();
+        self::assertSame('off', $response['data'][0]['title']['display_mode']);
+        self::assertSame('cancelled', $response['data'][0]['event_status']);
+        self::assertSame('COM_JEM_EVENT_STATUS_CANCELLED', $response['data'][0]['event_status_label']);
+        self::assertCount(2, $plugin->cache);
+        self::assertSame($response, $plugin->onAjaxJemembed());
+    }
+
     #[DataProvider('sqlCases')]
     public function testGeneratedSelectRunsOnMysqlWithoutWritingTables(string $mode, int $length): void
     {
@@ -156,12 +176,13 @@ final class JemEmbedLoadingTest extends TestCase
         $selected = [];
         BaseDatabaseModel::$loadItems = function () use ($text, &$selected): array {
             $row = $this->event();
+            $row->event_status = 'postponed';
             $row->introtext = $text;
             $row->fulltext = $text;
             $columns = [];
             foreach ([
                 'alias', 'article_id', 'attribs', 'created_by', 'dates', 'enddates', 'endtimes',
-                'featured', 'id', 'introtext', 'fulltext', 'locid', 'times', 'title',
+                'event_status', 'featured', 'id', 'introtext', 'fulltext', 'locid', 'times', 'title',
             ] as $name) {
                 $value = $row->$name ?? null;
                 $columns[] = ($value === null ? 'NULL' : $this->db->quote((string) $value))
@@ -190,6 +211,8 @@ final class JemEmbedLoadingTest extends TestCase
         self::assertSame(min($length, $limit), mb_strlen($selected[0]->fulltext, 'UTF-8'));
         self::assertSame(1, $response['meta']['count']);
         self::assertSame('A & B', $response['data'][0]['title']['full']);
+        self::assertSame('postponed', $response['data'][0]['event_status']);
+        self::assertSame('COM_JEM_EVENT_STATUS_POSTPONED', $response['data'][0]['event_status_label']);
         self::assertSame([], $plugin->logs);
     }
 

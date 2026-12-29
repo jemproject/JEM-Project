@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
+use Joomla\CMS\Language\Text;
 use Joomla\Registry\Registry;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -31,6 +32,27 @@ final class EventStatusCoverageTest extends JoomlaTestCase
             'times' => '10:00:00', 'event_status' => $status, 'ticket_availability' => 'instock',
             'created' => '2026-11-12 12:00:00', 'regCount' => 0, 'registra' => 1,
             'maxplaces' => 100, 'reservedplaces' => 0, 'waitinglist' => 0);
+    }
+
+    public function testFeedStatusAndArticleNoticeUseTheSameEventState(): void
+    {
+        // Joomla's CLI bootstrap can give Text a different language from the site application.
+        Factory::$language = Factory::getApplication()->getLanguage();
+        self::assertTrue(Factory::$language->load('com_jem', JEM_TEST_ROOT . '/site', 'en-GB', true));
+
+        foreach (['cancelled', 'postponed', 'rescheduled', 'moved_online'] as $state) {
+            $event = $this->event($state);
+            $presentation = JemOutput::getEventStatusPresentation($event);
+            self::assertSame($state, $presentation['status']);
+            $label = Text::_($presentation['label']);
+            self::assertNotSame($presentation['label'], $label);
+            self::assertSame($label, strip_tags(JemOutput::eventStatusNotice($event)));
+        }
+
+        foreach ([$this->event(), $this->event('unknown'), new stdClass()] as $event) {
+            self::assertSame('scheduled', JemOutput::getEventStatusPresentation($event)['status']);
+            self::assertSame('', JemOutput::eventStatusNotice($event));
+        }
     }
 
     public function testExceptionalStatesWinOverAvailabilityAndNew(): void

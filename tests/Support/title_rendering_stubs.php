@@ -292,6 +292,17 @@ namespace {
     }
     final class JemOutput
     {
+        public static function getEventStatusPresentation($event): array
+        {
+            $status = $event->event_status ?? 'scheduled';
+            return ['status' => $status, 'label' => 'COM_JEM_EVENT_STATUS_' . strtoupper($status)];
+        }
+
+        public static function eventStatusNotice($event): string
+        {
+            $status = self::getEventStatusPresentation($event);
+            return $status['status'] === 'scheduled' ? '' : '<span>' . $status['label'] . '</span>';
+        }
 
         /** @param object $type Row. @param string $prefix Property prefix. @param string $field Field. @return string Plain fixture label; translation is outside these image/title tests. */
         public static function getTypeTranslationValue($type, $prefix, $field): string
