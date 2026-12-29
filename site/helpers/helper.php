@@ -2849,6 +2849,9 @@ class JemHelper
                     $db->setQuery($query);
                     $recurrence_array = $db->loadAssocList();
 
+                    require_once __DIR__ . '/../classes/specialdaypublication.class.php';
+                    $publication = new JemSpecialDayPublication();
+
                     // If there are results we will be doing something with it
                     foreach ($recurrence_array as $recurrence_row)
                     {
@@ -2910,6 +2913,16 @@ class JemHelper
                                 || strtotime($recurrence_row['dates']) <= strtotime($recurrence_row['recurrence_limit_date']))
                                 && strtotime($recurrence_row['dates']) <= strtotime($shieldDate))
                         {
+                            // A closure skips this date without moving the series end or consuming a counter.
+                            if ((int) $reference['published'] === 1 && $publication->blockedDate($recurrence_row) !== '') {
+                                $nextRecurrence = JemHelper::calculate_recurrence($recurrence_row);
+                                if ($nextRecurrence === false) {
+                                    break;
+                                }
+                                $recurrence_row = $nextRecurrence;
+                                continue;
+                            }
+
                             $new_event = Table::getInstance('Event', 'JemTable');
                             $new_event->bind($reference, array('id', 'hits', 'dates', 'enddates','checked_out_time','checked_out'));
                             $new_event->recurrence_first_id = $recurrence_row['first_id'];
