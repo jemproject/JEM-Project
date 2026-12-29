@@ -6,7 +6,7 @@ define('JEM_TEST_ROOT', $argv[1]);
 require rtrim((string) getenv('JEM_TEST_JOOMLA_ROOT'), '/\\') . '/libraries/vendor/autoload.php';
 
 use Joomla\Registry\Registry;
-use Joomla\CMS\Filter\OutputFilter;
+require_once JEM_TEST_ROOT . '/site/classes/mailtext.class.php';
 
 /** SQLite executes the production article queries without reading the Joomla site database. */
 final class ArticleMailDatabase extends Joomla\Database\Sqlite\SqliteDriver
@@ -112,7 +112,7 @@ function articleMailMethod(string $source, string $name): string
 $helper = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
 $service = file_get_contents(JEM_TEST_ROOT . '/site/classes/notificationtemplateservice.class.php');
 $mailer = file_get_contents(JEM_TEST_ROOT . '/plugins/plg_jem_mailer/mailer.php');
-$imports = 'use Joomla\\Registry\\Registry; use Joomla\\CMS\\Filter\\OutputFilter; use Joomla\\CMS\\User\\UserFactoryInterface;';
+$imports = 'use Joomla\\Registry\\Registry; use Joomla\\CMS\\User\\UserFactoryInterface;';
 eval($imports . 'class JemHelper extends ArticleMailHelperBoundary {'
     . articleMailMethod($helper, 'applyAssociatedArticleEventContent')
     . articleMailMethod($helper, 'getAssociatedArticleForEventContent')
@@ -193,7 +193,7 @@ foreach ($cases as $case) {
         foreach (['en-GB' => 0, 'nl-NL' => 1] as $tag => $offset) {
             $articleId = $id + $offset;
             $article = (object) ['id' => $articleId, 'title' => $tag . ($id === 1 ? ' title' : ' programme'),
-                'alias' => $tag, 'introtext' => $tag . ' intro', 'fulltext' => ' full', 'catid' => 1,
+                'alias' => $tag, 'introtext' => $case['article_intro'] ?? $tag . ' intro', 'fulltext' => ' full', 'catid' => 1,
                 'metakey' => '', 'metadesc' => '', 'metadata' => '{}', 'images' => '{}', 'language' => $tag,
                 'created_by' => 1, 'state' => ($case['published'] ?? 1) && ($offset === 0 || ($case['translation'] ?? true)) ? 1 : 0,
                 'access' => $case['article_access'] ?? 1, 'publish_up' => $case['publish_up'] ?? null,

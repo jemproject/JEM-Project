@@ -15,7 +15,6 @@ use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Multilanguage;
@@ -25,6 +24,7 @@ require_once(JPATH_SITE.'/components/com_jem/helpers/route.php');
 require_once(JPATH_SITE.'/components/com_jem/helpers/helper.php');
 require_once(JPATH_SITE.'/components/com_jem/factory.php');
 require_once(JPATH_SITE.'/components/com_jem/classes/output.class.php');
+require_once JPATH_SITE . '/components/com_jem/classes/mailtext.class.php';
 
 
 class plgJemMailer extends CMSPlugin
@@ -154,7 +154,7 @@ class plgJemMailer extends CMSPlugin
         $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
 
         // Strip tags/scripts, etc. from description
-        $text_description = OutputFilter::cleanText($event->text);
+        $text_description = JemMailText::fromHtml($event->text);
         $comment = (string) ($event->comment ?? '');
         $hasComment = $comment !== '';
 
@@ -447,7 +447,7 @@ class plgJemMailer extends CMSPlugin
         $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
 
         // Strip tags/scripts, etc. from description
-        $text_description = OutputFilter::cleanText($event->text);
+        $text_description = JemMailText::fromHtml($event->text);
 
         $recipients = $this->_getRecipients($send_to, array('user'), $event->id, $event->created_by, $attendee->get('id'));
         if (empty($event->uid) && !empty($event->guest_email)) {
@@ -626,7 +626,7 @@ class plgJemMailer extends CMSPlugin
         $link = $this->_appendOnlineMeetingInfo(JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($event->slug)), $event);
 
         // Strip tags/scripts, etc. from description
-        $text_description = OutputFilter::cleanText($event->text);
+        $text_description = JemMailText::fromHtml($event->text);
         $comment = (string) ($event->comment ?? '');
         $hasComment = $comment !== '';
 
@@ -1513,7 +1513,7 @@ class plgJemMailer extends CMSPlugin
             $sessionValues = JemNotificationTemplateService::localiseEventValues(
                 array('event_title' => $date->title), (int) $date->id, (string) $language->resolved, $language->user
             );
-            $sessions[] = rtrim($sessionValues['event_title'] . ' â€” ' . $when['event_date'] . ' ' . $when['event_time']);
+            $sessions[] = rtrim($sessionValues['event_title'] . ' — ' . $when['event_date'] . ' ' . $when['event_time']);
             if ($action === 'accepted' && (int) $registration->status === 1 && !$registration->waiting) {
                 if (JemOnlineMeeting::restricted($date) && !empty($date->online_meeting_url)
                     && (int) JemHelper::globalattribs()->get('event_show_online_meeting', 1) === 1) {
@@ -1826,7 +1826,7 @@ class plgJemMailer extends CMSPlugin
                     'event_title' => $item->title,
                     'event_date' => $item->dates,
                     'event_time' => $item->times,
-                    'event_description' => OutputFilter::cleanText($item->text),
+                    'event_description' => JemMailText::fromHtml($item->text),
                     'event_url' => $link,
                 );
             } else {
@@ -1835,7 +1835,7 @@ class plgJemMailer extends CMSPlugin
                     'street' => $item->street,
                     'postal_code' => $item->postalCode,
                     'country' => $item->country,
-                    'venue_description' => OutputFilter::cleanText($item->locdescription),
+                    'venue_description' => JemMailText::fromHtml($item->locdescription),
                     'venue_url' => $link,
                     'venue_image_url' => $this->_notificationImageUrl($item->locimage ?? '', 'venue', $item->image_path ?? ''),
                 );
@@ -1850,7 +1850,7 @@ class plgJemMailer extends CMSPlugin
             foreach ($submission->additionalDates ?? [] as $date) {
                 $extra = JemNotificationTemplateService::localiseEventValues([
                     'event_title' => $date->title,
-                    'event_description' => OutputFilter::cleanText($date->text),
+                    'event_description' => JemMailText::fromHtml($date->text),
                 ], (int) $date->id, $resolved->resolved, $resolved->user);
                 $when = JemNotificationTemplateService::formatEventDateTime($date->dates, $date->times, $resolved->resolved);
                 $url = JEMHelperRoute::getAbsoluteSiteRoute(JEMHelperRoute::getEventRoute($date->slug));

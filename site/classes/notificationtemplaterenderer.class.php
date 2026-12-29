@@ -110,7 +110,13 @@ final class JemNotificationTemplateRenderer
 
                 $value = $value === null ? '' : (string) $value;
 
-                return $html ? htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : $value;
+                if (!$html) {
+                    return $value;
+                }
+
+                $escaped = htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+                return in_array($token, ['event_description', 'venue_description'], true) ? nl2br($escaped) : $escaped;
             },
             $template
         );

@@ -18,6 +18,7 @@ final class MailerBodyTest extends TestCase
     /** @return void Load the actual private send method without the Joomla plugin constructor. */
     public static function setUpBeforeClass(): void
     {
+        require_once JEM_TEST_ROOT . '/site/classes/mailtext.class.php';
         require_once JEM_TEST_ROOT . '/tests/Support/mailer_body_environment.php';
         \JemProject\Tests\MailerBody\loadMailer();
     }
@@ -27,6 +28,42 @@ final class MailerBodyTest extends TestCase
     {
         Factory::$mail = new Mail();
         JemHelper::$logs = [];
+    }
+
+    /** Exercise editor content through the real transport boundary without sending mail. */
+    public function testDescriptionInPlainTextAndHtml(): void
+    {
+        $html = '<p>Rock &amp; Pop with "The Band".</p><p>Doors open at 19:00</p>'
+            . '<ul><li>First item</li><li>Second item</li></ul>';
+        $plain = JemMailText::fromHtml($html);
+        self::assertSame("Rock & Pop with \"The Band\".\nDoors open at 19:00\nFirst item\nSecond item", $plain);
+
+        $send = new ReflectionMethod(Mailer::class, '_send');
+        foreach ([false, true] as $asHtml) {
+            self::assertTrue($send->invoke(new Mailer($asHtml), 'test@example.invalid', 'Registration', $plain));
+            self::assertSame($asHtml ? nl2br(htmlspecialchars($plain, ENT_QUOTES, 'UTF-8')) : $plain, Factory::$mail->Body);
+        }
+    }
+
+    /** @return iterable<string, array{?string, string}> Editor markup and expected readable text. */
+    public static function descriptions(): iterable
+    {
+        yield 'empty' => [null, ''];
+        yield 'entities' => ['Caf&eacute;&nbsp;&quot;A&#039;s&quot; &amp; &lt;b&gt; &amp;amp;', 'Café "A\'s" & <b> &amp;'];
+        yield 'link' => ['<a href="https://example.org/?a=1&amp;b=2"><em>Map</em></a>', 'Map (https://example.org/?a=1&b=2)'];
+        yield 'empty label' => ['<a href="/schedule"></a>', '/schedule'];
+        yield 'unsupported scheme' => ['<a href="data:text/plain,abc">Text</a>', 'Text'];
+        yield 'same label' => ["<a href='/map'>/map</a>", '/map'];
+        yield 'relative link' => ['<a href=/map>Map</a>', 'Map (/map)'];
+        yield 'content plugins' => ['Text{loadposition test}<!-- more --><style>body{}</style><script>hidden</script>', 'Text'];
+        yield 'spacing' => ["<h2>A</h2>\r\n  <div>B<br />C</div><p>D</p>", "A\nB\nC\nD"];
+        yield 'table' => ['<tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr>', "A B\n1 2"];
+    }
+
+    #[DataProvider('descriptions')]
+    public function testDescriptionConversion(?string $html, string $expected): void
+    {
+        self::assertSame($expected, JemMailText::fromHtml($html));
     }
 
     /** @return iterable<string, array{bool, string, string}> Plain text and independently specified HTML. */

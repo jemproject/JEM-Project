@@ -8,7 +8,6 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
-use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Language\LanguageFactoryInterface;
@@ -40,6 +39,7 @@ final class JemNotificationTemplateService
         }
 
         require_once __DIR__ . '/../helpers/helper.php';
+        require_once __DIR__ . '/mailtext.class.php';
         $user = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById((int) ($recipient->id ?? 0));
         // An empty set must not trigger the content helper's current-actor fallback.
         $levels = array_map('intval', $user->getAuthorisedViewLevels()) ?: array(0);
@@ -64,7 +64,7 @@ final class JemNotificationTemplateService
         }
         if (array_key_exists('event_description', $values)) {
             $text = (string) ($event->introtext ?? '') . (string) ($event->fulltext ?? '');
-            $values['event_description'] = OutputFilter::cleanText($text);
+            $values['event_description'] = JemMailText::fromHtml($text);
         }
 
         return $values;

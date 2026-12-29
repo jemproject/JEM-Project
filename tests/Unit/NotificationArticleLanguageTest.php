@@ -28,10 +28,11 @@ final class NotificationArticleLanguageTest extends TestCase
         yield 'native title' => [['settings' => ['event_article_content_use_title' => 0]], 'Native event', 'nl-NL intro full'];
         yield 'native intro' => [['settings' => ['event_article_content_use_introtext' => 0]], 'nl-NL title', 'Native intro full'];
         yield 'native full' => [['settings' => ['event_article_content_use_fulltext' => 0]], 'nl-NL title', 'nl-NL intro Native full'];
-        yield 'blank keeps disabled fields' => [['translation' => false, 'fallback' => 'blank', 'settings' => ['event_article_content_use_title' => 0, 'event_article_content_use_fulltext' => 0]], 'Native event', ' Native full'];
+        yield 'blank keeps disabled fields' => [['translation' => false, 'fallback' => 'blank', 'settings' => ['event_article_content_use_title' => 0, 'event_article_content_use_fulltext' => 0]], 'Native event', 'Native full'];
         yield 'external guest levels' => [['guest' => true, 'guest_levels' => [1, 5], 'article_access' => 5], 'nl-NL title', 'nl-NL intro full'];
         yield 'guest cannot see registered content' => [['guest' => true, 'article_access' => 3], 'Native event', 'Native intro Native full'];
         yield 'empty access never uses actor' => [['levels' => [], 'article_access' => 3], 'Native event', 'Native intro Native full'];
+        yield 'translated description' => [['article_intro' => '<p>Rock &amp; Pop</p>'], 'nl-NL title', "Rock & Pop\nfull"];
         yield 'missing event clears stale content' => [['event_id' => 999], '', ''];
     }
 

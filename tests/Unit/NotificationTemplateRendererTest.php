@@ -13,6 +13,19 @@ require_once JEM_TEST_ROOT . '/site/classes/notificationtemplaterenderer.class.p
 
 final class NotificationTemplateRendererTest extends TestCase
 {
+    public function testHtmlDescriptionsEscapeTextBeforeAddingBreaks(): void
+    {
+        self::assertSame(
+            "A &amp; B<br />\n&lt;b&gt; / Room<br />\n1",
+            JemNotificationTemplateRenderer::render(
+                '{event_description} / {venue_description}',
+                ['event_description' => "A & B\n<b>", 'venue_description' => "Room\n1"],
+                [],
+                true
+            )
+        );
+    }
+
     public function testFormatDetectionDistinguishesNamedLegacyMixedAndStaticText(): void
     {
         self::assertSame('named', JemNotificationTemplateRenderer::detectFormat('Hello {user_name}'));
