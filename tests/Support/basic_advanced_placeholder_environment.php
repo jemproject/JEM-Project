@@ -21,6 +21,16 @@ final class JemHelper
 /** Excludes status-badge formatting from the tooltip and navigation regression. */
 final class JemOutput
 {
+    public static function formattime(string $time, string $format = '', bool $suffix = true): string
+    {
+        return $format === '' ? $time : (new \DateTimeImmutable($time))->format($format);
+    }
+
+    public static function formatdate(string $date, string $format = ''): string
+    {
+        return $format === '' ? $date : (new \DateTimeImmutable($date))->format($format);
+    }
+
     /** @param object $item Event. @return string No extra decoration. */
     public static function moduleEventStatusBadge(object $item): string
     {

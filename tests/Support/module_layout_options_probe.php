@@ -123,6 +123,16 @@ namespace {
 
     final class JemOutput
     {
+        public static function formattime(string $time, string $format = '', bool $suffix = true): string
+        {
+            return $format === '' ? $time : (new \DateTimeImmutable($time))->format($format);
+        }
+
+        public static function formatdate(string $date, string $format = ''): string
+        {
+            return $format === '' ? $date : (new \DateTimeImmutable($date))->format($format);
+        }
+
         /** @param mixed ...$args Event data. @return string Status is tested separately. */
         public static function moduleEventStatusBadge(mixed ...$args): string
         {
@@ -165,7 +175,7 @@ namespace {
         'linkloc' => 1, 'linkevent' => 1, 'linkvenue' => 1, 'linktype' => 1,
         'highlight_featured' => 1, 'show_more_information' => 'link',
         'show_more_information_title' => 1, 'readmore' => 'link', 'flyer_link_type' => 0,
-        'moduleclass_sfx' => '', 'datemethod' => 1,
+        'moduleclass_sfx' => '', 'datemethod' => 1, 'formatdate' => 'Y-m-d', 'formattime' => 'H:i',
     ], $changes);
     $params = new class ($values) {
         /** @param array $values XML defaults plus scenario overrides. */

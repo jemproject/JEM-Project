@@ -4041,7 +4041,7 @@ class JemControllerImport extends BaseController
         $uid = trim((string) $this->getExternalIcsValue($event, 'UID'));
         $title = JemImportSecurityHelper::sanitiseValue('title', $title, 'events', $line);
         if ($description !== '') {
-            // Require a tag delimiter so <user@example.org> and <https://example.org> remain plain text.
+            // Require a tag delimiter so angle-bracketed email addresses and URLs remain plain text.
             if (preg_match('#<(?:/?[a-z][a-z0-9:-]*(?:\s[^<>]*)?/?|!--.*?--)>#is', $description)) {
                 // Joomla's HTML filter drops compact breaks without a space before the slash.
                 $description = str_ireplace('<br/>', '<br />', $description);

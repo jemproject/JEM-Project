@@ -85,13 +85,22 @@ final class VersionIncrementTestFactory
     /** @return object Input fixture for event preparation. */
     public static function getApplication(): object
     {
-        return (object) ['input' => new class {
+        $input = new class {
             /** @param string $key Field. @param mixed $default Fallback. @param string $filter Filter. @return mixed */
             public function get($key, $default = null, $filter = '')
             {
                 return ['starthours' => '10', 'startminutes' => '30', 'endhours' => '12', 'endminutes' => '00'][$key] ?? $default;
             }
-        }];
+        };
+
+        return new class ($input) {
+            public function __construct(public object $input) {}
+
+            public function isClient(string $client): bool
+            {
+                return $client === 'site';
+            }
+        };
     }
 
     /** @return object Unused database lookup boundary. */

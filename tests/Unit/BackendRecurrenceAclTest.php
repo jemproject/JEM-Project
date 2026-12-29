@@ -14,6 +14,9 @@ final class BackendRecurrenceAclTest extends TestCase
     /** Load the exact production methods without starting Joomla or changing a database. */
     public static function setUpBeforeClass(): void
     {
+        if (!class_exists(\Joomla\Registry\Registry::class)) {
+            require_once getenv('JEM_TEST_JOOMLA_ROOT') . '/libraries/vendor/autoload.php';
+        }
         require_once JEM_TEST_ROOT . '/admin/classes/backendacl.class.php';
         require_once JEM_TEST_ROOT . '/site/classes/seriesinheritance.class.php';
         $source = file_get_contents(JEM_TEST_ROOT . '/admin/models/event.php');
@@ -27,7 +30,7 @@ final class BackendRecurrenceAclTest extends TestCase
         eval('namespace ' . __NAMESPACE__ . '; use \\RuntimeException; use \\JemSeriesInheritance;'
             . 'final class Model extends Boundary {' . $guard[0]
             . 'public function run(array $data, array $diff, bool $backend = true): bool {'
-            . '$cats = [1];' . $block . 'return $saved;}'
+            . '$eventdb = $this->rows[$data["id"]] ?? []; $cats = [1];' . $block . 'return $saved;}'
             . 'public function differences(array $data, array $eventdb): array {'
             . $comparison[0] . 'return $diff;}}');
     }

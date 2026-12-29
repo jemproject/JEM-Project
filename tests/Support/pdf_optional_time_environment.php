@@ -24,7 +24,7 @@ class PdfOptionalTimeSettings
 function pdfOptionalTimeMethod(string $file, string $method): string
 {
     $source = file_get_contents(JEM_TEST_ROOT . '/' . $file);
-    $pattern = '/static public function ' . preg_quote($method, '/') . '\([^\n]*\)\s*\{.*?^    \}/ms';
+    $pattern = '/(?:static public|public static) function ' . preg_quote($method, '/') . '\([^\n]*\)(?:: string)?\s*\{.*?^    \}/ms';
     if (preg_match($pattern, $source, $match) !== 1) {
         throw new RuntimeException('Cannot load production time method: ' . $method);
     }
@@ -35,4 +35,5 @@ function pdfOptionalTimeMethod(string $file, string $method): string
 eval('class JemHelper extends PdfOptionalTimeSettings {'
     . pdfOptionalTimeMethod('site/helpers/helper.php', 'isValidTime') . '}');
 eval('class JemOutput { public static function eventStatusLabel($event): string { return \'\'; }'
+    . pdfOptionalTimeMethod('site/classes/output.class.php', 'descriptionText')
     . pdfOptionalTimeMethod('site/classes/output.class.php', 'formattime') . '}');

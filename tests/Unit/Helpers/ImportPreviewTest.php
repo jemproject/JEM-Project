@@ -10,6 +10,9 @@ if (!defined('JPATH_CACHE')) {
 
 require_once JEM_TEST_ROOT . '/admin/helpers/importpreview.php';
 
+// Keep the temporary cache independent of Joomla filesystem services loaded by other suites.
+#[\PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses]
+#[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
 final class ImportPreviewTest extends TestCase
 {
     private array $tokens = array();

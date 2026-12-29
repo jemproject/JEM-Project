@@ -161,11 +161,12 @@ final class FrontendRequestShapeTest extends TestCase
     public function testSearchKeepsKeywordPredicate(string $channel): void
     {
         $file = 'site/models/search.php';
-        $code = $this->block($file, '$filter_type       =', '$filter_continent');
-        $code .= $this->block($file, '$filter_type = StringHelper::strtolower', "\n            }\n") . "\n}";
+        $code = $this->block($file, '$field = strtolower((string) JemFilterInput::state', '[$order, $direction]');
+        $code .= '$filter_type = $this->state["filter_type"];';
+        $code .= $this->block($file, 'switch ($filter_type)', "\n        }\n");
         foreach ([[['1'], 'a.title'], [['nested' => ['venue']], 'a.title'], [null, 'a.title'], ['title', 'a.title'], ['venue', 'l.venue'], ['CITY', 'l.city']] as [$value, $column]) {
             $result = $this->execute($code, [
-                'app' => (object) ['input' => $this->input($value === null ? [] : ['filter_type' => $value], $channel)],
+                'app' => $this->searchApplication($value, $channel),
                 'filter' => "'%needle%'", 'where' => '',
             ]);
             self::assertSame(" AND LOWER($column) LIKE '%needle%'", $result['locals']['where']);
@@ -177,15 +178,34 @@ final class FrontendRequestShapeTest extends TestCase
     public function testSearchFormAndLinksKeepTheFallback(string $channel): void
     {
         $source = file_get_contents(JEM_TEST_ROOT . '/site/views/search/view.html.php');
-        preg_match_all('/JemFilterInput::read\(\$app->input, \'filter_type\', [^)]*\)/', $source, $matches);
-        self::assertCount(2, $matches[0]);
-        foreach ($matches[0] as $read) {
-            foreach ([[['1'], 'title'], [null, 'title'], ['venue', 'venue']] as [$value, $expected]) {
-                $result = $this->execute('$selection = ' . $read . ';', [
-                    'app' => (object) ['input' => $this->input($value === null ? [] : ['filter_type' => $value], $channel)],
-                ]);
-                self::assertSame($expected, $result['locals']['selection']);
-            }
+        $code = $this->block('site/models/search.php', '$field = strtolower((string) JemFilterInput::state', '[$order, $direction]');
+        self::assertStringContainsString("\$uri->setVar('filter_type', \$model->getState('filter_type'))", $source);
+        self::assertStringContainsString("\$filter_type = \$model->getState('filter_type', 'title')", $source);
+        foreach ([[['1'], 'title'], [null, 'title'], ['venue', 'venue'], ['CITY', 'city'], ['unknown', 'title']] as [$value, $expected]) {
+            $app = $this->searchApplication($value, $channel);
+            $result = $this->execute($code, ['app' => $app]);
+            self::assertSame($expected, $result['state']['filter_type']);
+            self::assertSame($expected, $app->getUserState('com_jem.search.filter_type', null));
         }
+    }
+
+    private function searchApplication(mixed $value, string $channel): object
+    {
+        $input = $this->input($value === null ? [] : ['filter_type' => $value], $channel);
+        return new class ($input) {
+            private array $state = [];
+
+            public function __construct(public object $input) {}
+
+            public function getUserState(string $key, mixed $default): mixed
+            {
+                return $this->state[$key] ?? $default;
+            }
+
+            public function setUserState(string $key, mixed $value): void
+            {
+                $this->state[$key] = $value;
+            }
+        };
     }
 }
