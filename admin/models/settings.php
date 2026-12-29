@@ -54,6 +54,19 @@ class JemModelSettings extends AdminModel
             return false;
         }
 
+        // Keep the choices and any legacy selection in sync with the PDF renderer.
+        require_once JPATH_SITE . '/components/com_jem/classes/pdf.class.php';
+        $fonts = JemPdf::getBundledFonts();
+        foreach (['pdf_title_font_family', 'pdf_header_font_family', 'pdf_body_font_family'] as $key) {
+            foreach ($form->getXml()->xpath("//field[@name='$key']/option") as $option) {
+                if (!isset($fonts[(string) $option['value']])) {
+                    unset($option[0]);
+                }
+            }
+            $value = (string) $form->getValue($key, null, 'helvetica');
+            $form->setValue($key, null, JemPdf::resolveFontFamily($value));
+        }
+
         return $form;
     }
 

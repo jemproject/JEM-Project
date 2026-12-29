@@ -199,7 +199,8 @@ class JemViewEvent extends HtmlView
         $headingMarginTop = $singlePageTarget ? 3 : 6;
         $sectionLineHeight = $baseFontSize + ($singlePageTarget ? 2 : 3);
         $footerFontSize = max(6, $baseFontSize - 1);
-        $backgroundColor = $this->normalisePdfColor((string) ($jemsettings->pdf_background_color ?? '#ffffff'), '#ffffff');
+        $titleFont = JemPdf::resolveFontFamily((string) ($jemsettings->pdf_title_font_family ?? 'helvetica'));
+        $headerFont = JemPdf::resolveFontFamily((string) ($jemsettings->pdf_header_font_family ?? 'helvetica'));
         $accentColor = $this->normalisePdfColor((string) ($jemsettings->pdf_accent_color ?? '#1d4ed8'), '#1d4ed8');
 
         foreach ((array) $row->categories as $category) {
@@ -221,13 +222,13 @@ class JemViewEvent extends HtmlView
 
         $html = array();
         $html[] = '<style>
-            body { background-color: ' . $backgroundColor . '; color: #111827; font-size: ' . $baseFontSize . 'pt; }
-            h1 { color: #111827; font-size: ' . $titleFontSize . 'pt; line-height: ' . ($titleFontSize + 4) . 'pt; margin: 0 0 ' . $titleMargin . 'mm 0; }
-            h2 { color: #111827; font-size: ' . $headingFontSize . 'pt; margin: ' . $headingMarginTop . 'mm 0 1.5mm 0; border-bottom: 0.25mm solid #cbd5e1; }
+            body { color: #111827; font-size: ' . $baseFontSize . 'pt; }
+            h1 { font-family: ' . $titleFont . '; color: #111827; font-size: ' . $titleFontSize . 'pt; line-height: ' . ($titleFontSize + 4) . 'pt; margin: 0 0 ' . $titleMargin . 'mm 0; }
+            h2 { font-family: ' . $headerFont . '; color: #111827; font-size: ' . $headingFontSize . 'pt; margin: ' . $headingMarginTop . 'mm 0 1.5mm 0; border-bottom: 0.25mm solid #cbd5e1; }
             .jem-pdf-event-kicker { color: #4b5563; font-size: 7pt; text-transform: uppercase; letter-spacing: 0.5pt; }
             .jem-pdf-event-summary { background-color: #ffffff; padding: 1mm 0; }
             .jem-pdf-event-summary td { font-size: ' . $baseFontSize . 'pt; padding: 1mm; vertical-align: top; }
-            .jem-pdf-title-with-type { font-size: ' . $titleFontSize . 'pt; font-weight: bold; color: #111827; }
+            .jem-pdf-title-with-type { font-family: ' . $titleFont . '; font-size: ' . $titleFontSize . 'pt; font-weight: bold; color: #111827; }
             .jem-pdf-type-badge { color: #ffffff; font-size: 7pt; font-weight: bold; border-radius: 2mm; padding: 1mm 2mm; }
             .jem-pdf-label { color: #111827; font-weight: bold; width: 24%; }
             .jem-pdf-image-cell { text-align: right; vertical-align: top; }
@@ -257,7 +258,7 @@ class JemViewEvent extends HtmlView
             $html[] = $intro;
         }
 
-        $html[] = '<h2>' . $this->buildPdfBlockHeading($eventHeadingDisplay, Text::_('COM_JEM_EVENT'), (string) $row->title) . ' &#8635;</h2>';
+        $html[] = '<h2>' . $this->buildPdfBlockHeading($eventHeadingDisplay, Text::_('COM_JEM_EVENT'), (string) $row->title) . ' <span>&#8635;</span></h2>';
         $eventSummaryHtml = array();
         $eventSummaryHtml[] = '<table class="jem-pdf-event-summary" width="100%" cellpadding="2" cellspacing="0">';
         if ($showEventDetailsTitle) {

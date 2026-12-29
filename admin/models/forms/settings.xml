@@ -919,11 +919,6 @@
             <option value="times">Times</option>
             <option value="courier">Courier</option>
             <option value="dejavusans">DejaVu Sans</option>
-            <option value="dejavuserif">DejaVu Serif</option>
-            <option value="dejavusansmono">DejaVu Sans Mono</option>
-            <option value="freesans">FreeSans</option>
-            <option value="freeserif">FreeSerif</option>
-            <option value="freemono">FreeMono</option>
         </field>
         <field name="pdf_title_font_size" type="number"
             label="COM_JEM_PDF_TITLE_FONT_SIZE"
@@ -946,11 +941,6 @@
             <option value="times">Times</option>
             <option value="courier">Courier</option>
             <option value="dejavusans">DejaVu Sans</option>
-            <option value="dejavuserif">DejaVu Serif</option>
-            <option value="dejavusansmono">DejaVu Sans Mono</option>
-            <option value="freesans">FreeSans</option>
-            <option value="freeserif">FreeSerif</option>
-            <option value="freemono">FreeMono</option>
         </field>
         <field name="pdf_heading_font_size" type="number"
             label="COM_JEM_PDF_HEADING_FONT_SIZE"
@@ -973,11 +963,6 @@
             <option value="times">Times</option>
             <option value="courier">Courier</option>
             <option value="dejavusans">DejaVu Sans</option>
-            <option value="dejavuserif">DejaVu Serif</option>
-            <option value="dejavusansmono">DejaVu Sans Mono</option>
-            <option value="freesans">FreeSans</option>
-            <option value="freeserif">FreeSerif</option>
-            <option value="freemono">FreeMono</option>
         </field>
         <field name="pdf_base_font_size" type="number"
             label="COM_JEM_PDF_BASE_FONT_SIZE"

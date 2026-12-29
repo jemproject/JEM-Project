@@ -55,7 +55,7 @@ class JemPdf
         string $orientation = 'L',
         string $format = 'A4',
         string $encoding = 'UTF-8',
-        string $fontFamily = 'dejavusans'
+        string $fontFamily = ''
     ) {
         if (!self::isAvailable()) {
             return null;
@@ -65,6 +65,53 @@ class JemPdf
             public $jemShowFooter = true;
             public $jemFooterStamp = '';
             public $jemFooterPowered = 'Powered by JEM';
+
+            public ?array $jemBackground = null;
+
+            // TCPDF calls this on every page, even when the visible header is disabled.
+            protected function setHeader()
+            {
+                if ($this->jemBackground !== null) {
+                    $this->StartTransform();
+                    $this->Rect(0, 0, $this->getPageWidth(), $this->getPageHeight(), 'F', [], $this->jemBackground);
+                    $this->StopTransform();
+                }
+
+                parent::setHeader();
+            }
+
+            // Keep the selected core font for Latin text and use Unicode for unsupported runs.
+            public function Write(
+                $h,
+                $txt,
+                $link = '',
+                $fill = false,
+                $align = '',
+                $ln = false,
+                $stretch = 0,
+                $firstline = false,
+                $firstblock = false,
+                $maxh = 0,
+                $wadj = 0,
+                $margin = null
+            ) {
+                if ($this->isUnicodeFont()
+                    || !preg_match('/[^\x00-\xFF]/u', (string) $txt)
+                    || !isset(JemPdf::getBundledFonts()['dejavusans'])
+                ) {
+                    return parent::Write(...func_get_args());
+                }
+
+                $family = $this->getFontFamily();
+                $style = $this->getFontStyle();
+                $size = $this->getFontSizePt();
+                $this->SetFont('dejavusans', $style, $size);
+                try {
+                    return parent::Write(...func_get_args());
+                } finally {
+                    $this->SetFont($family, $style, $size);
+                }
+            }
 
             public function Footer()
             {
@@ -89,6 +136,16 @@ class JemPdf
                 $this->Cell($width / 2, 4, (string) $this->jemFooterPowered, 0, 0, 'R', false, '', 0, false, 'T', 'M');
             }
         };
+        // Explicit document fonts opt out of view styling (e.g. admission tickets).
+        if ($fontFamily === '' && class_exists('JemHelper', false)) {
+            $settings = JemHelper::config();
+            $fontFamily = (string) ($settings->pdf_body_font_family ?? 'dejavusans');
+            $color = trim((string) ($settings->pdf_background_color ?? ''));
+            if (preg_match('/^#[0-9a-f]{6}$/i', $color) && strtolower($color) !== '#ffffff') {
+                $pdf->jemBackground = sscanf($color, '#%02x%02x%02x');
+            }
+        }
+
         $pdf->SetCreator('JEM');
         $pdf->SetFont(self::resolveFontFamily($fontFamily), '', 10);
         $pdf->setPrintFooter(true);
@@ -199,7 +256,12 @@ class JemPdf
      */
     public static function getBundledFonts(): array
     {
-        return array(
+        static $available = null;
+        if ($available !== null) {
+            return $available;
+        }
+
+        $fonts = array(
             'helvetica' => array(
                 'label'   => 'Sans-serif (Helvetica)',
                 'family'  => 'helvetica',
@@ -221,6 +283,21 @@ class JemPdf
                 'aliases' => array('mono', 'monospace', 'courier new', 'consolas'),
             ),
         );
+
+        $available = [];
+        foreach ($fonts as $family => $font) {
+            $extensions = $family === 'dejavusans' ? ['.php', '.z', '.ctg.z'] : ['.php'];
+            foreach (['', 'b'] as $style) {
+                foreach ($extensions as $extension) {
+                    if (!is_readable(__DIR__ . '/tcpdf/fonts/' . $family . $style . $extension)) {
+                        continue 3;
+                    }
+                }
+            }
+            $available[$family] = $font;
+        }
+
+        return $available;
     }
 
     /**
@@ -230,11 +307,8 @@ class JemPdf
     {
         $fontFamily = strtolower(trim($fontFamily));
 
-        if ($fontFamily === '') {
-            return 'dejavusans';
-        }
-
-        foreach (self::getBundledFonts() as $font) {
+        $available = self::getBundledFonts();
+        foreach ($available as $font) {
             $family = (string) $font['family'];
 
             if ($fontFamily === $family || in_array($fontFamily, $font['aliases'], true)) {
@@ -242,7 +316,7 @@ class JemPdf
             }
         }
 
-        return 'dejavusans';
+        return isset($available['dejavusans']) ? 'dejavusans' : (array_key_first($available) ?? 'helvetica');
     }
 
     /**

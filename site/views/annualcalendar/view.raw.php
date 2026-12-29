@@ -125,7 +125,7 @@ class JemViewAnnualcalendar extends HtmlView
         $pdf->setPrintHeader(false);
         $pdf->setPrintFooter(false);
         $pdf->AddPage();
-        $pdf->writeHTML($this->buildPdfHtml($title, $periodStart, $eventsByDate, $specialDaysByDate, $legend, $categoryLegend, $params, $orientation, $showEventTitles, $eventLimit, $paperSize, $columnGap, $rowGap, $monthMatrix, $verticalAlign), true, false, true, false, '');
+        $this->writePdfGrid($pdf, $title, $periodStart, $eventsByDate, $specialDaysByDate, $params, $orientation, $showEventTitles, $eventLimit, $paperSize, $columnGap, $rowGap, $monthMatrix, $verticalAlign);
         $pdf->setPage(1);
         $pdf->SetY(-max(27, (int) round(27 * $posterScale)));
         $pdf->writeHTML(
@@ -268,15 +268,14 @@ class JemViewAnnualcalendar extends HtmlView
     }
 
     /**
-     * Builds the TCPDF-compatible HTML for the annual calendar.
+     * Position measured month blocks in millimetres. TCPDF ignores CSS gaps and cell alignment.
      */
-    private function buildPdfHtml(
+    private function writePdfGrid(
+        $pdf,
         string $title,
         DateTimeImmutable $periodStart,
         array $eventsByDate,
         array $specialDaysByDate,
-        array $legend,
-        array $categoryLegend,
         $params,
         string $orientation,
         bool $showEventTitles,
@@ -286,7 +285,7 @@ class JemViewAnnualcalendar extends HtmlView
         float $rowGap,
         string $monthMatrix,
         string $verticalAlign
-    ): string {
+    ): void {
         $firstWeekDay = JemHelper::firstWeekDay($params);
         $markerLimit = $showEventTitles
             ? max(1, min(12, $eventLimit))
@@ -301,7 +300,9 @@ class JemViewAnnualcalendar extends HtmlView
             [$monthColumns, $monthRows] = array_map('intval', explode('x', $monthMatrix, 2));
         }
 
-        $monthCellWidth = number_format(100 / $monthColumns, 4, '.', '') . '%';
+        $settings = JemHelper::config();
+        $titleFont = JemPdf::resolveFontFamily((string) ($settings->pdf_title_font_family ?? 'helvetica'));
+        $headerFont = JemPdf::resolveFontFamily((string) ($settings->pdf_header_font_family ?? 'helvetica'));
         $posterScale = JemPdf::getPosterScale($paperSize);
         $titleFontSize = round(12 * $posterScale, 1);
         $monthTitleFontSize = round(7.5 * $posterScale, 1);
@@ -311,20 +312,16 @@ class JemViewAnnualcalendar extends HtmlView
         $markerFontSize = round(5.4 * $posterScale, 1);
         $markerHeight = round(1.9 * $posterScale, 1);
         $legendFontSize = round(6.2 * $posterScale, 1);
-        $monthHorizontalPadding = number_format($columnGap / 2, 2, '.', '');
-        $monthVerticalPadding = number_format($rowGap / 2, 2, '.', '');
         $weekdays = $firstWeekDay === 0
             ? array('SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT')
             : array('MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN');
 
-        $html = array();
-        $html[] = '<style>
-            h1 { font-size: ' . $titleFontSize . 'pt; margin: 0 0 2px 0; }
-            h2 { font-size: ' . $monthTitleFontSize . 'pt; margin: 0 0 1px 0; }
+        $style = '<style>
+            h1 { font-family: ' . $titleFont . '; font-size: ' . $titleFontSize . 'pt; margin: 0 0 2px 0; }
+            h2 { font-family: ' . $headerFont . '; font-size: ' . $monthTitleFontSize . 'pt; margin: 0 0 1px 0; }
             table { border-collapse: collapse; }
-            .jem-pdf-month-cell { padding: ' . $monthVerticalPadding . 'mm ' . $monthHorizontalPadding . 'mm; vertical-align: ' . $verticalAlign . '; }
-            .jem-pdf-month { width: 99%; }
-            .jem-pdf-month th { background-color: #e5e7eb; border: 0.2mm solid #9ca3af; font-size: ' . $headerFontSize . 'pt; font-weight: bold; text-align: center; }
+            .jem-pdf-month { width: 100%; }
+            .jem-pdf-month th { font-family: ' . $headerFont . '; background-color: #e5e7eb; border: 0.2mm solid #9ca3af; font-size: ' . $headerFontSize . 'pt; font-weight: bold; text-align: center; }
             .jem-pdf-month td { border: 0.2mm solid #9ca3af; font-size: ' . $cellFontSize . 'pt; height: ' . $cellHeight . 'mm; vertical-align: top; }
             .jem-pdf-week { background-color: #f3f4f6; color: #4b5563; text-align: center; }
             .jem-pdf-empty { background-color: #f9fafb; }
@@ -340,41 +337,52 @@ class JemViewAnnualcalendar extends HtmlView
             .jem-pdf-view-footer-text { margin-top: 2mm; border-top: 0.2mm solid #d1d5db; padding-top: 1mm; }
             a { color: #1f5b99; text-decoration: underline; }
         </style>';
-        $html[] = '<h1>' . htmlspecialchars($title, ENT_COMPAT, 'UTF-8') . '</h1>';
-        $intro = JemPdfView::buildViewTextBlock('intro');
+        $heading = '<h1>' . htmlspecialchars($title, ENT_COMPAT, 'UTF-8') . '</h1>';
+        $pdf->writeHTML($style . $heading . JemPdfView::buildViewTextBlock('intro'), true, false, true, false, '');
 
-        if ($intro !== '') {
-            $html[] = $intro;
-        }
-
-        $html[] = '<table width="100%" cellpadding="1" cellspacing="0">';
-
-        for ($row = 0; $row < $monthRows; $row++) {
-            $html[] = '<tr>';
-
-            for ($column = 0; $column < $monthColumns; $column++) {
-                $monthIndex = ($row * $monthColumns) + $column;
-
-                if ($monthIndex >= 12) {
-                    $html[] = '<td class="jem-pdf-month-cell" width="' . $monthCellWidth . '">&nbsp;</td>';
-                    continue;
-                }
-
-                $monthDate = $periodStart->modify('+' . $monthIndex . ' months');
-                $html[] = '<td class="jem-pdf-month-cell" width="' . $monthCellWidth . '">' . $this->buildPdfMonthHtml($monthDate, $firstWeekDay, $weekdays, $eventsByDate, $specialDaysByDate, $markerLimit, $showEventTitles) . '</td>';
-            }
-
-            $html[] = '</tr>';
-        }
-
-        $html[] = '</table>';
+        $margins = $pdf->getMargins();
+        $width = $pdf->getPageWidth() - $margins['left'] - $margins['right'];
+        $top = $pdf->GetY();
+        $bottom = $pdf->getPageHeight() - max(27, (int) round(27 * $posterScale)) - 1;
         $footer = JemPdfView::buildViewTextBlock('footer');
-
         if ($footer !== '') {
-            $html[] = $footer;
+            $pdf->startTemplate($width, $pdf->getPageHeight());
+            $pdf->writeHTML($style . $footer, true, false, true, false, '');
+            $bottom -= $pdf->GetY();
+            $pdf->printTemplate($pdf->endTemplate(), $margins['left'], $bottom);
         }
 
-        return implode("\n", $html);
+        $cellWidth = ($width - ($monthColumns - 1) * $columnGap) / $monthColumns;
+        $cellHeight = max(1, ($bottom - $top - ($monthRows - 1) * $rowGap) / $monthRows);
+        $alignment = ['top' => 0, 'middle' => 0.5, 'bottom' => 1][$verticalAlign];
+
+        // Measure the actual weeks and event markers before placing each month.
+        // Use the same scale for all months and leave the legend outside the grid.
+        $months = [];
+        $templateWidth = max($cellWidth, 60 * $posterScale);
+        $templateHeight = 1000 * $posterScale;
+        $scale = $cellWidth / $templateWidth;
+        for ($index = 0; $index < 12; $index++) {
+            $monthDate = $periodStart->modify('+' . $index . ' months');
+            $html = $this->buildPdfMonthHtml($monthDate, $firstWeekDay, $weekdays, $eventsByDate, $specialDaysByDate, $markerLimit, $showEventTitles);
+            $pdf->startTemplate($templateWidth, $templateHeight);
+            // Keep the outside stroke inside the template's clipping rectangle.
+            $pdf->SetMargins(0.25, 0, 0.25);
+            $pdf->SetX(0.25);
+            $pdf->writeHTML($style . $html, true, false, true, false, '');
+            $height = max(1, $pdf->GetY());
+            $months[] = [$pdf->endTemplate(), $height];
+            $scale = min($scale, $cellHeight / $height);
+        }
+
+        foreach ($months as $index => [$template, $height]) {
+            $x = $margins['left'] + ($index % $monthColumns) * ($cellWidth + $columnGap);
+            $y = $top + intdiv($index, $monthColumns) * ($cellHeight + $rowGap);
+            $x += ($cellWidth - $templateWidth * $scale) / 2;
+            $y += ($cellHeight - $height * $scale) * $alignment;
+            $pdf->printTemplate($template, $x, $y, $templateWidth * $scale, $templateHeight * $scale);
+        }
+        $pdf->SetY($bottom);
     }
 
     /**
@@ -399,10 +407,10 @@ class JemViewAnnualcalendar extends HtmlView
         $html = array();
 
         $html[] = '<h2>' . HTMLHelper::_('date', $monthStart->format('Y-m-d'), 'F Y', null) . '</h2>';
-        $weekWidth = '7%';
-        $dayWidth = '13%';
+        $weekWidth = '11.8%';
+        $dayWidth = '12.6%';
 
-        $html[] = '<table class="jem-pdf-month" width="99%" cellpadding="1" cellspacing="0">';
+        $html[] = '<table class="jem-pdf-month" width="100%" cellpadding="1" cellspacing="0">';
         $html[] = '<tr><th class="jem-pdf-week" width="' . $weekWidth . '">' . Text::_('COM_JEM_WKCAL_WEEK') . '</th>';
 
         foreach ($weekdays as $weekdayLabel) {
