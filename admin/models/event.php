@@ -5625,10 +5625,28 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             return false;
         }
 
+        $venueTransaction = false;
         try {
             $db = Factory::getContainer()->get('DatabaseDriver');
             $userId = (int) JemFactory::getUser()->id;
             $now = Factory::getDate()->toSql();
+
+            if ($field === 'locid') {
+                // Keep the venue and its derived UTC times together. Skip events already there.
+                $db->transactionStart(true);
+                $venueTransaction = true;
+                $query = $db->getQuery(true)
+                    ->select($db->quoteName('id'))
+                    ->from($db->quoteName('#__jem_events'))
+                    ->where($db->quoteName('id') . ' IN (' . implode(',', $pks) . ')')
+                    ->where('(locid IS NULL OR locid <> ' . (int) $value . ')');
+                $pks = array_map('intval', $db->setQuery((string) $query . ' FOR UPDATE')->loadColumn());
+
+                if (!$pks) {
+                    $db->transactionCommit(true);
+                    return true;
+                }
+            }
 
             $fields = array(
                 $db->quoteName($field) . ' = ' . ($value !== null ? $db->quote($value) : 'NULL'),
@@ -5642,7 +5660,15 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 ->where($db->quoteName('id') . ' IN (' . implode(',', $pks) . ')');
             $db->setQuery($query);
             $db->execute();
-        } catch (Exception $e) {
+
+            if ($venueTransaction) {
+                JemHelper::refreshVenueEventUtcDates($value, null, $pks);
+                $db->transactionCommit(true);
+            }
+        } catch (\Throwable $e) {
+            if ($venueTransaction) {
+                $db->transactionRollback(true);
+            }
             $this->setError($e->getMessage());
             return false;
         }

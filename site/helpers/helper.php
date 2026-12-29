@@ -641,18 +641,19 @@ class JemHelper
     }
 
     /**
-     * Rebuild UTC values of all events that inherit a venue timezone.
+     * Rebuild UTC values of events that inherit a venue timezone.
      *
-     * @param   integer  $venueId       Venue id.
-     * @param   string   $venueTimeZone Venue timezone.
+     * @param   integer      $venueId        Venue id.
+     * @param   string|null  $venueTimeZone  Venue timezone, or null to look it up once.
+     * @param   array|null   $eventIds       Limit a batch move to these events. Null refreshes the whole venue.
      *
      * @return void
      */
-    static public function refreshVenueEventUtcDates($venueId, $venueTimeZone = '')
+    static public function refreshVenueEventUtcDates($venueId, $venueTimeZone = '', ?array $eventIds = null)
     {
         $venueId = (int) $venueId;
 
-        if ($venueId <= 0) {
+        if ($venueId <= 0 || $eventIds === []) {
             return;
         }
 
@@ -662,9 +663,13 @@ class JemHelper
             ->from($db->quoteName('#__jem_events'))
             ->where($db->quoteName('locid') . ' = ' . $venueId)
             ->where($db->quoteName('timezone_mode') . ' = ' . $db->quote('venue'));
+        if ($eventIds !== null) {
+            $query->where($db->quoteName('id') . ' IN (' . implode(',', array_map('intval', $eventIds)) . ')');
+        }
         $db->setQuery($query);
 
         foreach ((array) $db->loadObjectList() as $event) {
+            $venueTimeZone ??= self::getEventTimeZoneName($event);
             self::setEventUtcDates($event, $venueTimeZone);
             $update = $db->getQuery(true)
                 ->update($db->quoteName('#__jem_events'))
