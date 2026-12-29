@@ -58,6 +58,7 @@ final class AnnualCalendarPeriodTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         require_once JEM_TEST_ROOT . '/tests/Support/annual_calendar_environment.php';
+        require_once JEM_TEST_ROOT . '/site/classes/specialdayyears.class.php';
         $helper = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
         $methods = self::method($helper, 'getJoomlaTimeZoneName') . self::method($helper, 'getJoomlaDate');
         // Freeze only "now", keeping the actual configured-zone validation and local-date conversion.
@@ -66,7 +67,7 @@ final class AnnualCalendarPeriodTest extends TestCase
 
         $model = file_get_contents(JEM_TEST_ROOT . '/site/models/annualcalendar.php');
         self::assertSame(1, preg_match('/private \?array \$calendarPeriod = null;/', $model, $property));
-        eval('namespace ' . self::NS . '; use \\DateTimeImmutable; class AnnualModel extends ModelBoundary {'
+        eval('namespace ' . self::NS . '; use \\DateTimeImmutable; use \\JemSpecialDayYears; class AnnualModel extends ModelBoundary {'
             . $property[0] . self::method($model, 'getCalendarPeriod') . self::method($model, 'populateState') . '}');
 
         $html = file_get_contents(JEM_TEST_ROOT . '/site/views/annualcalendar/view.html.php');
@@ -150,6 +151,39 @@ final class AnnualCalendarPeriodTest extends TestCase
         self::assertSame($year, Factory::$app->input->get('yearID'), 'Do not rewrite the request.');
     }
 
+    /** @return iterable<string, array{string,string,int,?int,string,string}> */
+    public static function seasons(): iterable
+    {
+        yield 'school year' => ['2027-03-10 12:00:00', 'UTC', 9, null, '2026-09-01', '2027-08-31'];
+        yield 'invalid year' => ['2027-03-10 12:00:00', 'UTC', 9, 0, '2026-09-01', '2027-08-31'];
+        yield 'explicit next season' => ['2027-03-10 12:00:00', 'UTC', 9, 2027, '2027-09-01', '2028-08-31'];
+        yield 'Madrid already in September' => ['2027-08-31 22:30:00', 'Europe/Madrid', 9, null, '2027-09-01', '2028-08-31'];
+        yield 'LA still in August' => ['2027-09-01 01:00:00', 'America/Los_Angeles', 9, null, '2026-09-01', '2027-08-31'];
+        yield 'leap day' => ['2028-02-29 12:00:00', 'UTC', 3, null, '2027-03-01', '2028-02-29'];
+    }
+
+    #[DataProvider('seasons')]
+    public function testSeasonUsesLocalDateUnlessYearIsExplicit(
+        string $now,
+        string $zone,
+        int $month,
+        ?int $year,
+        string $start,
+        string $end
+    ): void {
+        Clock::$now = $now;
+        Clock::$zone = $zone;
+        $model = $this->model($year, $month);
+        $view = new HtmlPreparation($model);
+        $view->prepare('calendar', '');
+        self::assertSame($start, $view->periodStart->format('Y-m-d'));
+        self::assertSame($end, $view->periodEnd->format('Y-m-d'));
+        self::assertSame($start, $model->getState('filter.date.from'));
+        self::assertSame($end, $model->getState('filter.date.to'));
+        self::assertSame('&yearID=' . substr($start, 0, 4), $view->ical_link);
+        self::assertSame(1, Clock::$reads);
+    }
+
     /** @return iterable<string, array{string, string, string}> Server/site zones and UTC midnight instants. */
     public static function timezones(): iterable
     {
@@ -199,6 +233,7 @@ final class AnnualCalendarPeriodTest extends TestCase
     #[DataProvider('workflows')]
     public function testViewAndExportUseTheModelPeriod(?int $year, int $month, string $task, string $mode): void
     {
+        Clock::$now = '2027-03-10 12:00:00';
         $model = $this->model($year, $month, [
             'task' => $task, 'layout' => $mode === 'pdf' ? 'pdf' : '', 'Itemid' => 101, 'print' => $mode === 'print',
         ]);
