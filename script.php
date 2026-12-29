@@ -437,6 +437,7 @@ class com_jemInstallerScript
             $this->normaliseTypeLanguages();
             $this->repairDefaultDayTypes();
             $this->repairModuleStatusSettings();
+            $this->migrateEventContactLink($type === 'install');
             $this->repair510HierarchySchemaFallback();
             $this->repair510AgeAccessSchema();
             $this->repair510RegistrationSchema();
@@ -493,6 +494,40 @@ class com_jemInstallerScript
             . ') ENGINE=InnoDB'
         );
         $db->execute();
+    }
+
+    /**
+     * Preserve the global behaviour of older templates once, including upgrades
+     * from builds where only the unused Link Contact default was stored.
+     */
+    private function migrateEventContactLink(bool $install): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $marker = 'event_contact_link_migrated';
+        $table = $db->quoteName('#__jem_config');
+        $key = $db->quoteName('keyname');
+        $value = $db->quoteName('value');
+        $db->transactionStart();
+        try {
+            $settings = $db->setQuery(
+                "SELECT $key, $value FROM $table WHERE $key IN ('globalattribs', " . $db->quote($marker) . ') FOR UPDATE'
+            )->loadAssocList('keyname', 'value');
+            $params = json_decode((string) ($settings['globalattribs'] ?? ''));
+            if (!isset($settings[$marker]) && is_object($params)) {
+                // Older views defaulted to no link when the form setting was absent.
+                if (!$install || property_exists($params, 'event_show_contact_link')) {
+                    $params->event_link_contact = !empty($params->event_show_contact_link) ? '1' : '0';
+                    unset($params->event_show_contact_link);
+                    $json = json_encode($params, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+                    $db->setQuery("UPDATE $table SET $value = " . $db->quote($json) . " WHERE $key = 'globalattribs'")->execute();
+                }
+                $db->setQuery("INSERT INTO $table ($key, $value) VALUES (" . $db->quote($marker) . ", '1')")->execute();
+            }
+            $db->transactionCommit();
+        } catch (Throwable $e) {
+            $db->transactionRollback();
+            throw $e;
+        }
     }
 
     /**

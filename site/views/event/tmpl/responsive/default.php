@@ -1187,7 +1187,7 @@ if ($params->get('access-view')) { /* This will show nothings otherwise - ??? */
                                         <?php if ($showContactCategory) : ?>
                                             <span class="con-category"><?php echo $this->escape($contact->category_name ?: Text::_('COM_JEM_NO_CATEGORY')); ?>:</span>
                                         <?php endif; ?>
-                                        <?php if ($params->get('event_show_contact_link', 0) && !empty($contact->conid)) : ?>
+                                        <?php if ($params->get('event_link_contact', 0) && !empty($contact->conid)) : ?>
                                             <?php $link = Route::_('index.php?option=com_contact&view=contact&id=' . $contact->conid); ?>
                                             <a href="<?php echo $link; ?>" title="<?php echo Text::_('COM_JEM_EVENT_CONTACT_SEND_MESSAGE'); ?>">
                                                 <?php echo $this->escape($contact->conname); ?> <i class="fas fa-external-link-alt" style="font-size: 0.8em;"></i>
