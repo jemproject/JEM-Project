@@ -20,6 +20,10 @@ final class ExternalImportDateTimeTest extends TestCase
         if (!getenv('JEM_TEST_JOOMLA_ROOT')) {
             self::markTestSkipped('Set JEM_TEST_JOOMLA_ROOT to installed Joomla libraries.');
         }
+        // Load the controller and its time zone helper from the same checkout.
+        require_once JEM_TEST_ROOT . '/tests/Support/recurrence_source_stream.php';
+        stream_wrapper_register('jemrecurrence', RecurrenceSourceStream::class);
+        define('JPATH_SITE', 'jemrecurrence://site');
         require JEM_TEST_ROOT . '/tests/Support/ics_import_environment.php';
         require_once JEM_TEST_ROOT . '/site/classes/config.class.php';
         $config = (new ReflectionClass(JemConfig::class))->newInstanceWithoutConstructor();
@@ -139,6 +143,79 @@ final class ExternalImportDateTimeTest extends TestCase
         self::assertTrue($row['valid']);
         self::assertSame('2026-12-05', $row['preview']['import_data']['dates']);
         self::assertSame('00:00:00', $row['preview']['import_data']['times']);
+    }
+
+    public function testPortableTimezoneMappingAndValidation(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/helpers/helper.php';
+        foreach (['csv', 'json', 'xml'] as $format) {
+            $input = [];
+            foreach ([
+                ['venue', ''], ['custom', 'America/New_York'], ['joomla', ''], ['', ''],
+                ['custom', ''], ['custom', 'Invalid/Place'], ['unknown', 'UTC'], ['', 'Asia/Tokyo'],
+            ] as $index => [$mode, $zone]) {
+                $input[] = ['title' => 'Event ' . $index, 'dates' => '2027-01-28', 'times' => '20:15',
+                    'timezone_mode' => $mode, 'timezone' => $zone];
+            }
+            $preview = $this->previewMappedFile($format, $input, ['locid' => 7]);
+            self::assertSame(5, $preview['valid_count'], $format);
+            self::assertSame(3, $preview['error_count']);
+            foreach ([4, 5, 6] as $index) {
+                self::assertNotEmpty($preview['rows'][$index]['notes']);
+            }
+            $modeIndex = array_search('timezone_mode', $preview['record_fields'], true);
+            $zoneIndex = array_search('timezone', $preview['record_fields'], true);
+            self::assertIsInt($modeIndex);
+            self::assertIsInt($zoneIndex);
+            self::assertSame(['venue', 'custom', 'joomla', 'joomla', 'custom'], array_column($preview['records'], $modeIndex));
+            self::assertSame(['', 'America/New_York', '', '', 'Asia/Tokyo'], array_column($preview['records'], $zoneIndex));
+
+            $mapped = $this->previewMappedFile($format, [[
+                'title' => 'Concert', 'start_datetime' => '2027-01-28T20:15:00Z',
+                'clock' => 'Custom', 'region' => 'Asia/Tokyo',
+            ]], ['mapping' => ['clock' => 'timezone_mode', 'region' => 'timezone']]);
+            self::assertSame(1, $mapped['valid_count']);
+            $row = $mapped['rows'][0]['import_data'];
+            self::assertSame('custom', $row['timezone_mode']);
+            self::assertSame('Asia/Tokyo', $row['timezone']);
+            self::assertSame('2027-01-29', $row['dates']);
+            self::assertSame('05:15:00', $row['times']);
+        }
+    }
+
+    public function testPortableTimezoneProfileDefaultsAndLegacyRecords(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/helpers/helper.php';
+        $input = [['title' => 'Concert', 'dates' => '2027-01-28', 'times' => '20:15']];
+        $legacy = $this->previewMappedFile('csv', $input);
+        self::assertSame(1, $legacy['valid_count']);
+        self::assertNotContains('timezone_mode', $legacy['record_fields']);
+        self::assertNotContains('timezone', $legacy['record_fields']);
+
+        $fixed = [['field' => 'timezone', 'value' => 'Europe/London', 'mode' => 'always']];
+        $preview = $this->previewMappedFile('csv', $input, ['static_values' => $fixed]);
+        $fields = $this->invoke('getExternalEventRecordFields', $preview['mapping'], $fixed);
+        self::assertSame($fields, $preview['record_fields']);
+        self::assertContains('timezone_mode', $fields);
+        self::assertContains('timezone', $fields);
+        self::assertSame('custom', $preview['records'][0][array_search('timezone_mode', $fields, true)]);
+        self::assertSame('Europe/London', $preview['records'][0][array_search('timezone', $fields, true)]);
+    }
+
+    public function testPortableTimezoneOnlyColumnAndManualMappingChoices(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/helpers/helper.php';
+        $preview = $this->previewMappedFile('csv', [[
+            'title' => 'Concert', 'dates' => '2027-01-28', 'times' => '20:15', 'timezone' => 'Europe/London',
+        ]]);
+        self::assertSame(1, $preview['valid_count']);
+        $index = array_search('timezone_mode', $preview['record_fields'], true);
+        self::assertIsInt($index);
+        self::assertSame('custom', $preview['records'][0][$index]);
+        $template = file_get_contents(JEM_TEST_ROOT . '/admin/views/import/tmpl/default.php');
+        $fields = explode('$venueMappingFields =', explode('$eventMappingFields =', $template, 2)[1], 2)[0];
+        self::assertStringContainsString("'timezone_mode'", $fields);
+        self::assertStringContainsString("'timezone'", $fields);
     }
 
     /** @return void Exercise BOM, quoted multiline CSV, Windows-1252, and intentional Open day behaviour. */

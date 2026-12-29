@@ -449,6 +449,8 @@ $eventMappingFields = $buildImportMappingFields(array(
     'enddates',
     'times',
     'endtimes',
+    'timezone_mode',
+    'timezone',
     'start_datetime',
     'end_datetime',
     'introtext',
