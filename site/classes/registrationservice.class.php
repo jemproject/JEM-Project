@@ -12,6 +12,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
 require_once __DIR__ . '/registrationquantity.class.php';
+require_once __DIR__ . '/waitinglistpromotion.class.php';
 require_once __DIR__ . '/registrationaccesspolicy.class.php';
 require_once __DIR__ . '/invitationaccess.class.php';
 
@@ -132,6 +133,10 @@ final class JemRegistrationService
 
         $this->assertQuantityPolicy($after, $before);
         $after = $this->applyCapacityPolicy($before, $after, $options);
+        if (!empty($after->waiting) && empty($before->waiting) && !empty($options['respectPlaces'])) {
+            // A rebooking joins the queue now, never at the date of a cancelled reservation.
+            $after->uregdate = gmdate('Y-m-d H:i:s');
+        }
         $stored = (object) array(
             'event'    => (int) $after->event,
             'uid'      => (int) $after->uid,
@@ -258,16 +263,19 @@ final class JemRegistrationService
             + max(0, (int) $this->db->loadResult());
         $requestedPlaces = max(1, (int) $after->places);
 
-        if ($usedPlaces + $requestedPlaces <= (int) $event->maxplaces) {
+        // Recheck the queue under the same event lock as capacity. Promotions use their own locked selection.
+        $confirmed = $this->keepsConfirmedBooking($before, $after);
+        $fits = $usedPlaces + $requestedPlaces <= (int) $event->maxplaces;
+        if ($confirmed && $requestedPlaces <= max(1, (int) $before->places)) {
             return $after;
         }
 
-        if ($this->keepsConfirmedBooking($before, $after)) {
-            // Existing overcapacity must not prevent retaining or reducing booked places.
-            if ($requestedPlaces <= max(1, (int) $before->places)) {
-                return $after;
-            }
+        if ($fits && (empty($event->waitinglist)
+            || !JemWaitingListPromotion::hasPriority($this->db, (int) $after->event))) {
+            return $after;
+        }
 
+        if ($confirmed) {
             throw new RuntimeException(self::CHANGE_UNAVAILABLE);
         }
 

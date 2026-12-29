@@ -40,7 +40,7 @@ final class WaitingListPromotionTest extends TestCase
         self::assertSame(array(), array_column($selected, 'id'));
     }
 
-    public function testFillStrategyCanTemporarilySkipARequestThatDoesNotFit(): void
+    public function testLegacyFillSettingCannotBypassAnEarlierGroup(): void
     {
         $queue = array(
             (object) array('id' => 1, 'places' => 3),
@@ -54,7 +54,7 @@ final class WaitingListPromotionTest extends TestCase
             JemWaitingListPromotion::STRATEGY_FILL
         );
 
-        self::assertSame(array(2, 3), array_column($selected, 'id'));
+        self::assertSame(array(), array_column($selected, 'id'));
     }
 
     public function testNoCandidateIsSelectedWithoutCapacity(): void

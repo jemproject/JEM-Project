@@ -53,7 +53,7 @@ if ($this->showRegForm && empty($this->print)) :
         } else {
             $placesavailableevent = false;
         }
-        if ($placesavailableevent != false) {
+        if (empty($this->waitingListPriority) && $placesavailableevent != false) {
             if ($placesavailableuser > 0 && ($placesavailableuser > $placesavailableevent)) {
                 $placesavailableuser = $placesavailableevent;
             }
@@ -159,7 +159,7 @@ if ($this->showRegForm && empty($this->print)) :
             <p>
                 <input type="radio" name="reg_check" value="1" onclick="check(this, document.getElementById('jem_send_attend'))"
                     <?php if ($this->isregistered !== false
-                        && ($placesavailableevent === 0 || ($placesavailableuser === 0 && $statusRegistrationUser != 0))
+                        && (!empty($this->waitingListPriority) || $placesavailableevent === 0 || ($placesavailableuser === 0 && $statusRegistrationUser != 0))
                         && (!$this->item->waitinglist || ($this->item->waitinglist && ($placesBookedUser || $placesavailableuser === 0)))
                         || !$this->allowRegistration) {
                         echo 'disabled="disabled"';
@@ -171,13 +171,13 @@ if ($this->showRegForm && empty($this->print)) :
                 <?php
 
                 //FULL AND WAITLIST
-                if ($this->item->maxplaces && (($this->item->booked + $this->item->reservedplaces) >= $this->item->maxplaces) && $placesavailableuser !==    0) {
+                if ((!empty($this->waitingListPriority) || ($this->item->maxplaces && ($this->item->booked + $this->item->reservedplaces) >= $this->item->maxplaces)) && $placesavailableuser !== 0) {
                     if ($this->item->waitinglist) {
                         if ($placesBookedUser) {
                             $placesavailableuser = 0;
-                            echo Text::_('COM_JEM_EVENT_FULL_USER_REGISTERED_NO_WAITING_LIST');
+                            echo Text::_(!empty($this->waitingListPriority) ? 'COM_JEM_WAITINGLIST_NO_EXTENSION' : 'COM_JEM_EVENT_FULL_USER_REGISTERED_NO_WAITING_LIST');
                         } else {
-                            echo Text::_('COM_JEM_EVENT_FULL_REGISTER_TO_WAITING_LIST');
+                            echo Text::_(!empty($this->waitingListPriority) ? 'COM_JEM_WAITINGLIST_JOIN' : 'COM_JEM_EVENT_FULL_REGISTER_TO_WAITING_LIST');
                         }
                     } else {
                         if ($placesavailableevent === 0) {

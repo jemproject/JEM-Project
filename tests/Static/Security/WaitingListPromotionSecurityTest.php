@@ -19,7 +19,7 @@ final class WaitingListPromotionSecurityTest extends TestCase
         $update = file_get_contents(JEM_TEST_ROOT . '/admin/sql/updates/mysql/5.0.1.sql');
 
         self::assertMatchesRegularExpression('/name="waitinglist_automatic"[\s\S]*?default="1"/', $form);
-        self::assertMatchesRegularExpression('/name="waitinglist_strategy"[\s\S]*?default="strict"/', $form);
+        self::assertStringNotContainsString('name="waitinglist_strategy"', $form);
         self::assertStringContainsString("('waitinglist_automatic', '1')", $install);
         self::assertStringContainsString("('waitinglist_strategy', 'strict')", $install);
         self::assertStringContainsString("VALUES ('waitinglist_automatic', '1')", $update);

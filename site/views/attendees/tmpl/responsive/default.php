@@ -205,9 +205,7 @@ $namelabel = $this->settings->get('global_regname', '1') ? 'COM_JEM_NAME' : 'COM
             <div class="alert alert-info" role="status">
                 <?php echo Text::sprintf('COM_JEM_WAITINGLIST_CAPACITY_SUMMARY', (int) $this->waitingListStatus->availableBefore, (int) $this->waitingListStatus->waitingBefore); ?>
                 <?php if ($this->event->waitinglist && (int) ($this->jemsettings->waitinglist_automatic ?? 1)) : ?>
-                    <?php echo ($this->jemsettings->waitinglist_strategy ?? 'strict') === 'fill'
-                        ? Text::_('COM_JEM_WAITINGLIST_MODE_AUTOMATIC_FILL')
-                        : Text::_('COM_JEM_WAITINGLIST_MODE_AUTOMATIC_STRICT'); ?>
+                    <?php echo Text::_('COM_JEM_WAITINGLIST_MODE_AUTOMATIC_STRICT'); ?>
                 <?php else : ?>
                     <?php echo Text::_('COM_JEM_WAITINGLIST_MODE_MANUAL'); ?>
                 <?php endif; ?>
