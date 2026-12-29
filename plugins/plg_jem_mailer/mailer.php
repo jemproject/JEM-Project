@@ -1301,45 +1301,9 @@ class plgJemMailer extends CMSPlugin
         ## RECEIVERS - CATEGORY ACL ##
         ##############################
 
-        # in here we selected the option to send an email to the email-address
-        # that's filled in the category-view.
-
-        # the data within categoryDBList needs to be validated.
-        # if the categoryDBList is empty we shoudln't send an email
-
-        if (!empty($send_to['category_acl'])) {
-            // get list groups associated of ACL category from event
-            $query = $db->getQuery(true);
-            $query->select(array('vl.rules'));
-            $query->from($db->quoteName('#__jem_cats_event_relations').' AS cer');
-            $query->join('INNER', '#__jem_categories AS cat ON cat.id = cer.catid');
-            $query->join('INNER', '#__viewlevels AS vl ON vl.id = cat.access');
-            $query->where('cer.itemid = '.$eventid);
-            $query->where('cat.emailacljl = 1');
-            $db->setQuery($query);
-            $list_groups_jl = $db->loadResult();
-
-            //List user emails of groups list
-            $groupIds = $this->_normaliseIntegerList(json_decode((string) $list_groups_jl, true) ?: array());
-            if ($groupIds) {
-                $query = $db->getQuery(true);
-                $query->select(array('u.email'));
-                $query->from($db->quoteName('#__user_usergroup_map').' AS um');
-                $query->join('INNER', '#__users AS u ON u.id = um.user_id');
-                $query->where('um.group_id IN ('.implode(',', $groupIds).')');
-                $query->where('u.block = 0');
-                $category_acl_receivers = array_unique($this->_loadColumn($query));
-                if (!$category_acl_receivers) {
-                    $recipients['category_acl'] = false;
-                } else {
-                    $recipients['category_acl'] = $category_acl_receivers;
-                }
-            } else {
-                $recipients['category_acl'] = false;
-            }
-        } else {
-            $recipients['category_acl'] = false;
-        }
+        $recipients['category_acl'] = !empty($send_to['category_acl']) && $eventid > 0
+            ? ($this->categoryAccessRecipients($eventid) ?: false)
+            : false;
 
         #######################
         ## RECEIVERS - GROUP ##
@@ -2396,25 +2360,76 @@ class plgJemMailer extends CMSPlugin
         return array_values(array_unique($normalised));
     }
 
-    /**
-     * Normalise a mixed list of integer values.
-     *
-     * @param   array  $values  Raw integer values.
-     *
-     * @return  array
-     */
-    private function _normaliseIntegerList(array $values)
+    /** Combine enabled categories, then require the event level for the same account. */
+    private function categoryAccessRecipients(int $eventId): array
     {
-        $normalised = array();
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $query = $db->getQuery(true)
+            ->select('e.access AS event_level, ev.rules AS event_rules, cv.rules AS category_rules')
+            ->from('#__jem_cats_event_relations AS rel')
+            ->join('INNER', '#__jem_events AS e ON e.id = rel.itemid')
+            ->join('INNER', '#__jem_categories AS c ON c.id = rel.catid')
+            ->join('INNER', '#__viewlevels AS cv ON cv.id = c.access')
+            ->join('INNER', '#__viewlevels AS ev ON ev.id = e.access')
+            ->where('rel.itemid = ' . $eventId)
+            ->where(JemHelper::getEventPublicationWhere('e', true, gmdate('Y-m-d H:i:s')))
+            ->where('c.published = 1 AND c.emailacljl = 1 AND c.access > 1');
 
-        foreach ($values as $value) {
-            $value = (int) $value;
-            if ($value > 0) {
-                $normalised[] = $value;
+        $levels = $db->setQuery($query)->loadObjectList();
+        if (!$levels) {
+            return [];
+        }
+
+        // Public is a viewing level, never a site-wide mailing list.
+        $category = $this->viewLevelCondition(array_column($levels, 'category_rules'), true);
+        $query = $db->getQuery(true)
+            ->select('DISTINCT u.email')
+            ->from('#__users AS u')
+            ->where('u.block = 0')
+            ->where($category);
+
+        if ((int) $levels[0]->event_level !== 1) {
+            $query->where($this->viewLevelCondition([$levels[0]->event_rules], false));
+        }
+
+        return $this->_normaliseEmailList($this->_loadColumn($query));
+    }
+
+    /** Match inherited Joomla groups and explicit user grants without loading every account. */
+    private function viewLevelCondition(array $rules, bool $category): string
+    {
+        $groups = $users = [];
+        foreach ($rules as $rule) {
+            $ids = json_decode((string) $rule);
+            if (!is_array($ids)) {
+                continue;
+            }
+            foreach ($ids as $id) {
+                if (!is_int($id) && !is_string($id)) {
+                    continue;
+                }
+                $id = filter_var($id, FILTER_VALIDATE_INT);
+                if ($id > 0 && (!$category || $id !== 1)) {
+                    $groups[$id] = $id;
+                } elseif ($id < 0) {
+                    // Joomla represents individual user IDs as negative integers.
+                    $users[-$id] = -$id;
+                }
             }
         }
 
-        return array_values(array_unique($normalised));
+        $conditions = [];
+        if ($groups) {
+            $conditions[] = 'u.id IN (SELECT m.user_id FROM #__user_usergroup_map AS m'
+                . ' INNER JOIN #__usergroups AS child ON child.id = m.group_id'
+                . ' INNER JOIN #__usergroups AS g ON child.lft >= g.lft AND child.rgt <= g.rgt'
+                . ' WHERE g.id IN (' . implode(',', $groups) . '))';
+        }
+        if ($users) {
+            $conditions[] = 'u.id IN (' . implode(',', $users) . ')';
+        }
+
+        return $conditions ? '(' . implode(' OR ', $conditions) . ')' : '1 = 0';
     }
 }
 ?>
