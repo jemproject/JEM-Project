@@ -1204,6 +1204,7 @@ class plgJemMailer extends CMSPlugin
             $query->from($db->quoteName('#__users').' AS u');
             $query->where('u.block = 0');
             $query->join('INNER', '#__jem_groupmembers AS gm ON gm.member = u.id');
+            $query->join('INNER', '#__jem_groups AS gr ON gr.id = gm.group_id AND gr.published = 1');
             $query->join('INNER', '#__jem_categories AS c ON c.groupid = gm.group_id');
             $query->join('INNER', '#__jem_cats_event_relations AS rel ON rel.catid = c.id');
             if (!empty($eventid)) {
