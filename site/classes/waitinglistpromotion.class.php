@@ -21,7 +21,26 @@ final class JemWaitingListPromotion
     public const MODE_AUTOMATIC = 'automatic';
     public const MODE_MANUAL = 'manual';
     public const STRATEGY_STRICT = 'strict';
+    /** @deprecated Kept for callers using the former fill strategy. All automatic promotions now respect queue order. */
     public const STRATEGY_FILL = 'fill';
+
+    /**
+     * A pending request has priority even when there are free places.
+     * Match automatic promotion eligibility and keep guest registrations in the queue.
+     */
+    public static function hasPriority($db, int $eventId): bool
+    {
+        $query = $db->getQuery(true)
+            ->select('1')
+            ->from($db->quoteName('#__jem_register') . ' AS q')
+            ->where('q.event = ' . $eventId)
+            ->where('q.status = 1 AND q.waiting = 1')
+            ->where("(q.uid IS NULL OR q.uid = 0 OR EXISTS (SELECT 1 FROM #__users AS u"
+                . " WHERE u.id = q.uid AND u.block = 0 AND TRIM(COALESCE(u.activation, '')) IN ('', '0')))");
+        $db->setQuery($query, 0, 1);
+
+        return (bool) $db->loadResult();
+    }
 
     /**
      * Resolve the event override, retaining the global policy for legacy events.
@@ -120,9 +139,8 @@ final class JemWaitingListPromotion
         }
 
         $jemsettings = JemHelper::config();
-        $strategy = ($jemsettings->waitinglist_strategy ?? self::STRATEGY_STRICT) === self::STRATEGY_FILL
-            ? self::STRATEGY_FILL
-            : self::STRATEGY_STRICT;
+        // Older sites may still store 'fill'. Only an explicit manual promotion can pass a group.
+        $strategy = self::STRATEGY_STRICT;
         $result->strategy = $mode === self::MODE_AUTOMATIC ? $strategy : self::MODE_MANUAL;
 
         $selectedIds = self::normaliseIds($options['registrationIds'] ?? array());
@@ -376,10 +394,7 @@ final class JemWaitingListPromotion
                         throw $error;
                     }
                     // No seat or history has been written for this candidate.
-                    if ($strategy === self::STRATEGY_STRICT) {
-                        break;
-                    }
-                    continue;
+                    break;
                 }
                 $promotedIds[] = (int) $before->id;
                 $usedPlaces += (int) $before->places;
@@ -451,7 +466,6 @@ final class JemWaitingListPromotion
     public static function selectForAvailablePlaces(array $registrations, $available, $strategy = self::STRATEGY_STRICT)
     {
         $available = max(0, (int) $available);
-        $strategy = $strategy === self::STRATEGY_FILL ? self::STRATEGY_FILL : self::STRATEGY_STRICT;
         $selected = array();
 
         foreach ($registrations as $registration) {
@@ -460,7 +474,7 @@ final class JemWaitingListPromotion
             if ($places <= $available) {
                 $selected[] = $registration;
                 $available -= $places;
-            } elseif ($strategy === self::STRATEGY_STRICT) {
+            } else {
                 // Preserve FIFO fairness: do not let a later registration
                 // overtake the first waiting request that cannot yet be met.
                 break;

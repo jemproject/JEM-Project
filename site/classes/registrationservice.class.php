@@ -12,6 +12,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
 require_once __DIR__ . '/registrationquantity.class.php';
+require_once __DIR__ . '/waitinglistpromotion.class.php';
 require_once __DIR__ . '/registrationrebooking.class.php';
 require_once __DIR__ . '/invitationpolicy.class.php';
 require_once __DIR__ . '/invitationschema.class.php';
@@ -230,6 +231,11 @@ final class JemRegistrationService
         }
         $oldStatus = is_object($before) ? JemRegistrationTransition::logicalStatus($before) : null;
         $newStatus = JemRegistrationTransition::logicalStatus($after);
+        if ($newStatus === JemRegistrationTransition::WAITING_LIST
+            && $oldStatus !== $newStatus && !empty($options['respectPlaces'])) {
+            // A rebooking joins the queue now, never at the date of a cancelled reservation.
+            $after->uregdate = gmdate('Y-m-d H:i:s');
+        }
         $hasCommercialLines = array_key_exists('commercialLines', $options);
         if (is_object($before) && self::isPricedRegistration($before) && !$hasCommercialLines) {
             if ((int) ($before->places ?? 0) !== (int) ($after->places ?? 0)) {
@@ -968,16 +974,20 @@ final class JemRegistrationService
             - ($before ? JemInvitationPolicy::allocation($before)['confirmed'] : 0);
         $requestedPlaces = max(1, (int) ($after->places ?? 1));
 
-        if ($usedPlaces + $requestedPlaces <= (int) $event->maxplaces) {
+        // Recheck the queue under the same event lock as capacity. Promotions use their own locked selection.
+        $confirmed = $this->keepsConfirmedBooking($before, $after);
+        $fits = $usedPlaces + $requestedPlaces <= (int) $event->maxplaces;
+        if ($confirmed && $requestedPlaces <= max(1, (int) $before->places)) {
             return $after;
         }
 
-        if ($this->keepsConfirmedBooking($before, $after)) {
-            // Existing overcapacity must not prevent retaining or reducing booked places.
-            if ($requestedPlaces <= max(1, (int) $before->places)) {
-                return $after;
-            }
+        if ($fits && (empty($event->waitinglist)
+            || (($after->invitation_kind ?? '') === 'reserved' && !empty($after->invitation_key))
+            || !JemWaitingListPromotion::hasPriority($this->db, (int) $after->event))) {
+            return $after;
+        }
 
+        if ($confirmed) {
             throw new RuntimeException(self::CHANGE_UNAVAILABLE);
         }
 

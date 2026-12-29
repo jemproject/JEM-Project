@@ -35,6 +35,10 @@ final class JemGuestBooking
             || JemAgeAccess::decorateEvent($event, $guest)->age_access_state !== JemAgeAccess::UNRESTRICTED) {
             throw new DomainException('COM_JEM_GUEST_CLOSED');
         }
+        // Guest bookings require immediate confirmation. Do not start a code request for a held place.
+        if (!empty($event->waitinglist) && JemWaitingListPromotion::hasPriority($this->db, $id)) {
+            throw new DomainException('COM_JEM_WAITINGLIST_PRIORITY');
+        }
         $event->guestPriced = in_array($event->pricing_mode, ['single', 'multiple', 'priced'], true);
         if ($event->guestPriced && !JemFeaturePolicy::current()->allows(JemFeaturePolicy::FEATURE_PRICING)) {
             throw new DomainException('COM_JEM_GUEST_CLOSED');

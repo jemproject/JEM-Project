@@ -333,14 +333,14 @@ final class WaitingListOwnerEligibilityTest extends TestCase
         yield 'unlimited automatic' => [null, [2], 6, 'strict', false, [1], [], 0];
         yield 'unlimited manual' => [null, [2], 6, 'strict', true, [1], [], 0];
         yield 'strict keeps earlier requests' => [10, [1, 2, 1], 1, 'strict', false, [1], [], 0];
-        yield 'fill skips oversized request' => [10, [1, 3, 1], 2, 'fill', false, [1, 3], [], 0];
+        yield 'legacy fill stops at oversized request' => [10, [1, 3, 1], 2, 'fill', false, [1], [], 0];
         yield 'strict stops at first request' => [10, [3, 1], 2, 'strict', false, [], [], 0];
         yield 'manual selection is atomic' => [10, [1, 2], 1, 'strict', true, [], [], 0];
         yield 'numeric quota insufficient' => [1, [2], 6, 'strict', false, [], [], 0];
-        yield 'numeric quota is shared' => [3, [2, 2, 1], 6, 'fill', false, [1, 3], [], 0];
+        yield 'numeric quota is shared' => [3, [2, 2, 1], 6, 'fill', false, [1], [], 0];
         yield 'zero quota' => [0, [1], 6, 'strict', false, [], [], 0];
         yield 'strict area capacity' => [10, [1, 1], 6, 'strict', false, [1], [1, 0], 0];
-        yield 'fill area capacity' => [10, [1, 1, 1], 6, 'fill', false, [1, 3], [1, 0, 1], 0];
+        yield 'legacy fill stops at unavailable area' => [10, [1, 1, 1], 6, 'fill', false, [1], [1, 0, 1], 0];
         yield 'manual area capacity is atomic' => [10, [1, 1], 6, 'strict', true, [], [1, 0], 0];
         yield 'confirmed quantity consumes quota' => [3, [2], 6, 'strict', false, [], [], 2];
         yield 'unlimited quota with confirmed quantity' => [null, [2], 6, 'strict', false, [1], [], 2];
@@ -595,7 +595,7 @@ final class WaitingListOwnerEligibilityTest extends TestCase
     public static function specialSeatQueueCases(): iterable
     {
         yield 'strict' => ['strict', []];
-        yield 'fill' => ['fill', [2]];
+        yield 'legacy fill' => ['fill', []];
     }
 
     /** @param string $strategy Queue policy. @param array $expected Promoted registrations. @return void */
@@ -668,6 +668,70 @@ final class WaitingListOwnerEligibilityTest extends TestCase
         self::assertSame(1, (int) $this->db->setQuery('SELECT quantity FROM #__jem_register_capacity_allocations WHERE register_id=2 ORDER BY registration_revision DESC')->loadResult());
         if (!$promoted) {
             self::assertStringContainsString('capacity area', $result->reason);
+        }
+    }
+
+    /** @return void A public request must join the queue even when a smaller party would fit. */
+    public function testNewRegistrationCannotPassAnEarlierParty(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/registrationservice.class.php';
+        $this->sql('CREATE TABLE #__jem_config (keyname VARCHAR(128) PRIMARY KEY, value TEXT)');
+        $this->sql("INSERT INTO #__jem_config VALUES ('registration_schema_ready','1')");
+        $this->sql('UPDATE #__jem_events SET maxplaces=7, reservedplaces=4, maxbookeduser=4 WHERE id=1');
+        $this->registration(1, 100, 4);
+        $this->sql("UPDATE #__jem_register SET uregdate='2020-01-01 00:00:00' WHERE id=1");
+        $row = ['event' => 1, 'uid' => 101, 'places' => 1, 'status' => 1, 'waiting' => 0];
+        $saved = (new JemRegistrationService($this->db))->save($row, [
+            'actorId' => 101, 'respectPlaces' => true, 'allowWaiting' => true,
+        ]);
+        self::assertSame(1, $this->waiting((int) $saved->after->id));
+        self::assertSame([], $this->promote()->promotedIds);
+        $this->sql('UPDATE #__jem_events SET reservedplaces=3 WHERE id=1');
+        self::assertSame([1], $this->promote()->promotedIds);
+        self::assertSame(1, $this->waiting((int) $saved->after->id));
+    }
+
+    /** @return void Inactive former owners must not hold an otherwise vacant event. */
+    public function testOnlyActiveWaitingRequestsHavePriority(): void
+    {
+        $this->registration(1, 100);
+        foreach (["block=1", "block=0, activation='pending'"] as $change) {
+            $this->sql("UPDATE #__users SET $change WHERE id=100");
+            self::assertFalse(JemWaitingListPromotion::hasPriority($this->db, 1));
+        }
+        $this->sql('DELETE FROM #__users WHERE id=100');
+        self::assertFalse(JemWaitingListPromotion::hasPriority($this->db, 1));
+        $this->sql('UPDATE #__jem_register SET uid=101, status=-1 WHERE id=1');
+        self::assertFalse(JemWaitingListPromotion::hasPriority($this->db, 1));
+    }
+
+    /** @return iterable<string,array> Explicit choices with three free places. */
+    public static function priorityCases(): iterable
+    {
+        yield 'one party of three' => [[2], [2]];
+        yield 'parties of two and one' => [[3, 4], [3, 4]];
+        yield 'four places do not fit' => [[1], []];
+        yield 'cannot overbook by combining requests' => [[2, 4], []];
+    }
+
+    #[DataProvider('priorityCases')]
+    public function testManualSelectionWhileAutomaticQueueIsBlocked(array $selection, array $expected): void
+    {
+        JemHelper::$strategy = 'fill';
+        $this->sql('UPDATE #__jem_events SET maxplaces=7, reservedplaces=4 WHERE id=1');
+        $this->sql('INSERT INTO #__users (id) VALUES (102),(103)');
+        foreach ([1 => 4, 2 => 3, 3 => 2, 4 => 1] as $id => $places) {
+            $this->registration($id, 99 + $id, $places);
+        }
+        self::assertTrue(JemWaitingListPromotion::hasPriority($this->db, 1));
+        self::assertFalse(JemWaitingListPromotion::hasPriority($this->db, 2));
+        $automatic = $this->promote(['mode' => 'automatic']);
+        self::assertTrue($automatic->success, $automatic->reason);
+        self::assertSame([], $automatic->promotedIds);
+        $manual = $this->promote(['mode' => 'manual', 'registrationIds' => $selection, 'actorId' => 100]);
+        self::assertSame($expected, $manual->promotedIds, $manual->reason);
+        foreach ([1, 2, 3, 4] as $id) {
+            self::assertSame(in_array($id, $expected, true) ? 0 : 1, $this->waiting($id));
         }
     }
 }

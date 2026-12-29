@@ -370,6 +370,9 @@ final class JemDeskSale
         }
         $used = (int) $this->db->setQuery('SELECT COALESCE(SUM(GREATEST(places,1)),0) FROM #__jem_register WHERE event='
             . (int) $event->id . ' AND status=1 AND waiting=0')->loadResult();
+        if (!empty($event->waitinglist) && JemWaitingListPromotion::hasPriority($this->db, (int) $event->id)) {
+            throw new DomainException('COM_JEM_WAITINGLIST_PRIORITY');
+        }
         if ($used + $quantity + max(0, (int) $event->reservedplaces) > (int) $event->maxplaces) {
             throw new DomainException('COM_JEM_SEATING_UNAVAILABLE');
         }

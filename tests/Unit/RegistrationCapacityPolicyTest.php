@@ -83,6 +83,26 @@ final class RegistrationCapacityPolicyTest extends TestCase
         self::assertSame(1, JemRegistrationTransition::logicalStatus($result));
     }
 
+    public function testWaitingGroupKeepsPriorityWhenAPlaceIsFree(): void
+    {
+        $db = new RegistrationCapacityDatabaseStub(3, true, 0, 2);
+        $db->queued = true;
+        foreach ([null, $this->registration(41, 1, -1)] as $before) {
+            $after = $this->apply($db, $before, $this->registration($before ? 41 : 0, 1));
+            self::assertSame(JemRegistrationTransition::WAITING_LIST, JemRegistrationTransition::logicalStatus($after));
+        }
+    }
+
+    public function testConfirmedPlacesCanBeReducedButNotIncreasedAheadOfQueue(): void
+    {
+        $db = new RegistrationCapacityDatabaseStub(6, true, 0, 0);
+        $db->queued = true;
+        $before = $this->registration(41, 2);
+        self::assertSame(0, (int) $this->apply($db, $before, $this->registration(41, 1))->waiting);
+        $this->expectExceptionMessage(JemRegistrationService::CHANGE_UNAVAILABLE);
+        $this->apply($db, $before, $this->registration(41, 3));
+    }
+
     /** @param RegistrationCapacityDatabaseStub $db Read-only fixture. @param object|null $before Stored row. @param object $after Proposed row. @param bool $respect Capacity policy. @return object Validated row. */
     private function apply(RegistrationCapacityDatabaseStub $db, ?object $before, object $after, bool $respect = true): object
     {
@@ -104,6 +124,7 @@ final class RegistrationCapacityPolicyTest extends TestCase
 final class RegistrationCapacityDatabaseStub
 {
     public string $lastCapacityQuery = '';
+    public bool $queued = false;
     private object $event;
     private int $usedPlaces;
     private ?RegistrationCapacityQueryStub $query = null;
@@ -140,6 +161,9 @@ final class RegistrationCapacityDatabaseStub
 
     public function loadResult(): int
     {
+        if (str_contains((string) $this->query, 'q.waiting = 1')) {
+            return (int) $this->queued;
+        }
         $this->lastCapacityQuery = (string) $this->query;
 
         return $this->usedPlaces;

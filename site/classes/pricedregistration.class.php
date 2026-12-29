@@ -80,7 +80,7 @@ final class JemPricedRegistrationService
     /**
      * Select waiting orders that fit event, pool and price inventories while
      * the caller owns the event/registration transaction. Manual selection is
-     * all-or-nothing; automatic selection honours strict/fill queue policy.
+     * all-or-nothing; automatic selection stops at the first request that cannot be met.
      */
     public function selectPromotableLocked(
         int $eventId,
@@ -187,10 +187,7 @@ final class JemPricedRegistrationService
                 if ($manual) {
                     return array();
                 }
-                if ($strategy === 'strict') {
-                    break;
-                }
-                continue;
+                break;
             }
 
             $selected[] = $candidate;

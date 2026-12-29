@@ -11,6 +11,7 @@ use Joomla\Database\DatabaseDriver;
 use Joomla\CMS\Language\Text;
 
 require_once __DIR__ . '/money.class.php';
+require_once __DIR__ . '/waitinglistpromotion.class.php';
 require_once __DIR__ . '/pricingcountry.class.php';
 require_once __DIR__ . '/taxpolicy.class.php';
 require_once __DIR__ . '/taxcalculation.class.php';
@@ -324,7 +325,7 @@ final class JemPricingQuoteService
 
         $now = $this->normaliseDateTime((string) ($this->clock)());
         $this->assertEventEligible($event, $context, $now);
-        $this->assertExcludedRegistration($eventId, $context, $lock);
+        $confirmedPlaces = $this->assertExcludedRegistration($eventId, $context, $lock);
 
         $selectionByPrice = $this->normaliseSelections($selections);
         $prices = $this->loadPrices($eventId, array_keys($selectionByPrice), $lock);
@@ -441,6 +442,12 @@ final class JemPricingQuoteService
                     'message' => 'A selected capacity pool would be exceeded.',
                 );
             }
+        }
+
+        if (!empty($event['waitinglist']) && $eventQuantity > $confirmedPlaces
+            && $context->invitationCredit() === 0 && JemWaitingListPromotion::hasPriority($this->db, $eventId)) {
+            $inventoryFailures[] = ['code' => 'waiting_queue', 'message' => 'The waiting list has priority.'];
+            $eventAvailable = 0;
         }
 
         $inventoryState = 'available';
@@ -828,14 +835,14 @@ final class JemPricingQuoteService
         int $eventId,
         JemPricingQuoteContext $context,
         bool $lock
-    ): void {
+    ): int {
         $registerId = $context->excludedRegisterId();
         if ($registerId < 1) {
-            return;
+            return 0;
         }
 
         $query = $this->db->getQuery(true)
-            ->select(array('event', 'uid'))
+            ->select(array('event', 'uid', 'status', 'waiting', 'places'))
             ->from($this->db->quoteName('#__jem_register'))
             ->where($this->db->quoteName('id') . ' = ' . $registerId);
         $this->db->setQuery((string) $query . ($lock ? ' FOR UPDATE' : ''));
@@ -848,6 +855,9 @@ final class JemPricingQuoteService
                 'The registration being replaced does not belong to this booking holder and event.'
             );
         }
+
+        return (int) $registration['status'] === 1 && empty($registration['waiting'])
+            ? max(1, (int) $registration['places']) : 0;
     }
 
     private function assertEligible(

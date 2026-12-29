@@ -86,7 +86,7 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
                     <dd><?php echo $this->item->maxbookeduser?></dd>
                 <?php endif; ?>
                 <dt class="register available-places hasTooltip" data-original-title="<?php echo Text::_('COM_JEM_AVAILABLE_PLACES'); ?>"><?php echo Text::_('COM_JEM_AVAILABLE_PLACES'); ?>:</dt>
-                <dd class="register available-places"><?php echo $availableplaces; ?></dd>
+                <dd class="register available-places"><?php echo !empty($this->waitingListPriority) && !$canManageRegistration ? 0 : $availableplaces; ?></dd>
             <?php endif; ?>
             <?php if ($waitinglist > 0) : ?>
                 <dt class="register waitinglist-places hasTooltip" data-original-title="<?php echo Text::_('COM_JEM_WAITING_PLACES'); ?>"><?php echo Text::_('COM_JEM_WAITING_PLACES'); ?>:</dt>
@@ -313,6 +313,9 @@ $registrationFooter = trim((string) $this->item->params->get('registration_foote
                 } elseif (!empty($this->ageRegistrationMessage) && empty($this->registration)) {
                     echo Text::_($this->ageRegistrationMessage);
                 } else {
+                    if (!empty($this->waitingListPriority) && $this->formhandler >= 2 && $this->allowRegistration) {
+                        echo '<p class="alert alert-info">' . Text::_('COM_JEM_WAITINGLIST_PRIORITY') . '</p>';
+                    }
                     switch ($this->formhandler) {
                         case 0:
                             echo Text::_('COM_JEM_TOO_LATE_UNREGISTER');

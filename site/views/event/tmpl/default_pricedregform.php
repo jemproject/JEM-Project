@@ -23,7 +23,7 @@ $canCancel = $hasReservation && ($status === 0 || $this->allowAnnulation);
 $canRebook = !$registration || ($status === -1 && empty($registration->invitation_key));
 $maximum = (int) $this->item->maxbookeduser;
 $atMaximum = $hasReservation && $maximum > 0 && $places >= $maximum;
-$canExtend = $status === 1 && empty($registration->waiting) && empty($registration->invitation_key)
+$canExtend = empty($this->waitingListPriority) && $status === 1 && empty($registration->waiting) && empty($registration->invitation_key)
     && !$atMaximum && !in_array((string) ($registration->payment_state ?? ''), ['paid', 'refund_pending'], true);
 
 $canDecline = !$registration && !empty($this->item->requestanswer) && $this->allowRegistration;

@@ -263,6 +263,22 @@ final class FrontendOrderTransactionTest extends TestCase
         $service->preview($event, $this->owner, ['prices' => [2 => 1]]);
     }
 
+    /** @return void A free seat cannot bypass an active waiting request at review or confirmation. */
+    public function testWaitingQueuePrecedesNewNumberedOrders(): void
+    {
+        $event = $this->orderFixture();
+        $this->db->setQuery("INSERT INTO #__users VALUES (99,0,'')")->execute();
+        $this->insert('register', ['event' => 7, 'uid' => 99, 'places' => 4, 'status' => 1,
+            'waiting' => 1, 'reference' => JemRegistrationIdentity::generateRegistrationReference()]);
+        $service = new JemFrontendOrder($this->db);
+        $review = $service->preview($event, $this->owner, ['prices' => [1 => 1]]);
+        self::assertSame('waiting_list', $review['quote']['inventory_state']);
+        self::assertContains('waiting_queue', $review['quote']['inventory_reasons']);
+        $result = $service->confirm($event, $this->owner, $review);
+        self::assertSame(1, (int) $result->after->waiting);
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_event_seats')->loadResult());
+    }
+
     /** @return void A confirmation cannot silently switch a reviewed order onto the waiting list. */
     public function testInventoryStateChangeRequiresAnotherReview(): void
     {

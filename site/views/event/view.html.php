@@ -113,6 +113,9 @@ class JemViewEvent extends JemView
             }
         }
 
+        $this->waitingListPriority = !empty($this->item->waitinglist) && (int) $this->item->maxplaces > 0
+            && JemWaitingListPromotion::hasPriority(Factory::getContainer()->get('DatabaseDriver'), (int) $this->item->id);
+
         // loop through attendees
         $registers_array = array();
         if($this->regs['all'])
