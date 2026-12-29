@@ -132,6 +132,8 @@ final class JemEmbedEndpointSecurityTest extends TestCase
         self::assertIsString($javascript);
         self::assertStringContainsString('template.content.textContent', $javascript);
         self::assertStringContainsString('escapeHTML(descriptionText)', $javascript);
+        self::assertStringContainsString('escapeHTML(event.event_status_label)', $javascript);
+        self::assertStringContainsString("event.event_status !== 'scheduled'", $javascript);
         self::assertStringContainsString("date_display_mode !== 'off'", $javascript);
         self::assertStringContainsString("time_display_mode !== 'off'", $javascript);
         self::assertStringContainsString('safeURL(dates.date_url)', $javascript);

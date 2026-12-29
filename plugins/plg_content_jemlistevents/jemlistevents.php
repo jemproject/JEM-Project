@@ -600,22 +600,25 @@ class PlgContentJemlistevents extends CMSPlugin
         $featured_class = isset($event->featured) && $event->featured ? ' jemlistevent-featured' : '';
         $html = '<tr class="listevent event' . ($n_event + 1) . $featured_class . '">';
 
+        // Keep the notice outside links, in the first visible cell even when the title is hidden.
+        $notice = JemOutput::eventStatusNotice($event);
+        $notice = $notice === '' ? '' : ' ' . $notice;
+        $cells = '';
         if ($parameters['title'] !== 'off') {
-            $html .= $this->generateTitleCell($event, $parameters, $linkdetails);
+            $cells .= $this->generateTitleCell($event, $parameters, $linkdetails, $notice);
         }
 
-        $html .= $this->generateDateCells($event, $parameters, $linkdate);
-        $html .= $this->generateVenueCell($event, $parameters, $linkvenue);
-        $html .= $this->generateCategoryCell($event, $parameters);
+        $cells .= $this->generateDateCells($event, $parameters, $linkdate, $cells === '' ? $notice : '');
+        $cells .= $this->generateVenueCell($event, $parameters, $linkvenue, $cells === '' ? $notice : '');
+        $cells .= $this->generateCategoryCell($event, $parameters, $cells === '' ? $notice : '');
 
-        $html .= '</tr>';
-        return $html;
+        return $html . $cells . '</tr>';
     }
 
     /**
      * Generate the title cell HTML.
      */
-    private function generateTitleCell(object $event, array $parameters, string $linkdetails): string
+    private function generateTitleCell(object $event, array $parameters, string $linkdetails, string $notice = ''): string
     {
         $html = '<td class="eventtitle" data-label="' . Text::_('COM_JEM_TITLE') . '">';
         if ($parameters['title'] === 'link') {
@@ -633,14 +636,14 @@ class PlgContentJemlistevents extends CMSPlugin
         if ($parameters['title'] === 'link') {
             $html .= '</a>';
         }
-        $html .= '</td>';
+        $html .= $notice . '</td>';
         return $html;
     }
 
     /**
      * Generate the date cells HTML.
      */
-    private function generateDateCells(object $event, array $parameters, string $linkdate): string
+    private function generateDateCells(object $event, array $parameters, string $linkdate, string $notice = ''): string
     {
         $html = '';
         if (($parameters['show_enddatetime'] === 'off') || ($parameters['show_date'] === 'off')) {
@@ -655,7 +658,8 @@ class PlgContentJemlistevents extends CMSPlugin
                         $html .= '</a>';
                     }
                 }
-                $html .= '</td>';
+                $html .= $notice . '</td>';
+                $notice = '';
             }
 
             if ($parameters['show_time'] !== 'off') {
@@ -666,7 +670,7 @@ class PlgContentJemlistevents extends CMSPlugin
                 if ($event->endtimes && ($parameters['show_enddatetime'] !== 'off')) {
                     $html .= ' - ' . JemOutput::formattime($event->endtimes, $parameters['time_format'], empty($parameters['time_format']));
                 }
-                $html .= '</td>';
+                $html .= $notice . '</td>';
             }
         } else {
             $params = [
@@ -683,7 +687,7 @@ class PlgContentJemlistevents extends CMSPlugin
 
             $html .= '<td class="eventdatetime" data-label="' . Text::_('COM_JEM_DATE') . '">';
             $html .= JemOutput::formatDateTime($params);
-            $html .= '</td>';
+            $html .= $notice . '</td>';
         }
         return $html;
     }
@@ -691,7 +695,7 @@ class PlgContentJemlistevents extends CMSPlugin
     /**
      * Generate the venue cell HTML.
      */
-    private function generateVenueCell(object $event, array $parameters, string $linkvenue): string
+    private function generateVenueCell(object $event, array $parameters, string $linkvenue, string $notice = ''): string
     {
         $html = '';
         if ($parameters['show_venue'] !== 'off') {
@@ -705,7 +709,7 @@ class PlgContentJemlistevents extends CMSPlugin
                     $html .= '</a>';
                 }
             }
-            $html .= '</td>';
+            $html .= $notice . '</td>';
         }
         return $html;
     }
@@ -713,7 +717,7 @@ class PlgContentJemlistevents extends CMSPlugin
     /**
      * Generate the category cell HTML.
      */
-    private function generateCategoryCell(object $event, array $parameters): string
+    private function generateCategoryCell(object $event, array $parameters, string $notice = ''): string
     {
         $html = '';
         if ($parameters['show_category'] !== 'off') {
@@ -722,7 +726,7 @@ class PlgContentJemlistevents extends CMSPlugin
             if ($event->categories) {
                 $html .= implode(", ", JemOutput::getCategoryList($event->categories, $catlink));
             }
-            $html .= '</td>';
+            $html .= $notice . '</td>';
         }
         return $html;
     }

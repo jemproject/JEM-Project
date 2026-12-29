@@ -17,6 +17,7 @@ use Joomla\CMS\MVC\Model\BaseDatabaseModel;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 
 $helper = JPATH_SITE . '/components/com_jem/helpers/helper.php';
@@ -63,7 +64,7 @@ class PlgContentJemembed extends CMSPlugin
     private const RATE_LIMIT_PER_IP = 60;
     private const RATE_LIMIT_PER_CREDENTIAL = 300;
     private const RESPONSE_CACHE_MINUTES = 1;
-    private const RESPONSE_CACHE_VERSION = 2;
+    private const RESPONSE_CACHE_VERSION = 3;
 
     /**
      * Constructor
@@ -255,6 +256,7 @@ class PlgContentJemembed extends CMSPlugin
                 }
                 
                 // Build the formatted event data
+                $status = JemOutput::getEventStatusPresentation($event);
                 $formattedEvent = [
                     'id' => $event->id,
                     'title' => [
@@ -266,6 +268,8 @@ class PlgContentJemembed extends CMSPlugin
                     'slug' => $event->slug,
                     'description' => JemEmbedRequestPolicy::truncateDescription($event->introtext),
                     'featured' => (bool)$event->featured,
+                    'event_status' => $status['status'],
+                    'event_status_label' => Text::_($status['label']),
                     'dates' => [
                         'start_date' => $event->dates,
                         'end_date' => $event->enddates,
@@ -454,7 +458,7 @@ class PlgContentJemembed extends CMSPlugin
         $contentLimit = JemEmbedRequestPolicy::MAX_DESCRIPTION_LENGTH + 1;
         $model->setState(
             'list.select',
-            'a.alias,a.article_id,a.attribs,a.created_by,a.dates,a.enddates,a.endtimes,a.featured,' .
+            'a.alias,a.article_id,a.attribs,a.created_by,a.dates,a.enddates,a.endtimes,a.event_status,a.featured,' .
             'a.id,LEFT(' . $db->quoteName('a.introtext') . ', ' . $contentLimit . ') AS ' .
             $db->quoteName('introtext') . ',LEFT(' . $db->quoteName('a.fulltext') . ', ' . $contentLimit . ') AS ' .
             $db->quoteName('fulltext') . ',a.locid,a.times,a.title'
