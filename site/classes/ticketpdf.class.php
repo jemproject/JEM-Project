@@ -53,7 +53,7 @@ final class JemTicketPdf
         }
         $t = static fn (string $key): string => $language->_($key);
         $title = $t($kind === 'order' ? 'COM_JEM_TK_ORDER_DOCUMENT' : 'COM_JEM_TK_ADMISSION_DOCUMENT');
-        $pdf = JemPdf::createDocument($title, 'P', $kind === 'order' ? 'A4' : 'A5');
+        $pdf = JemPdf::createDocument($title, 'P', $kind === 'order' ? 'A4' : 'A5', 'UTF-8', 'dejavusans');
         if (!$pdf) {
             throw new RuntimeException('COM_JEM_TK_PDF_UNAVAILABLE');
         }

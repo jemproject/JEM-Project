@@ -753,17 +753,17 @@ class JemPdfView
                 $date = self::htmlToPlainText(JemOutput::formatShortDateTime($row->dates ?? '', $row->times ?? '', $row->enddates ?? '', $row->endtimes ?? ''));
                 $meta = array();
                 if ($date !== '') {
-                    $meta[] = '&#9719; ' . htmlspecialchars($date, ENT_COMPAT, 'UTF-8');
+                    $meta[] = '<span>&#9719;</span> ' . htmlspecialchars($date, ENT_COMPAT, 'UTF-8');
                 }
                 if (!empty($row->city)) {
-                    $meta[] = '&#9638; ' . htmlspecialchars((string) $row->city, ENT_COMPAT, 'UTF-8');
+                    $meta[] = '<span>&#9638;</span> ' . htmlspecialchars((string) $row->city, ENT_COMPAT, 'UTF-8');
                 }
                 if (!empty($row->state)) {
-                    $meta[] = '&#9636; ' . htmlspecialchars((string) $row->state, ENT_COMPAT, 'UTF-8');
+                    $meta[] = '<span>&#9636;</span> ' . htmlspecialchars((string) $row->state, ENT_COMPAT, 'UTF-8');
                 }
                 $categories = self::buildPdfCategoryLinks((array) ($row->categories ?? array()));
                 if ($categories !== '') {
-                    $meta[] = '&#9670; ' . $categories;
+                    $meta[] = '<span>&#9670;</span> ' . $categories;
                 }
 
                 $html[] = '<div class="jem-pdf-event"><div>' . $eventTitle . self::buildPdfEventIndicators($row) . '</div>'
@@ -3338,27 +3338,27 @@ class JemPdfView
             $meta = array();
 
             if ($date !== '') {
-                $meta[] = '&#9719; ' . htmlspecialchars($date, ENT_COMPAT, 'UTF-8');
+                $meta[] = '<span>&#9719;</span> ' . htmlspecialchars($date, ENT_COMPAT, 'UTF-8');
             }
 
             if (!empty($event->venue)) {
                 $venue = (string) (self::buildPdfVenueLink($event)['html'] ?? '');
                 if ($venue !== '') {
-                    $meta[] = '&#9679; ' . $venue;
+                    $meta[] = '<span>&#9679;</span> ' . $venue;
                 }
             }
 
             if (!empty($event->city)) {
-                $meta[] = '&#9638; ' . htmlspecialchars((string) $event->city, ENT_COMPAT, 'UTF-8');
+                $meta[] = '<span>&#9638;</span> ' . htmlspecialchars((string) $event->city, ENT_COMPAT, 'UTF-8');
             }
 
             if (!empty($event->state)) {
-                $meta[] = '&#9636; ' . htmlspecialchars((string) $event->state, ENT_COMPAT, 'UTF-8');
+                $meta[] = '<span>&#9636;</span> ' . htmlspecialchars((string) $event->state, ENT_COMPAT, 'UTF-8');
             }
 
             $categories = self::buildPdfCategoryLinks((array) ($event->categories ?? array()));
             if ($categories !== '') {
-                $meta[] = '&#9670; ' . $categories;
+                $meta[] = '<span>&#9670;</span> ' . $categories;
             }
 
             $html[] = '<div class="jem-pdf-preview-event">'
@@ -3468,7 +3468,7 @@ class JemPdfView
             $meta = array();
 
             if ($date !== '') {
-                $meta[] = '&#9719; ' . htmlspecialchars($date, ENT_COMPAT, 'UTF-8');
+                $meta[] = '<span>&#9719;</span> ' . htmlspecialchars($date, ENT_COMPAT, 'UTF-8');
             }
 
             if (!empty($row->venue)) {
@@ -3478,21 +3478,21 @@ class JemPdfView
                     $venue = '<a href="' . htmlspecialchars(self::absoluteUrl(Route::_(JemHelperRoute::getVenueRoute($row->venueslug), false)), ENT_COMPAT, 'UTF-8') . '">' . $venue . '</a>';
                 }
 
-                $meta[] = '&#9679; ' . $venue;
+                $meta[] = '<span>&#9679;</span> ' . $venue;
             }
 
             if (!empty($row->city)) {
-                $meta[] = '&#9638; ' . htmlspecialchars((string) $row->city, ENT_COMPAT, 'UTF-8');
+                $meta[] = '<span>&#9638;</span> ' . htmlspecialchars((string) $row->city, ENT_COMPAT, 'UTF-8');
             }
 
             if (!empty($row->state)) {
-                $meta[] = '&#9636; ' . htmlspecialchars((string) $row->state, ENT_COMPAT, 'UTF-8');
+                $meta[] = '<span>&#9636;</span> ' . htmlspecialchars((string) $row->state, ENT_COMPAT, 'UTF-8');
             }
 
             $categories = self::buildPdfCategoryLinks((array) ($row->categories ?? array()));
 
             if ($categories !== '') {
-                $meta[] = '&#9670; ' . $categories;
+                $meta[] = '<span>&#9670;</span> ' . $categories;
             }
 
             $titleHtml = htmlspecialchars($eventTitle, ENT_COMPAT, 'UTF-8');
@@ -3871,20 +3871,7 @@ class JemPdfView
 
     private static function getPdfFontFamily($settings, string $key): string
     {
-        $font = strtolower((string) ($settings->{$key} ?? 'helvetica'));
-        $fonts = array(
-            'helvetica',
-            'times',
-            'courier',
-            'dejavusans',
-            'dejavuserif',
-            'dejavusansmono',
-            'freesans',
-            'freeserif',
-            'freemono',
-        );
-
-        return in_array($font, $fonts, true) ? $font : 'helvetica';
+        return isset($settings->{$key}) ? JemPdf::resolveFontFamily((string) $settings->{$key}) : 'helvetica';
     }
 
     private static function getPdfTitleFontSize($settings, float $scale = 1.0, int $min = 8, int $max = 40): int
