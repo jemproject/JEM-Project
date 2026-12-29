@@ -44,6 +44,9 @@ final class SeriesBookingTemplateTest extends TestCase
             'recurrence_type' => 2, 'recurrence_first_id' => 0, 'series_id' => 0, 'requestanswer' => 0,
         ]);
         $html = $view->render($layout);
+        self::assertSame($series, str_contains($html, '2099-04-06 15:00'));
+        self::assertSame($series, str_contains($html, '2099-04-20 15:00'));
+        self::assertSame($series, str_contains($html, 'name="series_revision" value="preview"'));
         self::assertSame($series, str_contains($html, 'COM_JEM_SERIES_BOOKING_SUSPENDED_NOTICE'));
         self::assertSame($series, str_contains($html, 'COM_JEM_SERIES_BOOKING_AGE_NOTICE'));
         self::assertSame($series && $single === 1, str_contains($html, 'id="jem_registration_series_1"'));

@@ -311,6 +311,43 @@ final class EventRegistrationStatusTest extends TestCase
         self::assertSame('10.00', $this->db->setQuery('SELECT grand_total FROM #__jem_register WHERE id=1')->loadResult());
     }
 
+    /** Admin series booking must not create registrations for inactive dates. */
+    public function testAdministratorAddsOnlyPublishedOccurrences(): void
+    {
+        require_once JEM_TEST_ROOT . '/tests/Support/event_registration_status_environment.php';
+        require_once JEM_TEST_ROOT . '/admin/models/attendee.php';
+        $this->sql("UPDATE #__jem_events SET dates='2099-04-06', recurrence_type=1, seriesbooking=1 WHERE id=1");
+        $original = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=1')->loadObject();
+        foreach ([2 => 1, 3 => 0, 4 => 2, 5 => -2, 6 => 1, 7 => 1, 8 => 1] as $id => $state) {
+            $event = clone $original;
+            $event->id = $id;
+            $event->recurrence_first_id = 1;
+            $event->published = $state;
+            $event->dates = sprintf('2099-04-%02d', 5 + $id);
+            if ($id === 6) {
+                $event->event_status = 'cancelled';
+            } elseif ($id === 7) {
+                $event->publish_up = '2098-01-01 00:00:00';
+            }
+            $this->db->insertObject('#__jem_events', $event);
+        }
+        $model = (new ReflectionClass(JemModelAttendee::class))->newInstanceWithoutConstructor();
+        $result = $model->store(['id' => 0, 'event' => 1, 'uid' => 100, 'status' => 1, 'seriesbooking' => 1, 'places' => 1]);
+        self::assertNotFalse($result, $model->getError());
+        self::assertSame([1, 2, 8], array_map('intval', $this->db->setQuery('SELECT event FROM #__jem_register ORDER BY event')->loadColumn()));
+    }
+
+    /** A direct write must recheck publication even after selection. */
+    public function testWriterRejectsUnpublishedOccurrence(): void
+    {
+        $this->sql('UPDATE #__jem_events SET published=0 WHERE id=1');
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('not published');
+        (new JemRegistrationService($this->db))->save((object) [
+            'event' => 1, 'uid' => 100, 'status' => 1, 'waiting' => 0, 'places' => 1,
+        ], ['respectPlaces' => true]);
+    }
+
     /**
      * @param array $options Promotion overrides.
      * @return object Production service response.

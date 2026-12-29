@@ -95,6 +95,10 @@ final class RegistrationCapacityTransactionTest extends TestCase
     /** @return void A later failure rolls back the earlier successful series occurrence and its history. */
     public function testSeriesRollbackAlsoRestoresEarlierOccurrence(): void
     {
+        // A live queue would block the first increase before the second date is checked.
+        $this->db->setQuery('CREATE TEMPORARY TABLE #__users (id INT PRIMARY KEY, block INT, activation VARCHAR(100))')->execute();
+        $this->db->setQuery("INSERT INTO #__users VALUES (17, 0, '')")->execute();
+        $this->db->setQuery('UPDATE #__jem_register SET status=-1, waiting=0 WHERE id=43')->execute();
         $this->db->setQuery('UPDATE #__jem_register SET places=5 WHERE id=52')->execute();
         $before = $this->snapshot();
         $rows = [(object) ['id' => 41, 'event' => 7, 'uid' => 15, 'places' => 2],

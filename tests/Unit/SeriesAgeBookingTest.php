@@ -189,7 +189,7 @@ final class SeriesAgeBookingTest extends TestCase
     /** @return iterable Other checks remain blocking rather than becoming partial success. */
     public static function blockingCases(): iterable
     {
-        foreach (['missing_dob', 'acl', 'unpublished', 'closed', 'missing_event', 'invitation', 'sql'] as $case) {
+        foreach (['missing_dob', 'acl', 'closed', 'missing_event', 'invitation', 'sql'] as $case) {
             yield $case => [$case];
         }
     }
@@ -202,8 +202,6 @@ final class SeriesAgeBookingTest extends TestCase
             $this->birthday(null);
         } elseif ($case === 'acl') {
             $this->db->events[11]->params = new CancellationValues(['access-view' => false]);
-        } elseif ($case === 'unpublished') {
-            $this->db->events[11]->published = 0;
         } elseif ($case === 'closed') {
             $this->db->events[11]->registration_open = false;
         } elseif ($case === 'missing_event') {

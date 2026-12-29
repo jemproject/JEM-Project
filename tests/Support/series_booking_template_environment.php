@@ -54,6 +54,12 @@ namespace {
         public function getModel($name): object
         {
             return new class {
+                /** @return array Two remaining dates after an unpublished occurrence was removed. */
+                public function getSeriesBookingPreview($event, array $owned): array
+                {
+                    return ['dates' => ['2099-04-06 15:00', '2099-04-20 15:00'], 'revision' => 'preview'];
+                }
+
                 /** @return array No owned reservations on any occurrence yet. */
                 public function getListRecurrenceEventsbyId(...$args): array
                 {

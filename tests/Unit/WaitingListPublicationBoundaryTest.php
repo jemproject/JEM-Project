@@ -61,11 +61,11 @@ final class WaitingListPublicationBoundaryTest extends TestCase
         yield 'publication ends now' => [['down_delta' => 0], false, 'event_not_published'];
         yield 'active window' => [['up_delta' => -3600, 'down_delta' => 3600], true, ''];
         yield 'legacy zero dates' => [['zero_dates' => true], true, ''];
-        yield 'unpublished manual' => [['published' => 0, 'mode' => 'manual'], true, ''];
-        yield 'archived manual' => [['published' => 2, 'mode' => 'manual'], true, ''];
-        yield 'trashed manual' => [['published' => -2, 'mode' => 'manual'], true, ''];
-        yield 'future publication manual' => [['up_delta' => 3600, 'mode' => 'manual'], true, ''];
-        yield 'expired publication manual' => [['down_delta' => -3600, 'mode' => 'manual'], true, ''];
+        yield 'unpublished manual' => [['published' => 0, 'mode' => 'manual'], false, 'event_not_published'];
+        yield 'archived manual' => [['published' => 2, 'mode' => 'manual'], false, 'event_not_published'];
+        yield 'trashed manual' => [['published' => -2, 'mode' => 'manual'], false, 'event_not_published'];
+        yield 'future publication manual' => [['up_delta' => 3600, 'mode' => 'manual'], false, 'event_not_published'];
+        yield 'expired publication manual' => [['down_delta' => -3600, 'mode' => 'manual'], false, 'event_not_published'];
         yield 'restricted access published' => [['access' => 3], true, ''];
         yield 'cancelled takes priority' => [['event_status' => 'cancelled', 'published' => 0], false, 'event_cancelled'];
         yield 'postponed takes priority' => [['event_status' => 'postponed', 'published' => 0], false, 'event_postponed'];
@@ -128,7 +128,8 @@ final class WaitingListPublicationBoundaryTest extends TestCase
             'mode' => $case['mode'] ?? 'automatic', 'registrationIds' => [2], 'actorId' => 100,
             'source' => !empty($case['release']) ? 'administrator.attendees.status' : 'administrator.event.save',
         ]);
-        self::assertTrue($result->success, $result->reason);
+        $manualRefusal = ($case['mode'] ?? 'automatic') === 'manual' && $reason === 'event_not_published';
+        self::assertSame(!$manualRefusal, $result->success, $result->reason);
         self::assertSame($reason, $result->reason);
         self::assertSame($promotes ? [2] : [], $result->promotedIds);
         self::assertSame($promotes ? 0 : 1, (int) $this->db->setQuery('SELECT waiting FROM #__jem_register WHERE id=2')->loadResult());

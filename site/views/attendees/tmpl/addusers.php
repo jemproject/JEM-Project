@@ -344,7 +344,7 @@ if (!function_exists('jem_addusers_account_status')) {
         <?php echo HTMLHelper::_('form.token'); ?>
     </form>
     <div class="jem_fright">
-        <button type="button" class="pointer btn btn-primary" onclick="if (window.parent) window.parent.<?php echo $this->escape($function);?>_newusers(checkList(document.adminForm), document.adminForm.boxchecked.value, document.adminForm.status.value, checkPlaces(document.adminForm), <?php echo $this->event->id; ?>, document.adminForm.seriesbooking.value);">
+        <button type="button" class="pointer btn btn-primary" onclick="if (window.parent) window.parent.<?php echo $this->escape($function);?>_newusers(checkList(document.adminForm), document.adminForm.boxchecked.value, document.adminForm.status.value, checkPlaces(document.adminForm), <?php echo $this->event->id; ?>, document.adminForm.seriesbooking.checked ? 'on' : '');">
             <?php echo Text::_('COM_JEM_SAVE'); ?>
         </button>
     </div>

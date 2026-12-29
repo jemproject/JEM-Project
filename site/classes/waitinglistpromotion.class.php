@@ -205,12 +205,9 @@ final class JemWaitingListPromotion
                 }
             }
 
-            // Automatic reconciliation follows the stored UTC publication window.
-            // Explicit manual corrections retain their existing permission and capacity checks.
-            if ($mode === self::MODE_AUTOMATIC
-                && JemRegistrationAccessPolicy::invitationEventMessage($event)
-                    === 'COM_JEM_INVITATION_PUBLISH_FIRST') {
-                $result->success = true;
+            // Promoting a waiting attendee also creates a confirmed place.
+            if (JemRegistrationAccessPolicy::reservationEventMessage($event) === 'COM_JEM_EVENT_REGISTRATION_UNPUBLISHED') {
+                $result->success = $mode === self::MODE_AUTOMATIC;
                 $result->skipped = true;
                 $result->reason = 'event_not_published';
                 self::loadAvailability($result);

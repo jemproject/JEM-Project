@@ -363,7 +363,7 @@ if (!function_exists('jem_addusers_account_status')) {
     </div>
 
     <div class="jem-row jem-justify-end">
-        <button type="button" class="pointer btn btn-primary" onclick="if (window.parent) window.parent.<?php echo $this->escape($function);?>_newusers(checkList(document.adminForm),document.adminForm.boxchecked.value,document.adminForm.status.value, checkPlaces(document.adminForm), <?php echo $this->event->id; ?>, document.adminForm.seriesbooking.value);">
+        <button type="button" class="pointer btn btn-primary" onclick="if (window.parent) window.parent.<?php echo $this->escape($function);?>_newusers(checkList(document.adminForm),document.adminForm.boxchecked.value,document.adminForm.status.value, checkPlaces(document.adminForm), <?php echo $this->event->id; ?>, document.adminForm.seriesbooking.checked ? 'on' : '');">
       <?php echo Text::_('COM_JEM_SAVE'); ?>
     </button>
     </div>

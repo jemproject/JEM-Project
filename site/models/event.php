@@ -702,7 +702,8 @@ class JemModelEvent extends ItemModel
      *
      * @param  int  The id of the event.
      * @param  int  The id of the parent event.
-     * @param  bool  $failOnQueryError  Propagate query failures before cancellation writes.
+     * @param  int|null  $status  ATTENDING selects candidate dates for a new series booking.
+     * @param  bool  $failOnQueryError  Propagate query failures before registration writes.
      * @return mixed  item data object on success, false on failure.
      */
     public function getListRecurrenceEventsbyId($id, $pk, $datetimeFrom, $iduser = null, $status = null, $failOnQueryError = false)
@@ -817,13 +818,29 @@ class JemModelEvent extends ItemModel
                 ' OR (a.start_utc IS NULL AND (a.dates > ' . $db->quote($dateFrom) .
                 ' OR (a.dates = ' . $db->quote($dateFrom) . ' AND (a.times IS NULL OR a.times >= ' . $db->quote($timeFrom) . ')))))'
             );
-            $query->order('a.dates ASC');
+            $booking = !$iduser && $status === JemRegistrationTransition::ATTENDING;
+            if ($booking) {
+                // Return only the dates needed for the preview and subsequent full validation.
+                $allowed = implode(',', array_map('intval', $levels)) ?: '0';
+                $query->clear('select')
+                    ->select('DISTINCT a.id, a.dates, a.times, a.event_status, a.published, a.publish_up, a.publish_down, a.access, a.parent_event_id, l.parent_venue_id')
+                    ->where('c.published = 1 AND c.access IN (' . $allowed . ')')
+                    ->where('(l.id IS NULL OR (l.published = 1 AND l.access IN (' . $allowed . ')))')
+                    ->where('(a.type_id IS NULL OR a.type_id = 0 OR (jt.id IS NOT NULL AND jt.access IN (' . $allowed . ')))');
+                if ($this->getState('filter.language')) {
+                    $query->where('a.language IN (' . $db->quote(Factory::getApplication()->getLanguage()->getTag()) . ',' . $db->quote('*') . ')');
+                }
+            }
+            $query->order('a.dates ASC, a.times ASC, a.id ASC');
 
             try
             {
                 $db->setQuery($query);
                 $data = $db->loadObjectList();
-
+                if ($booking) {
+                    // A partial series row must not replace the selected event in the item cache.
+                    return $data;
+                }
             }
             catch (RuntimeException $e)
             {
@@ -1337,6 +1354,80 @@ class JemModelEvent extends ItemModel
         return $included;
     }
 
+    /** Select visible dates for a new reservation. Owned cancellations use their own lookup. */
+    private function seriesBookingCandidates($event): array
+    {
+        if (!JemHelper::isEventPublishedNow($event) || !$event->params->get('access-view', false)) {
+            return [];
+        }
+
+        $rows = $this->getListRecurrenceEventsbyId(
+            $event->id,
+            $event->recurrence_first_id,
+            time(),
+            null,
+            JemRegistrationTransition::ATTENDING,
+            true
+        );
+        if (!is_array($rows)) {
+            throw new RuntimeException(Text::_('COM_JEM_ERROR_REGISTRATION'));
+        }
+
+        $user = JemFactory::getUser();
+        $levels = array_map('intval', $user->getAuthorisedViewLevels());
+        $dates = [];
+        foreach ($rows as $row) {
+            $id = (int) ($row->id ?? 0);
+            if ($id < 1) {
+                throw new RuntimeException(Text::_('COM_JEM_ERROR_REGISTRATION'));
+            }
+            if ((isset($row->published) && !JemHelper::isEventPublishedNow($row))
+                || (isset($row->access) && !in_array((int) $row->access, $levels, true))
+                || (!empty($row->parent_event_id) && !$this->canViewEventAncestors($row->parent_event_id, $user, $levels))
+                || (!empty($row->parent_venue_id) && !$this->canViewVenueAncestors($row->parent_venue_id, $user, $levels))) {
+                continue;
+            }
+            $dates[$id] = $row;
+        }
+
+        return array_values($dates);
+    }
+
+    /** The submitted preview is only a change detector. It never selects the events to reserve. */
+    private function seriesBookingSummary(array $events): array
+    {
+        $dates = [];
+        foreach ($events as $event) {
+            $dates[(int) $event->id] = trim(($event->dates ?? '') . ' ' . substr((string) ($event->times ?? ''), 0, 5));
+        }
+
+        return ['dates' => array_values($dates), 'revision' => hash('sha256', json_encode($dates))];
+    }
+
+    /** Show the dates a series response will add, separately from existing bookings. */
+    public function getSeriesBookingPreview($event, array $owned): array
+    {
+        try {
+            $events = $this->seriesBookingCandidates($event);
+            if (count($events) > 1) {
+                $age = $suspended = 0;
+                $events = $this->excludeSeriesAgeRestrictedEvents($events, (int) $event->id, JemFactory::getUser(), $age, $suspended);
+            }
+            $active = [];
+            foreach ($owned as $row) {
+                if (in_array(JemRegistrationTransition::logicalStatus($row), [JemRegistrationTransition::ATTENDING, JemRegistrationTransition::WAITING_LIST], true)) {
+                    $active[(int) $row->id] = true;
+                }
+            }
+            return $this->seriesBookingSummary(array_filter($events, static function ($row) use ($active, $event) {
+                return JemRegistrationAccessPolicy::eventStatusMessage($row) === ''
+                    && ((int) $row->id === (int) $event->id || !isset($active[(int) $row->id]));
+            }));
+        } catch (RuntimeException $exception) {
+            return ['dates' => [], 'revision' => 'unavailable'];
+        }
+    }
+
     /**
      * Reload every selected occurrence through getItem() so the current user's
      * publication, category, type, venue and view-level decisions are present.
@@ -1724,15 +1815,27 @@ class JemModelEvent extends ItemModel
             if(($event->seriesbooking && !$event->singlebooking) || ($event->singlebooking && $checkseries)) {
                 $isSeriesBooking = true;
                 try {
-                    $events = $this->getListRecurrenceEventsbyId(
-                        $event->id,
-                        $event->recurrence_first_id,
-                        time(),
-                        null,
-                        null,
-                        $status < 0
-                    );
+                    if ($status === JemRegistrationTransition::ATTENDING) {
+                        $events = $this->seriesBookingCandidates($event);
+                        if (!$events) {
+                            $this->setError(Text::_('COM_JEM_EVENT_REGISTRATION_CLOSED'));
+                            return false;
+                        }
+                    } else {
+                        $events = $this->getListRecurrenceEventsbyId(
+                            $event->id,
+                            $event->recurrence_first_id,
+                            time(),
+                            null,
+                            null,
+                            $status < 0
+                        );
+                    }
                 } catch (RuntimeException $e) {
+                    if ($status === JemRegistrationTransition::ATTENDING) {
+                        $this->setError(Text::_('COM_JEM_ERROR_REGISTRATION'));
+                        return false;
+                    }
                     if ($status >= 0) {
                         throw $e;
                     }
@@ -1854,6 +1957,13 @@ class JemModelEvent extends ItemModel
             $this->setError(Text::_($excludedSeriesEvents
                 ? 'COM_JEM_EVENT_REGISTRATION_CLOSED' : 'COM_JEM_REGISTRATION_NOT_FOUND'));
             return false;
+        }
+        if ($isSeriesBooking && $status === JemRegistrationTransition::ATTENDING) {
+            $preview = $app->input->getString('series_revision', '');
+            if ($preview !== '' && $preview !== $this->seriesBookingSummary($authorisedEvents)['revision']) {
+                $this->setError(Text::_('COM_JEM_SERIES_BOOKING_CHANGED'));
+                return false;
+            }
         }
         $events = $authorisedEvents;
 

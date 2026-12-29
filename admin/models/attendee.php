@@ -690,19 +690,25 @@ class JemModelAttendee extends BaseDatabaseModel
 
             // Get event
             $query = $db->getQuery(true);
-            $query->select(array('id','maxplaces','waitinglist','recurrence_first_id','recurrence_type','series_id','series_order','seriesbooking','singlebooking'));
+            $query->select(array('id','published','publish_up','publish_down','event_status','maxplaces','waitinglist','recurrence_first_id','recurrence_type','series_id','series_order','seriesbooking','singlebooking'));
             $query->from('#__jem_events');
             $query->where('id= '.$db->quote($eventid));
 
             $db->setQuery($query);
             $event = $db->loadObject();
 
+            $booking = (int) $row->status === JemRegistrationTransition::ATTENDING;
+            if ($booking && ($message = JemRegistrationAccessPolicy::reservationEventMessage($event)) !== '') {
+                $this->setError(Text::_($message));
+                return false;
+            }
+
             // If recurrence event, save series event
             $events = array();
             if($event->recurrence_type || !empty($event->series_id)){
                 // Retrieving seriesbooking
-                $seriesbooking = $data["seriesbooking"];
-                $singlebooking = $data["singlebooking"];
+                $seriesbooking = !empty($data['seriesbooking']);
+                $singlebooking = !empty($data['singlebooking']);
 
                 // If event has 'seriesbooking' active
                 if($event->seriesbooking && $seriesbooking && !$singlebooking){
@@ -714,7 +720,7 @@ class JemModelAttendee extends BaseDatabaseModel
 
                     // Get the all recurrence events of serie from now
                     $query = $db->getQuery(true);
-                    $query->select(array('id','recurrence_first_id','series_id','series_order','maxplaces','waitinglist','recurrence_type','seriesbooking','singlebooking'));
+                    $query->select(array('id','published','publish_up','publish_down','event_status','recurrence_first_id','series_id','series_order','maxplaces','waitinglist','recurrence_type','seriesbooking','singlebooking'));
                     $query->from('#__jem_events as a');
                     if (!empty($event->series_id)) {
                         $query->where('a.series_id = ' . (int) $event->series_id);
@@ -737,6 +743,10 @@ class JemModelAttendee extends BaseDatabaseModel
 
             $pendingRows = array();
             foreach ($events as $e) {
+
+                if ($booking && JemRegistrationAccessPolicy::reservationEventMessage($e) !== '') {
+                    continue;
+                }
 
                 // Check if user is registered to each series event
                 $query = $db->getQuery(true);
