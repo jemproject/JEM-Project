@@ -39,6 +39,11 @@ final class DangerousPhpFunctionsTest extends TestCase
             }
 
             $contents = $this->stripComments((string) file_get_contents($path));
+            if ($relative === 'site/classes/eventroutes.class.php') {
+                // Decode only the stored GPX payload, in strict mode, for parsing or download.
+                $contents = str_replace('base64_decode($row->original, true)', '', $contents, $decodes);
+                self::assertSame(2, $decodes);
+            }
 
             preg_match_all(
                 '/\b(eval|exec|shell_exec|system|passthru|proc_open|popen|unserialize|base64_decode)\s*\(/',

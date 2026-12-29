@@ -12,8 +12,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 
 $app = Factory::getApplication();
-$wa = $app->getDocument()->getWebAssetManager();
-$wa->registerAndUseStyle('com_jem.events-display', 'media/com_jem/css/events-display.css', ['version' => 'auto']);
+$wa = JemHelper::loadCss('events-display');
 $presentation = $this->eventPresentation;
 $switch = count($presentation['modes']) > 1 && !$app->input->getBool('print');
 $storage = '';

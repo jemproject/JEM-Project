@@ -78,6 +78,7 @@ final class DeletedObjectCleanupTest extends TestCase
             'jem_event_prices' => 'event_id INT',
             'jem_capacity_pools' => 'event_id INT',
             'jem_event_space_layouts' => 'event_id INT',
+            'jem_event_routes' => 'id INT PRIMARY KEY, event_id INT NOT NULL',
         ] as $table => $columns) {
             $this->sql('CREATE TABLE #__' . $table . ' (' . $columns . ') ENGINE=InnoDB');
         }
@@ -86,6 +87,7 @@ final class DeletedObjectCleanupTest extends TestCase
         $this->sql("INSERT INTO #__jem_links VALUES (1,1,'https://example.org/shared'),(2,2,'https://example.org/shared')");
         $this->sql('INSERT INTO #__jem_cats_event_relations VALUES (1,8),(2,8)');
         $this->sql('INSERT INTO #__jem_register VALUES (1),(2)');
+        $this->sql('INSERT INTO #__jem_event_routes VALUES (1,1),(2,1),(3,2)');
         $this->attach(1, 'event1');
         $this->attach(2, 'event2');
         $this->attach(3, 'venue1');
@@ -124,6 +126,8 @@ final class DeletedObjectCleanupTest extends TestCase
         self::assertSame(0, $this->rowCount('jem_attachments', "object='event1'"));
         self::assertSame(0, $this->rowCount('jem_links', 'event_id=1'));
         self::assertSame(1, $this->rowCount('jem_links', 'event_id=2'));
+        self::assertSame(0, $this->rowCount('jem_event_routes', 'event_id=1'));
+        self::assertSame(1, $this->rowCount('jem_event_routes', 'event_id=2'));
         self::assertFileDoesNotExist($this->root . '/files/event1/programme.pdf');
         self::assertFileExists($this->root . '/files/event2/programme.pdf');
         self::assertFileExists($this->root . '/files/venue1/programme.pdf');
@@ -157,11 +161,13 @@ final class DeletedObjectCleanupTest extends TestCase
     {
         $table = new JemTableEvent($this->db);
         self::assertTrue($table->publish([1], -2));
+        self::assertSame(2, $this->rowCount('jem_event_routes', 'event_id=1'));
         self::assertSame('parent', JemDeletedObjectCleanup::purge($this->db, 'event1'));
         self::assertSame([], JemDeletedObjectCleanup::preview($this->db)['entries']);
         self::assertFileExists($this->root . '/files/event1/programme.pdf');
         self::assertSame(1, $this->rowCount('jem_links', 'event_id=1'));
         self::assertTrue($table->publish([1], 1));
+        self::assertSame(2, $this->rowCount('jem_event_routes', 'event_id=1'));
     }
 
     /** @return iterable<string, array{bool}> Commit and rollback of an outer owner. */
@@ -186,12 +192,14 @@ final class DeletedObjectCleanupTest extends TestCase
         self::assertSame($commit ? 0 : 1, $this->rowCount('jem_attachments', "object='event1'"));
         self::assertSame($commit ? 0 : 1, $this->rowCount('jem_events', 'id=1'));
         self::assertSame($commit ? 0 : 1, $this->rowCount('jem_links', 'event_id=1'));
+        self::assertSame($commit ? 0 : 2, $this->rowCount('jem_event_routes', 'event_id=1'));
     }
 
     /** @return iterable<string, array{string}> Parent/relation SQL failure stages. */
     public static function deletionFailures(): iterable
     {
         yield 'parent' => ['jem_events'];
+        yield 'routes' => ['jem_event_routes'];
         yield 'relations' => ['jem_links'];
     }
 
@@ -202,6 +210,7 @@ final class DeletedObjectCleanupTest extends TestCase
         $this->db->failTable = $table;
         $event = new JemTableEvent($this->db);
         self::assertFalse($event->delete(1));
+        self::assertSame(2, $this->rowCount('jem_event_routes', 'event_id=1'));
         self::assertSame(1, $this->rowCount('jem_events', 'id=1'));
         self::assertSame(1, $this->rowCount('jem_links', 'event_id=1'));
         self::assertSame(1, $this->rowCount('jem_attachments', "object='event1'"));

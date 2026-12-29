@@ -4,9 +4,22 @@ declare(strict_types=1);
 
 namespace Joomla\CMS {
     class Factory {
+        public static function getContainer(): object
+        {
+            return new class {
+                public function get(string $name): object { return $this; }
+                public function setQuery(string $query): object { return $this; }
+                public function loadObjectList(): array { return []; }
+            };
+        }
+
         public static function getApplication(): object {
             return new class {
                 public object $input;
+                public function getLanguage(): object { return $this; }
+                public function getTag(): string { return 'en-GB'; }
+                public function isClient(string $client): bool { return $client === 'site'; }
+                public function getIdentity(): object { return (object) ['id' => 42]; }
                 public function __construct() { $this->input = new class { public function getInt($name): int { return $name === 'Itemid' ? 42 : 0; } }; }
                 public function get($name, $default = null) { return $name === 'offset' ? 'Europe/Madrid' : $default; }
             };
@@ -20,10 +33,12 @@ namespace Joomla\CMS\Language {
         public static function sprintf($key, ...$values): string { return sprintf(self::_($key), ...$values); }
     }
 }
+namespace Joomla\CMS\Uri { class Uri { public static function base($pathOnly = false): string { return ''; } } }
 namespace Joomla\CMS\Router { class Route { public static function _($url, $xhtml = true): string { return $url; } } }
-namespace Joomla\CMS\HTML { class HTMLHelper { public static function _($method, $date, ...$args): string { return $date; } } }
+namespace Joomla\CMS\HTML { class HTMLHelper { public static function _($method, $date = "", ...$args): string { return $date; } } }
 namespace {
     define('_JEXEC', 1);
+    define('JPATH_SITE', (string) getenv('JEM_TEST_JOOMLA_ROOT'));
     $source = dirname(__DIR__, 2);
     require $source . '/site/classes/registrationstatus.class.php';
     class JemOutput {

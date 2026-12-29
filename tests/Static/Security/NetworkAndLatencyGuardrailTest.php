@@ -68,6 +68,17 @@ final class NetworkAndLatencyGuardrailTest extends TestCase
             $relative = $this->relativePath($path);
             $contents = (string) file_get_contents($path);
 
+            if ($relative === 'media/js/routeeditor.js') {
+                // Only this local GPX preview is approved. A second request still needs review.
+                $contents = str_replace(
+                    "fetch(cfg.preview, {method:'POST', body:form, mode:'same-origin', credentials:'same-origin'})",
+                    '',
+                    $contents,
+                    $previews
+                );
+                self::assertSame(1, $previews);
+            }
+
             foreach ($patterns as $label => $pattern) {
                 if (preg_match($pattern, $contents) === 1) {
                     $key = $relative . ':' . $label;

@@ -37,6 +37,11 @@ final class DayLayoutInput
 
 final class DayLayoutServices
 {
+    public static function descriptionText(string $html): string
+    {
+        return trim(strip_tags($html));
+    }
+
 
     /** @param mixed $start Period start. @param mixed $end Period end. @return bool Use real navigation with no fixture bounds. */
     public static function isCalendarPeriodNavigable($start, $end = null): bool

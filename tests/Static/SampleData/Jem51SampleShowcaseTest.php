@@ -192,7 +192,10 @@ final class Jem51SampleShowcaseTest extends TestCase
             'attachment-event24-jem-university-lab-course-outline.txt',
         );
 
-        $missing = array_values(array_filter($required, static fn (string $entry): bool => $zip->locateName($entry) === false));
+        require_once JEM_TEST_ROOT . '/admin/classes/sampledatafiles.php';
+        $missing = array_values(array_filter($required, static fn (string $entry): bool =>
+            $zip->locateName(JemSampleDataFiles::MEDIA_COPIES[$entry] ?? $entry) === false
+        ));
         $structuredWebp = 0;
         $packagedThumbnails = array();
         for ($index = 0; $index < $zip->numFiles; ++$index) {
@@ -205,19 +208,15 @@ final class Jem51SampleShowcaseTest extends TestCase
             }
         }
 
-        $normaliseLineEndings = static fn (string $contents): string => str_replace(
-            array("\r\n", "\r"),
-            "\n",
-            $contents
-        );
-        self::assertSame(
-            $normaliseLineEndings($this->sql()),
-            $normaliseLineEndings((string) $zip->getFromName('sampledata.sql'))
-        );
+        self::assertFalse($zip->locateName('sampledata.sql'), 'The importer reads the standalone SQL file.');
+        foreach (JemSampleDataFiles::MEDIA_COPIES as $target => $source) {
+            self::assertFalse($zip->locateName($target), $target);
+            self::assertNotFalse($zip->locateName($source), $source);
+        }
         $zip->close();
 
         self::assertSame(array(), $missing, "sampledata.zip is missing showcase assets:\n" . implode("\n", $missing));
-        self::assertSame(19, $structuredWebp, 'The archive must include only the compact showcase originals.');
+        self::assertSame(18, $structuredWebp, 'The archive must include only the compact showcase originals.');
         self::assertSame(array(), $packagedThumbnails, 'JEM must generate Sample Data thumbnails after import.');
     }
 

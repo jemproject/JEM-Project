@@ -50,6 +50,7 @@ final class TicketAdmissionConsistencyTest extends TestCase
         require_once JEM_TEST_ROOT . '/site/classes/registrationservice.class.php';
         require_once JEM_TEST_ROOT . '/site/classes/ticketservice.class.php';
         // Execute the actual helper class without bootstrapping an installed site's components.
+        require_once JEM_TEST_ROOT . '/site/classes/eventschedule.class.php';
         $helper = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
         eval('use Joomla\\CMS\\Factory;' . substr($helper, strpos($helper, 'class JemHelper')));
         $this->db = new class (['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 't_']) extends Joomla\Database\Sqlite\SqliteDriver {

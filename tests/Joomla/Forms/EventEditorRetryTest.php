@@ -62,6 +62,7 @@ final class EventEditorRetryTest extends TestCase
             'attribs' => '{"registration_intro":"Hello","registration_footer":"End","show_ical":0}',
         ];
         $backend = false;
+        $new = false;
         $task = 'save';
         $jinput = new Input([]);
         $data = ['attribs' => ['show_title' => 1], 'registration_footer' => ''];
@@ -72,6 +73,7 @@ final class EventEditorRetryTest extends TestCase
         self::assertSame('Hello', $registrationIntro);
         self::assertSame('', $registrationFooter);
 
+        $new = true;
         $task = 'save2copy';
         $data = [];
         eval('use Joomla\\Registry\\Registry;' . $block);

@@ -2,6 +2,7 @@
 /** Render registration forms without changing a site or sending notifications. */
 declare(strict_types=1);
 define('_JEXEC', 1);
+define('JPATH_SITE', (string) getenv('JEM_TEST_JOOMLA_ROOT'));
 $source = dirname(__DIR__, 2);
 class RegistrationLayoutText {
     public static array $strings = [];
@@ -27,6 +28,10 @@ function Text($key): string { return RegistrationLayoutText::_($key); }
                     $dateUnregistationUntil = 1796475600, $cancellationDeadlineRendered = false;
                 public function getModel($name): object { return new class { public function getListRecurrenceEventsbyId(...$args): array { return []; } }; }
                 public function loadTemplate($name): string {
+                    // This probe tests registration form layout, independently of the SQL-backed order widget.
+                    if ($name === 'order') {
+                        return '<div class="jem-order"></div>';
+                    }
                     $base = $this->root . '/site/views/event/tmpl/';
                     return $this->render($base . (str_starts_with($this->layout, 'responsive/') ? 'responsive/' : '') . 'default_' . $name . '.php');
                 }
@@ -45,7 +50,7 @@ function Text($key): string { return RegistrationLayoutText::_($key); }
             $view->capacityRegistration = (object) ['enabled' => false, 'options' => []];
             if (!in_array($case, ['priced_new', 'classic_new', 'requested_no_answer', 'requested_no_answer_closed'], true)) {
                 $status = match ($case) { 'priced_waiting' => 2, 'priced_invited' => 0, 'priced_cancelled' => -1, default => 1 };
-                $view->registration = (object) ['id' => 101, 'status' => $status, 'places' => 4,
+                $view->registration = (object) ['id' => 101, 'uid' => 7, 'status' => $status, 'places' => 4,
                     'pricing_mode' => in_array($case, ['unpriced_priced_event', 'classic_existing', 'classic_areas'], true) ? 'classic' : 'multiple',
                     'comment' => '<script>bad()</script>'];
                 $view->isregistered = $status;

@@ -208,9 +208,17 @@ final class NotificationPersistenceJoomlaIntegrationTest extends JoomlaTestCase
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $service = new JemNotificationService($db);
-        $ids = array();
-
+        // The retention job examines the entire queue. Shadow it on this connection only.
+        $tables = ['#__jem_notifications', '#__jem_notifications_attempts'];
+        $temporary = [];
         try {
+            foreach ($tables as $table) {
+                $name = $db->quoteName($table);
+                $schema = $db->setQuery('SHOW CREATE TABLE ' . $name)->loadRow();
+                $db->setQuery(preg_replace('/^CREATE TABLE /', 'CREATE TEMPORARY TABLE ', $schema[1]))->execute();
+                $temporary[] = $name;
+            }
+            $ids = [];
             $base = array(
                 'notification_type' => 'integration_retention',
                 'recipient_type' => 'user',
@@ -245,15 +253,8 @@ final class NotificationPersistenceJoomlaIntegrationTest extends JoomlaTestCase
             self::assertNull($service->getById($sent->id));
             self::assertNotNull($service->getById($pending->id));
         } finally {
-            if ($ids) {
-                $idList = implode(',', array_map('intval', $ids));
-                $query = $db->getQuery(true)->delete($db->quoteName('#__jem_notifications_attempts'))
-                    ->where('notification_id IN (' . $idList . ')');
-                $db->setQuery($query)->execute();
-                $query = $db->getQuery(true)->delete($db->quoteName('#__jem_notifications'))
-                    ->where('id IN (' . $idList . ')')
-                    ->where($db->quoteName('source') . ' = ' . $db->quote('integration_retention'));
-                $db->setQuery($query)->execute();
+            foreach (array_reverse($temporary) as $name) {
+                $db->setQuery('DROP TEMPORARY TABLE IF EXISTS ' . $name)->execute();
             }
         }
     }

@@ -131,7 +131,9 @@ final class SeriesInvitationJoomlaTest extends JoomlaTestCase
     public function testNoCurrentDates(): void
     {
         $this->compose('initial');
-        $this->db->setQuery('UPDATE #__jem_events SET start_utc=UTC_TIMESTAMP(), end_utc=UTC_TIMESTAMP()+INTERVAL 1 HOUR')->execute();
+        // Joomla-timezone events derive their start from local dates, even with cached UTC values.
+        $this->db->setQuery("UPDATE #__jem_events SET dates='2001-01-01', times='10:00:00',"
+            . " start_utc='2001-01-01 10:00:00', end_utc='2001-01-01 11:00:00'")->execute();
         try {
             $this->service->respond($this->token, true);
             self::fail('All three sessions have started.');

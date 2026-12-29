@@ -136,7 +136,7 @@ final class BasicAdvancedPlaceholderTest extends TestCase
             'linkdet' => 0, 'linkloc' => 1, 'highlight_featured' => 1,
             'showiconcountry' => 0, 'featured' => 0, 'venue' => 'Example venue',
         ], $changes);
-        $params = new Registry($options);
+        $params = new Registry($options + ['formatdate' => 'Y-m-d', 'formattime' => 'H:i']);
         $list = [(object) [
             'featured' => $options['featured'], 'title' => 'Example event', 'venue' => $options['venue'],
             'link' => '/event/7', 'venueurl' => '/venue/2', 'dates' => '2026-11-02',

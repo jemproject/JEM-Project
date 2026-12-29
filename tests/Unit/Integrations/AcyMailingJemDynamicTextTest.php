@@ -132,9 +132,11 @@ namespace {
         }
     }
 
+    #[\PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses]
+    #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
     final class AcyMailingJemDynamicTextTest extends TestCase
     {
-        public static function setUpBeforeClass(): void
+        protected function setUp(): void
         {
             require_once JEM_TEST_ROOT.'/3rd/acymailing_jem/jem/plugin.php';
         }

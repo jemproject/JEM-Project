@@ -7,6 +7,9 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+
 require_once __DIR__ . '/eventrelationshipfilter.class.php';
 
 /**
@@ -45,7 +48,7 @@ final class JemEventslistMenuPolicy
     public static function layoutLabel(string $mode): string
     {
         $key = 'COM_JEM_EVENTSLIST_' . strtoupper(str_replace('-', '_', $mode));
-        $label = \Joomla\CMS\Language\Text::_($key);
+        $label = Text::_($key);
 
         return $label === $key ? ucwords(str_replace(['-', '_'], ' ', $mode)) : $label;
     }
@@ -61,7 +64,7 @@ final class JemEventslistMenuPolicy
         }
 
         if ($templates === null) {
-            $style = \Joomla\CMS\Factory::getApplication()->getTemplate(true);
+            $style = Factory::getApplication()->getTemplate(true);
             $templates = [];
             foreach ([$style->parent ?? '', $style->template] as $name) {
                 if ($name !== '') {

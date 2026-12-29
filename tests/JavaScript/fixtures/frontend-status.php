@@ -44,6 +44,7 @@ namespace Joomla\CMS\Uri {
 }
 namespace {
     define('_JEXEC', 1);
+    define('JPATH_SITE', (string) getenv('JEM_TEST_JOOMLA_ROOT'));
 
     final class StatusFixtureSettings
     {

@@ -8,6 +8,7 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
@@ -43,7 +44,7 @@ class JemImageFilenamePolicy
             ? str_replace('-', '', $date) . '-' : '';
         $title = is_string($event['title'] ?? null) ? $event['title'] : '';
         if (preg_match('/[^\\x00-\\x7F]/', $title)) {
-            $title = \Joomla\CMS\Filter\OutputFilter::stringURLSafe($title);
+            $title = OutputFilter::stringURLSafe($title);
         }
         $slug = strtolower(trim((string) preg_replace('/[^a-zA-Z0-9]+/', '-', $title), '-'));
         $suffix = $field === 'fulluserfile' ? '-full' : '-intro';

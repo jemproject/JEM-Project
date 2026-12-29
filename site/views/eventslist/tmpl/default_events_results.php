@@ -7,8 +7,10 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
+
 $presentation = $this->eventPresentation;
-if (\Joomla\CMS\Factory::getApplication()->input->getBool('print')) {
+if (Factory::getApplication()->input->getBool('print')) {
     $presentation['files'] = array_intersect_key($presentation['files'], [$presentation['default'] => true]);
 }
 $params = $this->params;

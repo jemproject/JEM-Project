@@ -26,6 +26,23 @@ final class AutomaticCleanupDriver extends Joomla\Database\Mysqli\MysqliDriver
 /** Execute the real plugin, Adapter and Indexer without booting the installed site's application. */
 final class AutomaticCleanupFinder extends plgFinderJEM
 {
+    /** @var int[] Links invalidated before the plugin requested a rebuild. */
+    public array $invalidated = [];
+
+    /** Exercise Joomla's state translation without the full text and taxonomy services. */
+    protected function reindex($id)
+    {
+        $url = $this->getUrl($id, $this->extension, $this->layout);
+        $link = $this->db->setQuery('SELECT state, access, md5sum FROM #__finder_links WHERE url = '
+            . $this->db->quote($url))->loadObject();
+        if ($link && (int) $link->state === 0 && (int) $link->access === 0 && $link->md5sum === '') {
+            $this->invalidated[] = (int) $id;
+        }
+
+        $state = $this->db->setQuery('SELECT published FROM #__jem_events WHERE id = ' . (int) $id)->loadResult();
+        $this->itemStateChange([$id], (int) $state);
+    }
+
     /** @param object $db Fixture driver. @return void */
     public function __construct($db)
     {

@@ -88,7 +88,7 @@ final class AutomaticCleanupTest extends TestCase
             'com_jem' => new Joomla\CMS\Component\ComponentRecord(['params' => '{}']),
         ]);
         foreach ([
-            'jem_events' => 'id INT PRIMARY KEY, title VARCHAR(255) DEFAULT \'Test\', published INT DEFAULT 1, dates DATE, enddates DATE, parent_event_id INT DEFAULT 0, recurrence_first_id INT DEFAULT 0, recurrence_number INT DEFAULT 0, recurrence_type INT DEFAULT 0, recurrence_limit_date DATE, recurrence_limit INT DEFAULT 0, recurrence_byday VARCHAR(40), recurrence_bylastday VARCHAR(40), recurrence_counter INT DEFAULT 0, capacity_mode VARCHAR(20) DEFAULT \'event\', venue_snapshot TEXT, maxplaces INT DEFAULT 20, waitinglist INT DEFAULT 0, minbookeduser INT DEFAULT 1, maxbookeduser INT DEFAULT 5, INDEX(parent_event_id)',
+            'jem_events' => 'id INT PRIMARY KEY, title VARCHAR(255) DEFAULT \'Test\', published INT DEFAULT 1, dates DATE, enddates DATE, parent_event_id INT DEFAULT 0, access INT DEFAULT 1, type_id INT DEFAULT 0, recurrence_first_id INT DEFAULT 0, recurrence_number INT DEFAULT 0, recurrence_type INT DEFAULT 0, recurrence_limit_date DATE, recurrence_limit INT DEFAULT 0, recurrence_byday VARCHAR(40), recurrence_bylastday VARCHAR(40), recurrence_counter INT DEFAULT 0, capacity_mode VARCHAR(20) DEFAULT \'event\', venue_snapshot TEXT, maxplaces INT DEFAULT 20, waitinglist INT DEFAULT 0, minbookeduser INT DEFAULT 1, maxbookeduser INT DEFAULT 5, INDEX(parent_event_id)',
             'jem_config' => 'keyname VARCHAR(100) PRIMARY KEY, value TEXT',
             'jem_attachments' => 'id INT PRIMARY KEY, object VARCHAR(255), file VARCHAR(255)',
             'jem_links' => 'id INT PRIMARY KEY, event_id INT, url VARCHAR(255)',
@@ -99,8 +99,9 @@ final class AutomaticCleanupTest extends TestCase
             'jem_event_prices' => 'event_id INT',
             'jem_capacity_pools' => 'event_id INT',
             'jem_event_space_layouts' => 'event_id INT',
+            'jem_event_routes' => 'id INT PRIMARY KEY, event_id INT NOT NULL',
             'jem_notifications' => 'event_id INT, notification_type VARCHAR(30), state VARCHAR(30), cancelled_at DATETIME, next_attempt_at DATETIME',
-            'finder_links' => 'link_id INT PRIMARY KEY, url VARCHAR(255), state INT',
+            'finder_links' => 'link_id INT PRIMARY KEY, url VARCHAR(255), state INT, access INT DEFAULT 1, md5sum VARCHAR(32)',
             'finder_terms' => 'term_id INT PRIMARY KEY, links INT',
             'finder_links_terms' => 'link_id INT, term_id INT',
             'finder_taxonomy_map' => 'link_id INT, node_id INT',
@@ -118,6 +119,7 @@ final class AutomaticCleanupTest extends TestCase
         $this->sql('INSERT INTO #__jem_categories VALUES (8,1,1)');
         $this->event(1, '2001-01-01');
         $this->event(2, '2099-12-01');
+        $this->sql('INSERT INTO #__jem_event_routes VALUES (1,1),(2,1),(3,2)');
         $this->sql('INSERT INTO #__jem_register (id,event) VALUES (1,1),(2,2)');
         Factory::$application->finder = new AutomaticCleanupFinder($this->db);
         foreach (['onFinderAfterDelete', 'onFinderChangeState'] as $name) {
@@ -155,7 +157,7 @@ final class AutomaticCleanupTest extends TestCase
         $this->sql("INSERT INTO #__jem_events (id,dates,parent_event_id) VALUES ($id,'$date',$parent)");
         $this->sql("INSERT INTO #__jem_cats_event_relations VALUES ($id,8)");
         $this->sql("INSERT INTO #__jem_links VALUES ($id,$id,'https://example.org/shared')");
-        $this->sql("INSERT INTO #__finder_links VALUES ($id,'index.php?option=com_jem&view=event&id=$id',1)");
+        $this->sql("INSERT INTO #__finder_links (link_id, url, state) VALUES ($id,'index.php?option=com_jem&view=event&id=$id',1)");
         $this->sql("INSERT INTO #__jem_attachments VALUES ($id,'event$id','test.pdf')");
         mkdir($this->root . '/files/event' . $id, 0777, true);
         file_put_contents($this->root . '/files/event' . $id . '/test.pdf', 'Test');
@@ -165,6 +167,7 @@ final class AutomaticCleanupTest extends TestCase
     public function testDailyDeleteUsesTablesAndRealFinder(): void
     {
         JemHelper::cleanup();
+        self::assertSame([3], array_map('intval', $this->db->setQuery('SELECT id FROM #__jem_event_routes')->loadColumn()));
         self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'), implode('; ', JemLog::$messages));
         foreach (['finder_links' => 'link_id', 'jem_links' => 'event_id', 'jem_cats_event_relations' => 'itemid', 'jem_register' => 'event'] as $table => $column) {
             self::assertSame([2], array_map('intval', $this->db->setQuery('SELECT ' . $column . ' FROM #__' . $table)->loadColumn()));
@@ -190,6 +193,8 @@ final class AutomaticCleanupTest extends TestCase
         $this->sql("UPDATE #__jem_config SET value='$mode' WHERE keyname='oldevent'");
         JemHelper::cleanup();
         self::assertSame($state, (int) $this->value('SELECT published FROM #__jem_events WHERE id=1'));
+        self::assertSame(2, (int) $this->value('SELECT COUNT(*) FROM #__jem_event_routes WHERE event_id=1'));
+        self::assertSame([1], Factory::$application->finder->invalidated);
         self::assertSame($finderState, (int) $this->value('SELECT state FROM #__finder_links WHERE link_id=1'));
         self::assertSame(1, (int) $this->value('SELECT state FROM #__finder_links WHERE link_id=2'));
         self::assertFileExists($this->root . '/files/event1/test.pdf');
@@ -202,6 +207,7 @@ final class AutomaticCleanupTest extends TestCase
     {
         $this->db->failSql = 'DELETE FROM `#__jem_links`';
         JemHelper::cleanup();
+        self::assertSame(3, (int) $this->value('SELECT COUNT(*) FROM #__jem_event_routes'));
         self::assertSame(2, (int) $this->value('SELECT COUNT(*) FROM #__jem_events'));
         self::assertSame(2, (int) $this->value('SELECT COUNT(*) FROM #__jem_cats_event_relations'));
         self::assertSame(2, (int) $this->value('SELECT COUNT(*) FROM #__jem_register'));

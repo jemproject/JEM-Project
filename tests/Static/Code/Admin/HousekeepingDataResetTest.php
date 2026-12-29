@@ -19,6 +19,7 @@ final class HousekeepingDataResetTest extends TestCase
             'event_prices',
             'capacity_pools',
             'event_space_layouts',
+            'event_routes',
             'venue_capacity_areas',
             'venue_profile_spaces',
             'venue_layouts',

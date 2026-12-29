@@ -54,6 +54,8 @@ final class CalendarNavigationTest extends TestCase
     }
 
     /** @return void Weeks/annual periods may overlap a boundary, but disjoint or malformed dates cannot. */
+    #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+    #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
     public function testPeriodIntersectionAndDisabledDestinations(): void
     {
         $range = ['start' => '2026-11-01', 'end' => '2026-11-30'];

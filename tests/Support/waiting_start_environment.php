@@ -155,8 +155,9 @@ namespace {
 
     // Execute the current date/time helpers, including their actual venue lookup and UTC precedence.
     $source = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
+    require_once JEM_TEST_ROOT . '/site/classes/eventschedule.class.php';
     $methods = [];
-    foreach (['getEventRegistrationWindowState', 'getEventStartTimestamp', 'getUtcTimestamp', 'getEventTimeZoneName', 'isValidTimeZone', 'getJoomlaTimeZoneName'] as $name) {
+    foreach (['getEventRegistrationWindowState', 'getEventStartTimestamp', 'isValidDate', 'setEventUtcDates', 'getUtcTimestamp', 'getEventTimeZoneName', 'isValidTimeZone', 'getJoomlaTimeZoneName'] as $name) {
         $methods[] = waitingStartSourceMethod($source, $name);
     }
     eval('use Joomla\\CMS\\Factory; class JemHelper { public static $settings; public static function config() { return self::$settings; }'

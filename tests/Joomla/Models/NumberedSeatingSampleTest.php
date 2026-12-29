@@ -85,12 +85,14 @@ final class NumberedSeatingSampleTest extends TestCase
                 self::assertCount(31, array_filter($central['seats'], static fn ($seat) => $seat['state'] === 'reserved' && !$seat['selectable']));
             }
             // Sample import must preserve remapped drawing keys and local media paths.
+            require_once JEM_TEST_ROOT . '/admin/classes/sampledatafiles.php';
             $archive = new ZipArchive();
             self::assertTrue($archive->open(JEM_TEST_ROOT . '/admin/assets/sampledata.zip'));
             foreach ($snapshot['seating']['plans'] as $plan) {
                 $geometry = json_decode($db->setQuery('SELECT geometry FROM #__jem_seat_plans WHERE id=' . (int) $plan['plan_id'])->loadResult(), true);
                 foreach ($geometry['areas'] as $code => $drawing) {
-                    self::assertNotFalse($archive->locateName($drawing['background']));
+                    $background = $drawing['background'];
+                    self::assertNotFalse($archive->locateName(JemSampleDataFiles::MEDIA_COPIES[$background] ?? $background));
                     $keys = $db->setQuery('SELECT seat_key FROM #__jem_seat_plan_seats WHERE plan_id=' . (int) $plan['plan_id']
                         . ' AND area_code=' . $db->quote($code))->loadColumn();
                     $positions = $db->setQuery('SELECT seat_key AS `key`, row_label AS `row`, seat_label AS label, position_x AS x, position_y AS y, seat_size AS size, seat_type AS type, disabled, counts_capacity FROM #__jem_seat_plan_seats WHERE plan_id=' . (int) $plan['plan_id'] . ' AND area_code=' . $db->quote($code))->loadAssocList();

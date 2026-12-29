@@ -8,6 +8,15 @@ $layout = $argv[2] ?? 'standard';
 if (!in_array($view, ['calendar', 'weekcal'], true) || !in_array($layout, ['standard', 'responsive'], true)) {
     throw new RuntimeException('Unexpected calendar fixture');
 }
+final class JemOutput
+{
+    /** No status decoration on the synthetic calendar event. */
+    public static function moduleEventStatusBadge(object $event): string
+    {
+        return '';
+    }
+}
+
 final class CalendarCardHtml
 {
     /** @return string Ignore tooltip asset registration. */

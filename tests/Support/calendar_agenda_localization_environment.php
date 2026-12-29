@@ -36,6 +36,11 @@ eval('use Joomla\CMS\Factory; class JemAgendaTypeOutput {'
 
 final class JemOutput extends JemAgendaTypeOutput
 {
+    public static function descriptionText(string $html): string
+    {
+        return trim(strip_tags($html));
+    }
+
     /** @param object $event Row. @return string No indicator in the localization fixture. */
     public static function eventStatusLabel($event): string { return ''; }
 

@@ -2,24 +2,6 @@
 (() => {
     'use strict';
     const tools = window.JemRoutePoints;
-    let leaflet;
-    function loadMap(base) {
-        if (window.L) return Promise.resolve(window.L);
-        if (!leaflet) {
-            leaflet = new Promise((resolve, reject) => {
-                const css = document.createElement('link');
-                css.rel = 'stylesheet';
-                css.href = base + 'css/leaflet.css';
-                const js = document.createElement('script');
-                js.src = base + 'js/leaflet.js';
-                js.onload = () => resolve(window.L);
-                js.onerror = reject;
-                document.head.append(css, js);
-            });
-        }
-        return leaflet;
-    }
-
     document.querySelectorAll('[data-route-editor]').forEach(root => {
         const cfg = JSON.parse(root.dataset.routeEditor);
         const words = cfg.words;
@@ -536,7 +518,7 @@
                 form.append(cfg.token, '1');
                 form.append('event_id', cfg.event);
                 Object.entries(extra).forEach(([k,v]) => form.append(k,v));
-                const response = await fetch(cfg.preview, {method:'POST', body:form, credentials:'same-origin'});
+                const response = await fetch(cfg.preview, {method:'POST', body:form, mode:'same-origin', credentials:'same-origin'});
                 if (!response.ok) throw Error();
                 return response;
             }
@@ -558,7 +540,8 @@
                 file.disabled = edit.disabled = true;
                 feedback.textContent = words.LOADING;
                 try {
-                    L = await loadMap(cfg.assets);
+                    L = window.L;
+                    if (!L) throw Error();
                     const source = data.library || data.id;
                     let geometry;
                     if (track || (!map && source)) {

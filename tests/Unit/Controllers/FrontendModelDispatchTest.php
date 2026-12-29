@@ -13,10 +13,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /** Exercise the complete production display method, including model-to-view wiring. */
+#[\PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses]
+#[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
 final class FrontendModelDispatchTest extends TestCase
 {
     /** @return void Load the real controller against isolated Joomla services. */
-    public static function setUpBeforeClass(): void
+    protected function setUp(): void
     {
         require_once JEM_TEST_ROOT . '/tests/Support/frontend_dispatch_environment.php';
         class_alias(Factory::class, 'Joomla\\CMS\\Factory');

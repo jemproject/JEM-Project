@@ -217,6 +217,21 @@ final class SampleDataSafetyIntegrationTest extends TestCase
             . " VALUES ('Existing cinema','cinema',1,62,'Preserve this type'), ('Music category','music',2,62,'Different entity')")->execute();
         $cinemaId = (int) $this->scalar("SELECT id FROM #__jem_types WHERE alias='cinema' AND entity=1");
         self::assertTrue($this->model->loadData(), implode('\n', JemHelper::$logs));
+        $layout = $this->directory . '/images/jem/venues/14/spaces/6/layouts/7/';
+        foreach ([5, 6, 7] as $area) {
+            self::assertFileEquals(
+                $layout . 'layout/jem-plan-merida-overview.png',
+                $layout . 'areas/' . $area . '/jem-plan-merida.png'
+            );
+        }
+        self::assertFileEquals(
+            $this->directory . '/images/jem/venues/8/profiles/1/sample-profile-capacity.webp',
+            $this->directory . '/images/jem/venues/9/profiles/2/sample-profile-capacity.webp'
+        );
+        self::assertFileEquals(
+            $this->directory . '/private/attachments/event1/dj-night-technical-rider.pdf',
+            $this->directory . '/private/attachments/venue1/douala-house-rules.pdf'
+        );
         $clubTariffs = $this->db->setQuery(
             "SELECT p.code FROM #__jem_event_prices AS p"
             . " JOIN #__usergroups AS g ON g.id = p.user_group_id"

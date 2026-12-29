@@ -9,6 +9,18 @@ defined('_JEXEC') or die;
 /** Compensating filesystem journal: never overwrite or remove pre-existing files. */
 final class JemSampleDataFiles
 {
+    private const MERIDA_LAYOUT = 'images/jem/venues/14/spaces/6/layouts/7/';
+    private const MERIDA_PLAN = self::MERIDA_LAYOUT . 'layout/jem-plan-merida-overview.png';
+
+    /** Paths in the extracted demo that share one original in the archive. */
+    public const MEDIA_COPIES = [
+        self::MERIDA_LAYOUT . 'areas/5/jem-plan-merida.png' => self::MERIDA_PLAN,
+        self::MERIDA_LAYOUT . 'areas/6/jem-plan-merida.png' => self::MERIDA_PLAN,
+        self::MERIDA_LAYOUT . 'areas/7/jem-plan-merida.png' => self::MERIDA_PLAN,
+        'images/jem/venues/9/profiles/2/sample-profile-capacity.webp' => 'images/jem/venues/8/profiles/1/sample-profile-capacity.webp',
+        'attachment-venue1-douala-house-rules.pdf' => 'attachment-event1-dj-night-technical-rider.pdf',
+    ];
+
     private array $files = array();
     private array $directories = array();
     private array $roots;

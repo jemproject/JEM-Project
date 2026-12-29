@@ -633,6 +633,12 @@ class JemModelSampledata extends BaseDatabaseModel
             return false;
         }
 
+        // Restore independent files in the temporary tree before listing attachments or generating thumbnails.
+        $extracted = new JemSampleDataFiles([$extractdir]);
+        foreach (JemSampleDataFiles::MEDIA_COPIES as $target => $source) {
+            $extracted->copy($extractdir . '/' . $source, $extractdir . '/' . $target);
+        }
+
         // return the files found in the extract folder and also folder name
         $files = array();
 

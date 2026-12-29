@@ -58,10 +58,11 @@ try {
     for (const layout of ['default_regform.php', 'responsive/default_regform.php']) {
         for (const scenario of ['priced_existing', 'priced_areas', 'priced_series']) {
             await navigate(origin + '/fixture/' + encodeURIComponent(layout + '/' + scenario));
-            check(await evaluate('document.querySelector("#cancelplaces").type'), 'hidden');
+            check(await evaluate('document.querySelector("#cancelplaces").type'), 'text');
+            check(await evaluate('document.querySelector("#cancelplaces").readOnly'), true);
             check(await evaluate('document.querySelector("#cancelplaces").value'), '4');
             check(await evaluate('document.querySelectorAll("[data-cancel-area]").length'), 0);
-            check(await evaluate('document.querySelector("#jem_send_attend").textContent.trim()'), 'Cancel my entire reservation');
+            check(await evaluate('document.querySelector("#jem_send_attend").textContent.trim()'), 'Review cancellation');
             if (scenario === 'priced_series') await evaluate('document.querySelector("[name=reg_check_series]").click()');
             const saved = posted.length, reviewed = previews.length;
             await evaluate('document.querySelector("#jem_send_attend").click()');

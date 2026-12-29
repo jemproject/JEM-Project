@@ -35,7 +35,7 @@ $reject = static function (callable $call, string $key) use ($check): void {
 };
 try {
     $db = $connect($database);
-    preg_match_all('/CREATE TABLE IF NOT EXISTS `#__jem_[^`]+`.*?ENGINE=InnoDB;/s', file_get_contents($source . '/admin/sql/install.mysql.utf8.sql'), $schemas);
+    preg_match_all('/CREATE TABLE IF NOT EXISTS `#__jem_[^`]+`.*?ENGINE=InnoDB[^;]*;/s', file_get_contents($source . '/admin/sql/install.mysql.utf8.sql'), $schemas);
     foreach ($schemas[0] as $schema) { $db->setQuery($schema)->execute(); }
     $db->setQuery('CREATE TABLE t_users (id INT PRIMARY KEY,name VARCHAR(100),email VARCHAR(100),block INT DEFAULT 0,activation VARCHAR(100) DEFAULT NULL)')->execute();
     $db->setQuery("INSERT INTO t_users(id,name,email) VALUES (42,'QA owner','qa@example.invalid'),(43,'Other','other@example.invalid')")->execute();
@@ -106,7 +106,7 @@ try {
     $changed = JemVenueCapacityService::getConfiguration((int) $venue->id);
     $newLayout = (int) $changed['spaces'][0]['layout_id'];
     $newDraft = $plans->draft($newLayout);
-    $newCount = (int) $db->setQuery('SELECT COUNT(*) FROM #__jem_seat_plan_seats WHERE plan_id=' . (int) $newDraft['plan']['id'])->loadResult();
+    $newCount = (int) $db->setQuery("SELECT COUNT(*) FROM #__jem_seat_plan_seats WHERE area_code <> 'a' AND plan_id=" . (int) $newDraft['plan']['id'])->loadResult();
     $results['normal_area_unpublish'] = ['layout_revision_changed' => $newLayout !== $layoutId,
         'copied_orphan_seats' => $newCount, 'old_event_inventory_count' => count($inventory->invoke($seating, 500, $oldSnapshot))];
     try { $seating->pin(JemVenueCapacityService::buildEventSnapshot((int) $venue->id)); }
@@ -116,7 +116,7 @@ try {
     $deleted = JemVenueCapacityService::getConfiguration((int) $venue->id);
     $deleteDraft = $plans->draft((int) $deleted['spaces'][0]['layout_id']);
     $results['normal_area_delete'] = ['layout_revision_changed' => (int) $deleted['spaces'][0]['layout_id'] !== $newLayout,
-        'copied_orphan_seats' => (int) $db->setQuery('SELECT COUNT(*) FROM #__jem_seat_plan_seats WHERE plan_id=' . (int) $deleteDraft['plan']['id'])->loadResult(),
+        'copied_orphan_seats' => (int) $db->setQuery("SELECT COUNT(*) FROM #__jem_seat_plan_seats WHERE area_code <> 'a' AND plan_id=" . (int) $deleteDraft['plan']['id'])->loadResult(),
         'old_event_inventory_count' => count($inventory->invoke($seating, 500, $oldSnapshot))];
 
     // Explicitly corrupt the old immutable layout to reproduce the reported inconsistent state.

@@ -280,7 +280,8 @@ final class CategoryCustomFieldsContractsTest extends TestCase
 
         self::assertStringContainsString("'com_jem.event' => Text::_('COM_JEM_EVENTS')", $helper);
         self::assertStringContainsString("'com_jem.venue' => Text::_('COM_JEM_VENUES')", $helper);
-        self::assertStringContainsString("array('event', 'venue')", $helper);
+        self::assertStringContainsString("'event', 'editevent' => 'event'", $helper);
+        self::assertStringContainsString("'venue', 'editvenue' => 'venue'", $helper);
         self::assertStringContainsString('class JemEventCategories extends JemFieldsCategories', $categoryHelper);
         self::assertStringContainsString('class JemVenueCategories extends JemFieldsCategories', $categoryHelper);
         self::assertStringContainsString('implements CategoryInterface', $categoryHelper);

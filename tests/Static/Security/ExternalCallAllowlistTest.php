@@ -87,6 +87,14 @@ final class ExternalCallAllowlistTest extends TestCase
 
             $contents = (string) file_get_contents($path);
 
+            if ($relative === 'site/classes/gpx.class.php') {
+                // GPX 1.0/1.1 namespace identifiers in XML, never network destinations.
+                $contents = str_replace([
+                    "'http://www.topografix.com/GPX/1/1'",
+                    "'http://www.topografix.com/GPX/' . str_replace('.', '/', \$version)",
+                ], '', $contents);
+            }
+
             preg_match_all('~https?://([^/\'"\s<>)]+)~i', $contents, $matches);
 
             foreach ($matches[1] as $host) {

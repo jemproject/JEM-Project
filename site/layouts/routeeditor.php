@@ -23,8 +23,10 @@ $existing = JemEventRoutes::editing($eventId);
 $library = JemEventRoutes::library();
 $defaults = JemEventRoutes::defaults();
 $wa = JemHelper::loadCss('routes');
+JemHelper::loadCss('leaflet');
+$wa->registerAndUseScript('leaflet', 'media/com_jem/js/leaflet.js', ['version' => 'auto'], ['defer' => true]);
 $wa->registerAndUseScript('jem.routepoints', 'media/com_jem/js/routepoints.js', ['version' => (string) filemtime(JPATH_ROOT . '/media/com_jem/js/routepoints.js')], ['defer' => true]);
-$wa->registerAndUseScript('jem.routeeditor', 'media/com_jem/js/routeeditor.js', ['version' => (string) filemtime(JPATH_ROOT . '/media/com_jem/js/routeeditor.js')], ['defer' => true], ['jem.routepoints']);
+$wa->registerAndUseScript('jem.routeeditor', 'media/com_jem/js/routeeditor.js', ['version' => (string) filemtime(JPATH_ROOT . '/media/com_jem/js/routeeditor.js')], ['defer' => true], ['jem.routepoints', 'leaflet']);
 $escape = static fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $t = static fn ($key) => htmlspecialchars(Text::_('COM_JEM_GPX_' . $key), ENT_QUOTES, 'UTF-8');
 $words = [];
@@ -63,7 +65,7 @@ $config = [
     'libraryStyles' => array_column($library, 'style', 'id'),
     'maxPoints' => JemGpx::MAX_POINTS, 'maxWaypoints' => JemGpx::MAX_WAYPOINTS,
     'event' => $eventId, 'existing' => $existing, 'defaults' => $defaults, 'token' => Session::getFormToken(),
-    'words' => $words, 'max' => JemEventRoutes::MAX_ROUTES, 'assets' => Uri::root(true) . '/media/com_jem/',
+    'words' => $words, 'max' => JemEventRoutes::MAX_ROUTES,
     'preview' => Uri::base() . 'index.php?option=com_jem&task=event.gpxPreview',
 ];
 echo HTMLHelper::_('uitab.addTab', $app->isClient('administrator') ? 'myTab' : 'jem-editevent-tabs', 'jem-routes', Text::_('COM_JEM_GPX_ROUTES'));

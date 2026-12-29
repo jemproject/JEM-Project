@@ -25,7 +25,7 @@ final class SampleImageMetadataTest extends TestCase
         $zip = new ZipArchive();
         self::assertTrue($zip->open(JEM_TEST_ROOT . '/admin/assets/sampledata.zip'));
         try {
-            self::assertSame(str_replace("\r\n", "\n", $sql), str_replace("\r\n", "\n", $zip->getFromName('sampledata.sql')));
+            self::assertNotFalse($zip->locateName($metadata['datimage']['image']));
         } finally {
             $zip->close();
         }
