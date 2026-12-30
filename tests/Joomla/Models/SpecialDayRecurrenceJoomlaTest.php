@@ -66,6 +66,27 @@ final class SpecialDayRecurrenceJoomlaTest extends JoomlaTestCase
         }
     }
 
+    public function testExplicitDatesRejectNewConflictsWithoutRecheckingUnchangedSessions(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/specialdaypublication.class.php';
+        $app = Factory::getApplication();
+        $app->getLanguage()->load('com_jem', JEM_TEST_ROOT . '/admin', 'en-GB', true, false);
+        $publication = new JemSpecialDayPublication();
+        $blocked = $this->year . '-03-17';
+        $open = ['dates' => $this->year . '-03-10', 'enddates' => null];
+        $closed = ['dates' => $blocked, 'enddates' => null];
+        $span = ['dates' => $this->year . '-03-16', 'enddates' => $this->year . '-03-18'];
+        foreach ([$closed, $span] as $date) {
+            $error = $publication->customSeriesError([1 => $open, 2 => $date]);
+            self::assertStringContainsString($blocked, $error);
+            self::assertStringNotContainsString('Closed', $error);
+            self::assertSame($error, $publication->customSeriesError([2 => $date], [2 => $open]));
+            self::assertSame('', $publication->customSeriesError([2 => $date], [2 => $date]));
+            self::assertSame('', $publication->customSeriesError([2 => ['published' => 0] + $date]));
+        }
+        self::assertSame('', $publication->customSeriesError([2 => $open]));
+    }
+
     private function generate(): array
     {
         JemHelper::cleanup(2, 10);

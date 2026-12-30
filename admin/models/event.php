@@ -1117,6 +1117,18 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         if (!$this->validateSpecialDayEventDates($data)) {
             return false;
         }
+        if ($customSeriesCreate && (int) ($data['published'] ?? 1) === 1 && JemSpecialDayPublication::enabled()) {
+            $dates = array_map(static fn (array $row) => [
+                'dates' => $row['date'],
+                'enddates' => $row['end_date'],
+            ], $customSchedule);
+            $error = (new JemSpecialDayPublication())->customSeriesError($dates);
+            if ($error !== '') {
+                $this->setError($error);
+
+                return false;
+            }
+        }
 
         // Load the event from the database, check if the event is the initial event (new, root, and not a recurrence).
         // In this case, the event only needs to be updated if the recurrence setting has not changed.
@@ -1678,9 +1690,23 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             if ($saved && $customSeriesCreate) {
                 $saved = $this->createCustomEventSeries($savedId, $completeCustomSchedule, $cats, $backend, false);
             } elseif ($saved && $existingSeriesId > 0 && $customSeriesScope !== 'occurrence') {
+                // Compare the effective published dates inside the transaction. An occurrence
+                // can retain its own dates or publication state when the series is edited.
+                $checkDates = JemSpecialDayPublication::enabled();
+                $beforeDates = $checkDates ? $this->publishedCustomDates($existingSeriesId) : [];
                 $saved = $this->synchroniseCustomSeriesSchedule($existingSeriesId, $savedId, $completeCustomSchedule, $cats, $backend, false);
                 if ($saved && $customSeriesScope === 'all') {
                     $saved = $this->propagateCustomSeriesFields($existingSeriesId, $savedId, $data, $cats, $backend);
+                }
+                if ($saved && $checkDates) {
+                    $error = (new JemSpecialDayPublication())->customSeriesError(
+                        $this->publishedCustomDates($existingSeriesId),
+                        $beforeDates
+                    );
+                    if ($error !== '') {
+                        $this->setError($error);
+                        $saved = false;
+                    }
                 }
             }
         }
@@ -1784,6 +1810,16 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $this->setError(Text::_($keys[$error->getMessage()] ?? 'COM_JEM_CUSTOM_DATES_INVALID'));
             return false;
         }
+    }
+
+    /** Key by occurrence so a new date cannot be mistaken for an unchanged sibling. */
+    private function publishedCustomDates(int $seriesId): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+
+        return $db->setQuery('SELECT id, dates, enddates FROM #__jem_events'
+            . ' WHERE series_id = ' . $seriesId . ' AND published = 1 ORDER BY series_order')
+            ->loadAssocList('id');
     }
 
     protected function applyCustomScheduleRow(array &$event, array $row)
