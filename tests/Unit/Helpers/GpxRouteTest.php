@@ -36,10 +36,25 @@ final class GpxRouteTest extends TestCase
     public function testRetryRejectsInvalidInputAndUnrelatedFiles(): void
     {
         $nested = json_encode([['drawing' => json_encode(['segments' => [[['path' => '/private/example']]]])]]);
-        foreach ([$nested, [], '{', 'null', '[{"tmp_name":"/private/example"}]', '[{"drawing":"invalid"}]',
+        foreach ([$nested, null, [], '', '{}', '[]', '[null]', '[{"id":[],"title":"Other"}]',
+            '[{"title":"Other","drawing":[]}]', '{', 'null', '[{"tmp_name":"/private/example"}]', '[{"drawing":"invalid"}]',
             json_encode(array_fill(0, JemEventRoutes::MAX_ROUTES * 2 + 1, ['remove_library' => 1]))] as $input) {
             self::assertSame([], JemEventRoutes::retryChanges($input));
         }
+    }
+
+    public function testDraftIsScopedToOneEventIncludingNewEvents(): void
+    {
+        $changes = [['id' => 3, 'remove' => 1]];
+        $draft = ['event' => 12, 'changes' => $changes];
+        self::assertSame($changes, JemEventRoutes::draftForEvent($draft, 12));
+        self::assertSame([], JemEventRoutes::draftForEvent($draft, 13));
+        self::assertSame([], JemEventRoutes::draftForEvent($draft, 0));
+        self::assertSame([], JemEventRoutes::draftForEvent(null, 0));
+        self::assertSame([], JemEventRoutes::draftForEvent(['event' => 0, 'changes' => null], 0));
+        $draft['event'] = 0;
+        self::assertSame($changes, JemEventRoutes::draftForEvent($draft, 0));
+        self::assertSame([], JemEventRoutes::draftForEvent($draft, 12));
     }
 
     public function testImportSkipsShortSegmentsWithoutBridgingSeparateTracks(): void

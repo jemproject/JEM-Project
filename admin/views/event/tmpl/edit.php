@@ -246,6 +246,9 @@ $this->document->addStyleDeclaration('
         if (task != 'event.cancel' && !Joomla.Jem.validateRegistrationCapacity(form)) {
             return false;
         }
+        if (task !== 'event.cancel' && form.querySelector('[data-route-editor]')?.validateRoutes?.() === false) {
+            return false;
+        }
         if (task != 'event.cancel' && !document.formvalidator.isValid(form)) {
             jemRevealInvalidEventFields(form);
             return false;

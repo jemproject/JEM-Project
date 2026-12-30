@@ -91,7 +91,7 @@ final class JemEventRoutes
     }
 
     /** Keep only editor fields. Never retain the upload, its temporary path or the original XML. */
-    public static function retryChanges($input): array
+    public static function retryChanges(mixed $input): array
     {
         if (!is_string($input) || strlen($input) > self::MAX_ROUTES * JemGpx::MAX_BYTES) {
             return [];
@@ -112,7 +112,10 @@ final class JemEventRoutes
             if (!is_numeric($key) || !is_array($change)) {
                 continue;
             }
-            $row = array_filter(array_intersect_key($change, $fields), 'is_scalar');
+            $row = array_intersect_key($change, $fields);
+            if (array_filter($row, 'is_scalar') !== $row || (isset($change['drawing']) && !is_string($change['drawing']))) {
+                continue;
+            }
             if (!empty($change['drawing'])) {
                 $json = $change['drawing'];
                 if (!is_string($json) || strlen($json) > JemGpx::MAX_BYTES) {
@@ -145,7 +148,7 @@ final class JemEventRoutes
                 unset($row['upload']);
             }
             if (isset($row['id']) && (int) $row['id'] <= 0) {
-                unset($row['id']);
+                continue;
             }
             if ($row) {
                 $draft[] = $row;
@@ -153,6 +156,12 @@ final class JemEventRoutes
         }
 
         return $draft;
+    }
+
+    public static function draftForEvent(mixed $draft, int $eventId): array
+    {
+        return ($draft['event'] ?? null) === $eventId && is_array($draft['changes'] ?? null)
+            ? $draft['changes'] : [];
     }
 
     private static function uploaded(array $file): string
@@ -318,7 +327,7 @@ final class JemEventRoutes
             foreach (['difficulty', 'duration'] as $name) {
                 $options[$name] = mb_substr(trim(strip_tags((string) ($change[$name] ?? ''))), 0, 60);
             }
-            if ($title === '') {
+            if (!$title) {
                 throw new InvalidArgumentException(Text::_('COM_JEM_GPX_TITLE_REQUIRED'));
             }
             if (!preg_match('/^#[a-f0-9]{6}$/iD', (string) ($change['colour'] ?? ''))) {

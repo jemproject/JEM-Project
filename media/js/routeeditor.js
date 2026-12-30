@@ -13,6 +13,9 @@
             feedback.textContent = words.UNSAVED;
         }
 
+        // Only validate live cards on save. Hidden native required fields can also block cancellation.
+        root.validateRoutes = () => [...root.querySelectorAll('.jr-card')].every(el => el.validateRoute());
+
         function card(data, fresh = false, retry = false) {
             if (root.querySelectorAll('.jr-card').length >= cfg.max) {
                 feedback.textContent = words.LIMIT;
@@ -43,6 +46,19 @@
             const title = find('[data-field=title]');
             const colour = find('[data-field=colour]');
             let map, group, L, busy = false, mode = 'draw', chosen = null, points = [], revision = 0;
+            let reselect = retry && !!data.upload;
+            el.validateRoute = () => {
+                if (!changes[key]) return true;
+                const missingFile = data.upload && !data.drawing && (reselect || !file.files?.length);
+                if (title.value.trim() && !missingFile) return true;
+                const tab = el.closest('joomla-tab-element');
+                if (tab) tab.closest('joomla-tab')?.activateTab(tab, false);
+                el.open = true;
+                if (missingFile) importer.open = true;
+                feedback.textContent = missingFile ? words.RESELECT : words.TITLE_REQUIRED;
+                (missingFile ? file : title).focus();
+                return false;
+            };
             let original;
             let drawing = {segments: [[]], waypoints: []};
             const undo = [], redo = [];
@@ -574,7 +590,7 @@
                         delete data.library;
                         data.upload = 1;
                         find('[data-reselect]').textContent = '';
-                        file.required = false;
+                        reselect = false;
                         if (!title.value) title.value = data.title = track.name.replace(/\.gpx$/i,'');
                         update();
                     }
@@ -588,19 +604,19 @@
                 } finally {
                     busy = false;
                     file.disabled = false;
-                    edit.disabled = file.required;
+                    edit.disabled = reselect;
                 }
             }
             edit.onclick = () => panel.hidden ? open() : showEditor(false);
             file.onchange = () => {
                 const track = file.files[0];
                 if (!track) return;
-                if (!file.required && (data.drawing || data.id) && !confirm(words.REPLACE)) { file.value = ''; return; }
+                if (!reselect && (data.drawing || data.id) && !confirm(words.REPLACE)) { file.value = ''; return; }
                 open(track);
             };
             if (retry && !title.value.trim()) el.open = true;
-            if (retry && data.upload) {
-                el.open = importer.open = file.required = true;
+            if (reselect) {
+                el.open = importer.open = true;
                 edit.disabled = true;
                 find('[data-reselect]').textContent = words.RESELECT;
             }
