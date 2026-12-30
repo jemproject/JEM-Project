@@ -90,6 +90,71 @@ final class JemEventRoutes
         return $rows;
     }
 
+    /** Keep only editor fields. Never retain the upload, its temporary path or the original XML. */
+    public static function retryChanges($input): array
+    {
+        if (!is_string($input) || strlen($input) > self::MAX_ROUTES * JemGpx::MAX_BYTES) {
+            return [];
+        }
+        $changes = json_decode($input, true, 6);
+        if (!is_array($changes) || count($changes) > self::MAX_ROUTES * 2) {
+            return [];
+        }
+
+        $fields = array_flip([
+            'id', 'title', 'library', 'remove', 'remove_library', 'archive', 'upload',
+            'visible', 'ends', 'meeting', 'stats', 'download', 'access', 'download_access',
+            'colour', 'difficulty', 'duration', 'marker_shape', 'km_colour', 'km_height',
+            'peak_icon', 'valley_icon', 'km_icon',
+        ]);
+        $draft = [];
+        foreach ($changes as $key => $change) {
+            if (!is_numeric($key) || !is_array($change)) {
+                continue;
+            }
+            $row = array_filter(array_intersect_key($change, $fields), 'is_scalar');
+            if (!empty($change['drawing'])) {
+                $json = $change['drawing'];
+                if (!is_string($json) || strlen($json) > JemGpx::MAX_BYTES) {
+                    continue;
+                }
+                $drawing = json_decode($json, true, 8);
+                $segments = $drawing['segments'] ?? null;
+                $waypoints = $drawing['waypoints'] ?? [];
+                if (!is_array($segments) || !$segments || !array_is_list($segments) || count($segments) > JemGpx::MAX_SEGMENTS
+                    || !is_array($waypoints) || !array_is_list($waypoints) || count($waypoints) > JemGpx::MAX_WAYPOINTS) {
+                    continue;
+                }
+                // A failed save can leave a segment unfinished. Keep it editable without accepting arbitrary objects.
+                $count = 0;
+                foreach ([...$segments, $waypoints] as $index => $points) {
+                    if (!is_array($points) || !array_is_list($points)) {
+                        continue 2;
+                    }
+                    $marker = $index === count($segments);
+                    foreach ($points as $point) {
+                        if (++$count > JemGpx::MAX_POINTS || !is_array($point) || !array_is_list($point)
+                            || count($point) > ($marker ? 5 : 3) || !is_numeric($point[0] ?? null)
+                            || !is_numeric($point[1] ?? null) || !is_numeric($point[$marker ? 3 : 2] ?? 0)
+                            || ($marker && (!is_string($point[2] ?? '') || !is_string($point[4] ?? '')))) {
+                            continue 3;
+                        }
+                    }
+                }
+                $row['drawing'] = json_encode(compact('segments', 'waypoints'));
+                unset($row['upload']);
+            }
+            if (isset($row['id']) && (int) $row['id'] <= 0) {
+                unset($row['id']);
+            }
+            if ($row) {
+                $draft[] = $row;
+            }
+        }
+
+        return $draft;
+    }
+
     private static function uploaded(array $file): string
     {
         $tmp = $file['tmp_name'] ?? '';
@@ -253,7 +318,10 @@ final class JemEventRoutes
             foreach (['difficulty', 'duration'] as $name) {
                 $options[$name] = mb_substr(trim(strip_tags((string) ($change[$name] ?? ''))), 0, 60);
             }
-            if (!$title || !preg_match('/^#[a-f0-9]{6}$/iD', (string) ($change['colour'] ?? ''))) {
+            if ($title === '') {
+                throw new InvalidArgumentException(Text::_('COM_JEM_GPX_TITLE_REQUIRED'));
+            }
+            if (!preg_match('/^#[a-f0-9]{6}$/iD', (string) ($change['colour'] ?? ''))) {
                 throw new InvalidArgumentException(Text::_('COM_JEM_GPX_INVALID'));
             }
             $options['colour'] = $change['colour'];

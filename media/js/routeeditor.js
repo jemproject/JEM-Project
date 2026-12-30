@@ -13,7 +13,7 @@
             feedback.textContent = words.UNSAVED;
         }
 
-        function card(data, fresh = false) {
+        function card(data, fresh = false, retry = false) {
             if (root.querySelectorAll('.jr-card').length >= cfg.max) {
                 feedback.textContent = words.LIMIT;
                 return;
@@ -544,7 +544,9 @@
                     if (!L) throw Error();
                     const source = data.library || data.id;
                     let geometry;
-                    if (track || (!map && source)) {
+                    if (!map && !track && data.drawing) {
+                        drawing = JSON.parse(data.drawing);
+                    } else if (track || (!map && source)) {
                         const payload = track ? {track} : {route_id:source,library:data.library ? 1 : 0};
                         geometry = await (await request(payload)).json();
                         if (!geometry.segments) throw Error();
@@ -571,6 +573,8 @@
                         delete data.drawing;
                         delete data.library;
                         data.upload = 1;
+                        find('[data-reselect]').textContent = '';
+                        file.required = false;
                         if (!title.value) title.value = data.title = track.name.replace(/\.gpx$/i,'');
                         update();
                     }
@@ -579,25 +583,52 @@
                     setMode(geometry || drawing.segments[0].length || toolbar.hidden ? 'stop' : 'draw');
                     fit();
                 } catch {
-                    if (track) { file.value = ''; delete data.upload; }
+                    if (track) file.value = '';
                     feedback.textContent = words.INVALID;
                 } finally {
                     busy = false;
-                    file.disabled = edit.disabled = false;
+                    file.disabled = false;
+                    edit.disabled = file.required;
                 }
             }
             edit.onclick = () => panel.hidden ? open() : showEditor(false);
             file.onchange = () => {
                 const track = file.files[0];
                 if (!track) return;
-                if ((data.drawing || data.id) && !confirm(words.REPLACE)) { file.value = ''; return; }
+                if (!file.required && (data.drawing || data.id) && !confirm(words.REPLACE)) { file.value = ''; return; }
                 open(track);
             };
+            if (retry && !title.value.trim()) el.open = true;
+            if (retry && data.upload) {
+                el.open = importer.open = file.required = true;
+                edit.disabled = true;
+                find('[data-reselect]').textContent = words.RESELECT;
+            }
+            if (retry) changes[key] = data;
             if (fresh) { update(); open(); }
         }
-        cfg.existing.forEach(data => card({...cfg.defaults, ...data}));
+        // Rebuild keys alongside the file controls. Removed routes consume no card slots.
+        const draft = cfg.draft || [];
+        cfg.existing.forEach(data => {
+            const change = draft.find(row => Number(row.id) === Number(data.id));
+            if (change?.remove) {
+                changes[++counter] = {id: data.id, remove: 1};
+            } else {
+                card({...cfg.defaults, ...data, ...change}, false, !!change);
+            }
+        });
         root.querySelector('[data-add]').onclick = () => card({...cfg.defaults, title:''},true);
         const library = root.querySelector('[data-library]');
+        for (const row of draft) {
+            if (row.remove_library) {
+                changes[++counter] = {remove_library: row.remove_library};
+                const option = library && [...library.options].find(item => item.value === String(row.remove_library));
+                option?.remove();
+            } else if (!row.id && !row.remove) {
+                card({...cfg.defaults, ...row}, false, true);
+            }
+        }
+        if (Object.keys(changes).length) sync();
         if (library) {
             root.querySelector('[data-use]').onclick = () => {
                 if (library.value) card({

@@ -16,6 +16,32 @@ final class GpxRouteTest extends TestCase
 {
     private const HEAD = '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1" creator="Unit">';
 
+    public function testRetryRetainsOnlyEditorDataAndFileReselectionIntent(): void
+    {
+        $drawing = ['segments' => [[[0, 1], [2, 3]]], 'waypoints' => []];
+        $changes = [
+            ['id' => 4, 'title' => '', 'drawing' => json_encode($drawing + ['path' => '/private/example']), 'upload' => 1],
+            ['id' => 5, 'remove' => 1],
+            ['title' => 'New', 'upload' => 1, 'tmp_name' => '/private/example', 'original' => '<gpx/>'],
+            ['remove_library' => 7],
+        ];
+        self::assertSame([
+            ['id' => 4, 'title' => '', 'drawing' => json_encode($drawing)],
+            ['id' => 5, 'remove' => 1],
+            ['title' => 'New', 'upload' => 1],
+            ['remove_library' => 7],
+        ], JemEventRoutes::retryChanges(json_encode($changes)));
+    }
+
+    public function testRetryRejectsInvalidInputAndUnrelatedFiles(): void
+    {
+        $nested = json_encode([['drawing' => json_encode(['segments' => [[['path' => '/private/example']]]])]]);
+        foreach ([$nested, [], '{', 'null', '[{"tmp_name":"/private/example"}]', '[{"drawing":"invalid"}]',
+            json_encode(array_fill(0, JemEventRoutes::MAX_ROUTES * 2 + 1, ['remove_library' => 1]))] as $input) {
+            self::assertSame([], JemEventRoutes::retryChanges($input));
+        }
+    }
+
     public function testImportSkipsShortSegmentsWithoutBridgingSeparateTracks(): void
     {
         $xml = self::HEAD . '<rte/><trk><trkseg/><trkseg><trkpt lat="0" lon="0"/><trkpt lat="0" lon="0.01"/></trkseg>'
