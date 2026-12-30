@@ -27,6 +27,9 @@ $areas = !$priced && !empty($this->capacity->enabled);
                 <?php endforeach; ?>
                 </select>
             </div>
+            <?php if ($priced && empty($this->row->uid)) : ?>
+                <p class="form-text"><?php echo Text::_('COM_JEM_ATTENDEE_GUEST_PRICED'); ?></p>
+            <?php endif; ?>
             <?php if ($priced || $areas) : ?>
             <div class="table-responsive mb-3">
                 <table class="table table-striped align-middle"><thead><tr>
@@ -46,7 +49,7 @@ $areas = !$priced && !empty($this->capacity->enabled);
                         <td><input class="form-control" style="width:6rem" type="number" min="0" step="1" data-reservation-quantity
                             id="quantity-<?php echo $this->escape(str_replace(':','-', $key)); ?>"
                             name="<?php echo $priced ? 'admissions' : 'capacity_areas'; ?>[<?php echo $this->escape($key); ?>]" value="<?php echo (int) $qty; ?>"
-                            <?php echo $priced && !$option->eligible ? 'readonly' : ''; ?>></td>
+                            <?php echo !empty($this->row->invitation_key) || ($priced && !$option->eligible) ? 'readonly' : ''; ?>></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody></table>
@@ -54,7 +57,8 @@ $areas = !$priced && !empty($this->capacity->enabled);
             </div>
             <?php else : ?>
             <div class="mb-3"><label for="places" class="form-label"><?php echo Text::_('COM_JEM_PLACES'); ?></label>
-                <input class="form-control" type="number" name="places" id="places" min="0" step="1" value="<?php echo (int) $this->row->places; ?>">
+                <input class="form-control" type="number" name="places" id="places" min="0" step="1" value="<?php echo (int) $this->row->places; ?>"
+                    <?php echo !empty($this->row->invitation_key) ? 'readonly' : ''; ?>>
             </div>
             <?php endif; ?>
             <div class="mb-3"><label for="reg_comment" class="form-label"><?php echo Text::_('COM_JEM_COMMENT'); ?></label>
@@ -63,7 +67,9 @@ $areas = !$priced && !empty($this->capacity->enabled);
             <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="sendemail" name="sendemail" value="1" <?php echo !isset($this->formDraft['sendemail']) || $this->formDraft['sendemail'] ? 'checked' : ''; ?>>
                 <label class="form-check-label" for="sendemail"><?php echo Text::_('COM_JEM_SEND_REGISTRATION_NOTIFICATION_EMAIL'); ?></label>
             </div>
-            <?php require JPATH_ADMINISTRATOR . '/components/com_jem/views/attendee/tmpl/relocation.php'; ?>
+            <?php if (!$priced || !empty($this->row->uid)) : ?>
+                <?php require JPATH_ADMINISTRATOR . '/components/com_jem/views/attendee/tmpl/relocation.php'; ?>
+            <?php endif; ?>
             <button class="btn btn-primary" type="submit"><?php echo Text::_('JSAVE'); ?></button>
         </fieldset>
         <a class="btn btn-secondary mt-2" href="<?php echo $this->backlink; ?>"><?php echo Text::_('JCLOSE'); ?></a>

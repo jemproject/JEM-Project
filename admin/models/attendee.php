@@ -89,7 +89,7 @@ class JemModelAttendee extends BaseDatabaseModel
 
             $query = $db->getQuery(true);
             $query->select(array(
-                'r.*', 'u.name AS username', 'a.title AS eventtitle', 'a.waitinglist',
+                'r.*', 'COALESCE(u.name, r.guest_name) AS username', 'a.title AS eventtitle', 'a.waitinglist',
                 'a.maxbookeduser', 'a.minbookeduser', 'a.recurrence_type', 'a.series_id',
                 'a.series_order', 'a.seriesbooking', 'a.pricing_mode AS event_pricing_mode',
                 'a.pricing_revision AS event_pricing_revision', 'a.currency AS event_currency',
@@ -433,6 +433,55 @@ class JemModelAttendee extends BaseDatabaseModel
         return false;
     }
 
+    /** Edit an existing guest by registration ID, never by a shared empty user ID. */
+    private function saveGuest(object $before, array $data, bool $priced, bool $areas): object|false
+    {
+        $db = $this->getDatabase();
+        $operator = Factory::getApplication()->getIdentity();
+        $status = (int) ($data['status'] ?? JemRegistrationTransition::logicalStatus($before));
+        try {
+            $revision = (int) ($data['_expected_revision'] ?? $before->revision);
+            if ($revision !== (int) $before->revision) {
+                throw new DomainException('COM_JEM_TK_STALE');
+            }
+            $places = JemRegistrationQuantity::parse($data['places'] ?? $before->places);
+            if (!empty($before->invitation_key) && $places !== (int) $before->places) {
+                throw new DomainException('COM_JEM_ATTENDEE_INVITATION_FIXED');
+            }
+            if ($priced && ($places !== (int) $before->places || !empty($data['admissions']))) {
+                throw new DomainException('COM_JEM_ATTENDEE_GUEST_PRICED');
+            }
+
+            $row = (object) [
+                'id' => $before->id, 'event' => $before->event, 'places' => $places,
+                'comment' => $data['comment'] ?? $before->comment,
+            ];
+            JemRegistrationTransition::applyLogicalStatus($row, $status);
+            $options = [
+                'requireExisting' => true, 'respectPlaces' => true, 'protectAdmission' => true,
+                'expectedRevision' => $revision,
+                'attendeeOperator' => $operator, 'actorId' => (int) $operator->id,
+                'source' => $this->editorSource('edit'),
+            ];
+            if ($areas && !$priced && isset($data['capacity_areas'])) {
+                require_once JPATH_SITE . '/components/com_jem/classes/registrationrelocation.class.php';
+                $allocations = (array) $data['capacity_areas'];
+                JemRegistrationRelocation::requireReview($db, $before, $status, $allocations);
+                $options['capacityAllocations'] = $allocations;
+            }
+            $result = (new JemRegistrationService($db))->save($row, $options);
+            $this->_data = $result->after;
+
+            return $result->after;
+        } catch (Throwable $e) {
+            $message = $e->getMessage() === JemRegistrationService::CHANGE_UNAVAILABLE
+                ? 'COM_JEM_REGISTRATION_CHANGE_UNAVAILABLE' : $e->getMessage();
+            $this->setError(Text::_($message));
+
+            return false;
+        }
+    }
+
     /**
      * Validate and store an attendee using the common registration services.
      * @param array $data Editable reservation fields.
@@ -462,8 +511,23 @@ class JemModelAttendee extends BaseDatabaseModel
         $id      = !empty($data['id']) ? (int)$data['id'] : 0;
         $status = $data['status'] ?? false;
 
-        if ($eventid < 1 || $userid < 1) {
-            Factory::getApplication()->enqueueMessage(Text::_('COM_JEM_ERROR_USER_ALREADY_REGISTERED'), 'warning');
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $before = $id > 0
+            ? $db->setQuery('SELECT * FROM #__jem_register WHERE id=' . $id)->loadObject()
+            : null;
+        if ($eventid < 1 || ($id > 0 && (!$before || (int) $before->event !== $eventid))) {
+            $this->setError(Text::_('COM_JEM_MISSING_ATTENDEE_ID'));
+            return false;
+        }
+
+        // Guest identity comes only from the saved reservation. This form cannot create or transfer it.
+        $guest = $before && empty($before->uid) && trim((string) ($before->guest_name ?? '')) !== '';
+        if ($guest && $userid !== 0) {
+            $this->setError(Text::_('COM_JEM_ATTENDEE_GUEST_LOCKED'));
+            return false;
+        }
+        if (!$guest && ($userid < 1 || ($before && empty($before->uid)))) {
+            $this->setError(Text::_('COM_JEM_SELECT_AN_USER'));
             return false;
         }
 
@@ -472,7 +536,6 @@ class JemModelAttendee extends BaseDatabaseModel
             return false;
         }
 
-        $db = Factory::getContainer()->get('DatabaseDriver');
         $query = $db->getQuery(true)
             ->select(array('id', 'event_status', 'pricing_mode', 'pricing_revision', 'capacity_mode', 'waitinglist', 'recurrence_type', 'series_id', 'minbookeduser', 'maxbookeduser'))
             ->from($db->quoteName('#__jem_events'))
@@ -503,6 +566,10 @@ class JemModelAttendee extends BaseDatabaseModel
             }
         }
 
+        if ($guest) {
+            return $this->saveGuest($before, $data, $isPriced, $isAreaCapacity);
+        }
+
         if ($isPriced && in_array((int) $status, array(
             JemRegistrationTransition::ATTENDING,
             JemRegistrationTransition::WAITING_LIST,
@@ -516,22 +583,9 @@ class JemModelAttendee extends BaseDatabaseModel
                 return false;
             }
 
-            $before = null;
-            if ($id > 0) {
-                $query = $db->getQuery(true)
-                    ->select('*')
-                    ->from($db->quoteName('#__jem_register'))
-                    ->where('id = ' . $id);
-                $db->setQuery($query);
-                $before = $db->loadObject();
-                if (!$before || (int) $before->event !== $eventid) {
-                    $this->setError(Text::_('COM_JEM_MISSING_ATTENDEE_ID'));
-                    return false;
-                }
-                if ((int) $before->uid !== $userid) {
-                    $this->setError(Text::_('COM_JEM_PRICED_REGISTRATION_USER_LOCKED'));
-                    return false;
-                }
+            if ($before && (int) $before->uid !== $userid) {
+                $this->setError(Text::_('COM_JEM_PRICED_REGISTRATION_USER_LOCKED'));
+                return false;
             }
 
             $selections = array();
@@ -679,8 +733,7 @@ class JemModelAttendee extends BaseDatabaseModel
 
             try {
                 require_once JPATH_SITE . '/components/com_jem/classes/registrationrelocation.class.php';
-                $stored = $db->setQuery('SELECT * FROM #__jem_register WHERE id=' . (int) $row->id)->loadObject();
-                JemRegistrationRelocation::requireReview($db, $stored ?: null,
+                JemRegistrationRelocation::requireReview($db, $before,
                     JemRegistrationTransition::logicalStatus($row), $capacityAllocations);
                 $result = (new JemRegistrationService($db))->save($row, array(
                     'actorId' => (int) Factory::getApplication()->getIdentity()->id,
@@ -689,7 +742,7 @@ class JemModelAttendee extends BaseDatabaseModel
                     'protectAdmission' => $this->protectAdmission(),
                     'respectPlaces' => true,
                     'requireExisting' => true,
-                    'expectedRevision' => (int) ($data['_expected_revision'] ?? $stored->revision ?? 1),
+                    'expectedRevision' => (int) ($data['_expected_revision'] ?? $before->revision ?? 1),
                     'capacityAllocations' => $capacityAllocations,
                 ));
             } catch (Throwable $e) {

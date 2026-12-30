@@ -50,7 +50,7 @@ final class Model
         if ($this->queued !== null) {
             JoomlaFactory::getApplication()->enqueueMessage($this->queued, 'warning');
         }
-        return $this->success ? (object) array_replace($post, ['id' => 22]) : false;
+        return $this->success ? (object) array_replace((array) $this->old, $post, ['id' => 22]) : false;
     }
     /** @return mixed Simulated model error. */
     public function getError() { return $this->error; }
@@ -78,6 +78,10 @@ final class PluginHelper
 {
     /** @param mixed ...$args Plugin selection. @return void No actual plugins loaded. */
     public static function importPlugin(...$args): void {}
+    public static function isEnabled(string $folder, string $plugin): bool
+    {
+        return $folder === 'jem' && $plugin === 'mailer';
+    }
 }
 
 final class Dispatcher

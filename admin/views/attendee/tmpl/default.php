@@ -22,27 +22,30 @@ $wa = $document->getWebAssetManager();
 $userModalId = 'jem-attendee-user-modal';
 $isPriced = !empty($this->pricing->is_priced);
 $isCommerceReadOnly = !empty($this->commerceReadOnly);
-$isPricedEditable = $isPriced && !$isCommerceReadOnly;
+$isGuest = !empty($this->row->id) && empty($this->row->uid) && trim((string) ($this->row->guest_name ?? '')) !== '';
+$isPricedEditable = $isPriced && !$isCommerceReadOnly && !$isGuest;
 $isAreaCapacity = !$isPriced && !empty($this->capacity->enabled);
-$pricedUserLocked = $isPriced && !empty($this->row->id);
+$holderLocked = $isGuest || ($isPriced && !empty($this->row->id));
 $pricingEndpoint = Route::_(
     'index.php?option=com_jem&task=attendee.pricingOptions&format=json&event=' . (int) ($this->row->event ?: $this->event)
     . '&id=' . (int) $this->row->id,
     false
 );
 
-$selectuser_link = Route::_('index.php?option=com_jem&task=attendee.selectuser&tmpl=component');
-echo HTMLHelper::_(
-    'bootstrap.renderModal',
-    $userModalId,
-    array(
-        'url'    => $selectuser_link,
-        'title'  => Text::_('COM_JEM_SELECT'),
-        'width'  => '800px',
-        'height' => '450px',
-        'footer' => '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">' . Text::_('COM_JEM_CLOSE') . '</button>'
-    )
-);
+if (!$holderLocked) {
+    $selectuser_link = Route::_('index.php?option=com_jem&task=attendee.selectuser&tmpl=component');
+    echo HTMLHelper::_(
+        'bootstrap.renderModal',
+        $userModalId,
+        array(
+            'url'    => $selectuser_link,
+            'title'  => Text::_('COM_JEM_SELECT'),
+            'width'  => '800px',
+            'height' => '450px',
+            'footer' => '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">' . Text::_('COM_JEM_CLOSE') . '</button>'
+        )
+    );
+}
 ?>
 
 <script>
@@ -78,7 +81,7 @@ Joomla.submitbutton = function(task)
             return false;
         }
         if (task == 'attendee.cancel' || document.formvalidator.isValid(document.getElementById('adminForm'))) {
-            if (task == 'attendee.cancel' || document.getElementById('adminForm').uid.value != 0) {
+            if (task == 'attendee.cancel' || <?php echo $isGuest ? 'true' : 'false'; ?> || document.getElementById('adminForm').uid.value != 0) {
                 Joomla.submitform(task, document.getElementById('adminForm'));
             } else {
                 alert("<?php echo Text::_('COM_JEM_SELECT_AN_USER', true); ?>");
@@ -276,7 +279,7 @@ document.addEventListener('DOMContentLoaded', function() {
     <?php endif; ?>
     <fieldset<?php echo $isCommerceReadOnly ? ' disabled="disabled"' : ''; ?>>
         <h3><?php echo Text::_('COM_JEM_DETAILS'); ?></h3>
-        <?php if (!empty($this->row->id)) : ?>
+        <?php if (!empty($this->row->id) && !$holderLocked) : ?>
         <p>
             <?php echo Text::_('COM_JEM_EDITATTENDEE_NOTICE'); ?>
         </p>
@@ -304,13 +307,17 @@ document.addEventListener('DOMContentLoaded', function() {
                 <td>
                     <div class="input-group">
                         <input type="text" name="username" id="username" class="form-control inputbox required valid form-control-success" readonly="readonly" value="<?php echo $this->escape($this->row->username); ?>" />
-                        <?php if (!$pricedUserLocked) : ?>
+                        <?php if (!$holderLocked) : ?>
                         <button type="button" class="btn btn-primary usermodal" data-bs-toggle="modal" data-bs-target="#<?php echo $userModalId; ?>">
                             <span class="icon-user" aria-hidden="true"></span> <?php echo Text::_('COM_JEM_SELECT_USER')?>
                         </button>
                         <?php endif; ?>
                     </div>
                     <input type="hidden" name="uid" id="uid" value="<?php echo (int) $this->row->uid; ?>" />
+                    <?php if ($isGuest) : ?>
+                        <input type="hidden" name="_expected_revision" value="<?php echo (int) $this->row->revision; ?>">
+                        <small class="form-text"><?php echo Text::_('COM_JEM_ATTENDEE_GUEST_LOCKED'); ?></small>
+                    <?php endif; ?>
                 </td>
             </tr>
             <tr>
@@ -332,7 +339,16 @@ document.addEventListener('DOMContentLoaded', function() {
                     ?>
                 </td>
             </tr>
-            <?php if ($isPriced) : ?>
+            <?php if ($isPriced && $isGuest) : ?>
+            <tr>
+                <td class="key"><?php echo Text::_('COM_JEM_ATTENDEES_PLACES'); ?>:</td>
+                <td>
+                    <?php echo (int) $this->row->places; ?> &middot;
+                    <?php echo $this->escape($this->row->grand_total . ' ' . $this->row->currency); ?>
+                    <div class="form-text"><?php echo Text::_('COM_JEM_ATTENDEE_GUEST_PRICED'); ?></div>
+                </td>
+            </tr>
+            <?php elseif ($isPriced) : ?>
             <tr id="jem-priced-admissions-row">
                 <td class="key align-top">
                     <label><?php echo Text::_('COM_JEM_PRICED_REGISTRATION_ADMISSIONS'); ?>:</label>
@@ -415,12 +431,14 @@ document.addEventListener('DOMContentLoaded', function() {
             <?php elseif (!$isPriced) : ?>
             <tr>
                 <td class="key">
-                    <label for="eventtitle" <?php echo JemOutput::tooltip(Text::_('COM_JEM_ATTENDEES_PLACES'), Text::_('COM_JEM_ATTENDEES_PLACES_DESC')); ?>>
+                    <label for="places" <?php echo JemOutput::tooltip(Text::_('COM_JEM_ATTENDEES_PLACES'), Text::_('COM_JEM_ATTENDEES_PLACES_DESC')); ?>>
                         <?php echo Text::_('COM_JEM_ATTENDEES_PLACES').':'; ?>
                     </label>
                 </td>
                 <td>
-                    <input type="number" name="places" id="places" class="form-control inputbox" min="<?php echo $this->row->minbookeduser; ?>" max="<?php echo $this->row->maxbookeduser; ?>"
+                    <input type="number" name="places" id="places" class="form-control inputbox"
+                           <?php echo $isGuest && !empty($this->row->invitation_key) ? 'readonly' : ''; ?>
+                           min="<?php echo $this->row->minbookeduser; ?>" max="<?php echo $this->row->maxbookeduser; ?>"
                            value="<?php echo !empty($this->row->places) ? $this->row->places : $this->row->minbookeduser; ?>"
                     />
                 </td>
@@ -441,7 +459,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 </td>
             </tr>
             <?php endif; ?>
-            <?php if (!$isPriced && ($this->row->recurrence_type || !empty($this->row->series_id)) && $this->row->seriesbooking): ?>
+            <?php if (!$isGuest && !$isPriced && ($this->row->recurrence_type || !empty($this->row->series_id)) && $this->row->seriesbooking): ?>
             <tr>
                 <td class="key">
                     <label for="seriesbooking" <?php echo JemOutput::tooltip(Text::_('COM_JEM_EDITEVENT_FIELD_BOOKED_SERIES'), Text::_('COM_JEM_EDITEVENT_FIELD_BOOKED_SERIES')); ?>>
@@ -467,7 +485,9 @@ document.addEventListener('DOMContentLoaded', function() {
         </table>
     </fieldset>
 
-    <?php require is_file(__DIR__ . '/relocation.php') ? __DIR__ . '/relocation.php' : JPATH_ADMINISTRATOR . '/components/com_jem/views/attendee/tmpl/relocation.php'; ?>
+    <?php if (!$isGuest || !$isPriced) : ?>
+        <?php require is_file(__DIR__ . '/relocation.php') ? __DIR__ . '/relocation.php' : JPATH_ADMINISTRATOR . '/components/com_jem/views/attendee/tmpl/relocation.php'; ?>
+    <?php endif; ?>
     <?php echo HTMLHelper::_('form.token'); ?>
     <input type="hidden" name="id" value="<?php echo $this->row->id; ?>" />
     <input type="hidden" name="event" value="<?php echo ($this->row->event ? $this->row->event : $this->event); ?>" />

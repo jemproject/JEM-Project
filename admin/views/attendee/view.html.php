@@ -40,16 +40,23 @@ class JemViewAttendee extends HtmlView {
         //Get data from the model
         $row = $this->get('Data');
         $this->formDraft = JemAttendeeFormHelper::getDraft((int) ($row->event ?: $this->event), $id);
-        // The holder of an existing priced order cannot be changed in this form.
-        if ($id > 0 && in_array((string) ($row->event_pricing_mode ?? ''), ['single', 'multiple', 'priced'], true)) {
+        // A failed save must not display a different holder on an existing guest or priced booking.
+        $guest = !empty($row->id) && empty($row->uid) && trim((string) ($row->guest_name ?? '')) !== '';
+        $pricedBooking = $id > 0 && in_array((string) ($row->event_pricing_mode ?? ''), ['single', 'multiple', 'priced'], true);
+        if ($guest || $pricedBooking) {
             unset($this->formDraft['uid']);
+        }
+        if ($guest && (!empty($row->invitation_key) || $pricedBooking)) {
+            unset($this->formDraft['places']);
         }
         $row = JemAttendeeFormHelper::restoreRow($row, $this->formDraft);
         $model = $this->getModel();
 
         //build selectlists
         $lists = array();
-        $lists['users'] = HTMLHelper::_('list.users', 'uid', $row->uid, false, NULL, 'name', 0);
+        if (!$guest) {
+            $lists['users'] = HTMLHelper::_('list.users', 'uid', $row->uid, false, NULL, 'name', 0);
+        }
 
         //assign data to template
         $this->lists     = $lists;
@@ -146,7 +153,7 @@ class JemViewAttendee extends HtmlView {
         }
 
         // If an existing item, can save to a copy.
-        if (!$isNew && $canManage && empty($this->pricing->is_priced)) {
+        if (!$isNew && !empty($this->row->uid) && $canManage && empty($this->pricing->is_priced)) {
             ToolbarHelper::save2copy('attendee.save2copy');
         }
 

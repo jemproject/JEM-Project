@@ -6,7 +6,6 @@ use Joomla\CMS\Language\Text;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_jem/models/attendee.php';
 require_once dirname(__DIR__) . '/classes/attendeeeditoraccess.class.php';
-require_once dirname(__DIR__) . '/classes/registrationcomment.class.php';
 require_once dirname(__DIR__) . '/classes/ticketservice.class.php';
 
 /** Frontend adapter to the existing attendee editor's catalogue and validated writer. */
@@ -93,25 +92,18 @@ class JemModelEditattendee extends JemModelAttendee
                     throw new DomainException('COM_JEM_RELOCATION_ALREADY_ENTERED');
                 }
             }
-            if ($priced && $changedPlaces
+            if (!empty($before->invitation_key) && $changedPlaces) {
+                throw new DomainException('COM_JEM_ATTENDEE_INVITATION_FIXED');
+            }
+            if ($priced && empty($before->uid)) {
+                if ($changedPlaces) {
+                    throw new DomainException('COM_JEM_ATTENDEE_GUEST_PRICED');
+                }
+                // The displayed order was checked above. Keep its saved commercial lines.
+                unset($data['admissions']);
+            } elseif ($priced && $changedPlaces
                 && !(new JemTicketService($this->getDatabase()))->canForEvent($actor, 'pay', (int) $before->event)) {
                 throw new DomainException('COM_JEM_RELOCATION_FINANCE_PERMISSION');
-            }
-            if (!empty($before->invitation_key) && $changedPlaces) {
-                throw new DomainException('COM_JEM_RELOCATION_INVITATION_TERMS');
-            }
-            // Guest invitations retain their identity and agreed quantities; notes/status use the shared writer.
-            if (empty($before->uid)) {
-                if ($changedPlaces) {
-                    throw new DomainException('COM_JEM_RELOCATION_INVITATION_TERMS');
-                }
-                $row = clone $before;
-                $row->comment = JemRegistrationComment::normalise($data['comment']);
-                JemRegistrationTransition::applyLogicalStatus($row, $status);
-                return (new JemRegistrationService())->save($row, ['requireExisting' => true,
-                    'expectedRevision' => $revision, 'respectPlaces' => true, 'protectAdmission' => true,
-                    'attendeeOperator' => $actor,
-                    'actorId' => (int) $actor->id, 'source' => $this->editorSource('edit')])->after;
             }
             return parent::store($data);
         } catch (Throwable $error) {

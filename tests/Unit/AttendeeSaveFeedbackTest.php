@@ -175,6 +175,33 @@ final class AttendeeSaveFeedbackTest extends TestCase
         self::assertSame(['onJemAfterAttendeeSave'], Dispatcher::$events);
     }
 
+    public function testGuestNotificationRequiresAChangeAnAddressAndAnOptIn(): void
+    {
+        // Keep the notification hook isolated from the installed site's reminder service.
+        $reminders = new class {
+            public function syncRegistration(int $id, bool $changed): void
+            {
+            }
+        };
+        class_alias($reminders::class, 'JemReminderService');
+        $cases = [[3, 1, true, true], [2, 1, true, false], [3, 0, true, false], [3, 1, false, false]];
+        foreach ($cases as [$places, $notify, $email, $expected]) {
+            Dispatcher::$events = [];
+            $controller = $this->controller([
+                'task' => 'save', 'id' => 22, 'event' => 10, 'uid' => 0, 'status' => 1,
+                'places' => $places, 'sendemail' => $notify,
+            ]);
+            $controller->model->old = (object) [
+                'id' => 22, 'event' => 10, 'uid' => null, 'status' => 1, 'places' => 2,
+                'guest_name' => 'Guest', 'guest_email' => $email ? 'guest@example.invalid' : null,
+            ];
+            $controller->model->success = true;
+            $controller->save();
+            self::assertSame($expected, in_array('onEventUserRegistered', Dispatcher::$events, true));
+            self::assertNotContains('onEventUserUnregistered', Dispatcher::$events);
+        }
+    }
+
     /** @return void A successful copy also clears the failed original form's draft. */
     public function testSuccessfulCopyClearsOriginalDraft(): void
     {

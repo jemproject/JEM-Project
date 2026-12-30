@@ -105,8 +105,8 @@ final class PricedAttendeeRecoveryTest extends TestCase
         self::assertSame(5, $view->capacity->options[0]['remaining']);
     }
 
-    /** @return void A rejected change of priced-order holder must not unlock or display another holder. */
-    public function testViewKeepsExistingPricedHolder(): void
+    /** @return void A rejected change must not replace the holder of a guest or priced booking. */
+    public function testViewKeepsExistingPricedOrGuestHolder(): void
     {
         JemAttendeeFormHelper::remember(['uid' => 99, 'comment' => 'Retry'], 10, 9);
         $source = file_get_contents(JEM_TEST_ROOT . '/admin/views/attendee/view.html.php');
@@ -118,6 +118,13 @@ final class PricedAttendeeRecoveryTest extends TestCase
         $apply = eval('return function ($row, $id) {' . $body . 'return $row; };');
         $restored = $apply->call($view, $row, 9);
         self::assertSame(20, $restored->uid);
+        self::assertSame('Retry', $restored->comment);
+        self::assertArrayNotHasKey('uid', $view->formDraft);
+
+        $row = (object) ['id' => 9, 'event' => 10, 'uid' => null, 'guest_name' => 'Guest', 'event_pricing_mode' => 'classic'];
+        $restored = $apply->call($view, $row, 9);
+        self::assertNull($restored->uid);
+        self::assertSame('Guest', $restored->guest_name);
         self::assertSame('Retry', $restored->comment);
         self::assertArrayNotHasKey('uid', $view->formDraft);
     }

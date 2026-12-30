@@ -227,7 +227,7 @@ class JemControllerAttendee extends BaseController
         // handle changing the user - must also trigger onEventUserUnregistered
         $uid = (!empty($post['uid']) ? $post['uid'] : 0);
         $old_data = null;
-        if ($uid && $id) {
+        if ($id) {
             $model->setId($id);
             $old_data = $model->getData();
         }
@@ -269,7 +269,7 @@ class JemControllerAttendee extends BaseController
                     JemRegistrationTransition::dispatchDeletionMail($dispatcher, $old_data);
                 }
                 // Notify a new user or an existing user whose registration data changed.
-                if ($uid && $registrationChanged && !$manualPromotion) {
+                if ((!empty($row->uid) || !empty($row->guest_email)) && $registrationChanged && !$manualPromotion) {
                     JemRegistrationTransition::dispatchStatusMail($dispatcher, $row, $transition, false, true);
                 }
                 // but show warning if mailer is disabled

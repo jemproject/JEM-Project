@@ -155,4 +155,157 @@ final class GuestRebookingJoomlaTest extends JoomlaTestCase
         self::assertNull($result[0]->after->uid);
         self::assertSame($row->guest_email, $result[0]->after->guest_email);
     }
+
+    /** Switch from the public booking form to an authorised organiser. */
+    private function editor(object $row, bool $frontend): object
+    {
+        require_once JPATH_SITE . '/components/com_jem/factory.php';
+        require_once JPATH_SITE . '/components/com_jem/models/editattendee.php';
+        $app = Factory::getApplication();
+        $operator = new class extends JemUser {
+            public function __construct()
+            {
+                $this->id = 91;
+                $this->name = 'Event organiser';
+                $this->guest = 0;
+            }
+
+            public function authorise($action, $assetname = null)
+            {
+                return $action === 'jem.attendees.manage';
+            }
+        };
+        (new ReflectionProperty(JemUserAbstract::class, 'instances_jemuser'))->setValue(null, [91 => $operator]);
+        $app->loadIdentity($operator);
+        $identity = new \Joomla\CMS\User\User();
+        $identity->id = $operator->id;
+        $app->getSession()->set('user', $identity);
+        $model = $frontend ? new JemModelEditattendee() : new JemModelAttendee();
+        $model->setId((int) $row->id);
+
+        return $model;
+    }
+
+    private function persisted(object $row): object
+    {
+        return $this->db->setQuery('SELECT * FROM #__jem_register WHERE id=' . (int) $row->id)->loadObject();
+    }
+
+    public function testBackendGuestNameAndQuantity(): void
+    {
+        $row = $this->reserve(2, 'Guest & Co');
+        $model = $this->editor($row, false);
+        self::assertSame('Guest & Co', $model->getData()->username);
+        $same = ['id' => $row->id, 'event' => 11, 'uid' => 0, 'places' => 2, 'status' => 1];
+        self::assertNotFalse($model->store($same), (string) $model->getError());
+        self::assertSame((int) $row->revision, (int) $this->persisted($row)->revision);
+        $data = ['id' => $row->id, 'event' => 11, 'uid' => 0, 'places' => 3, 'status' => 1];
+        self::assertNotFalse($model->store($data), (string) $model->getError());
+        $changed = $this->persisted($row);
+        self::assertSame(3, (int) $changed->places);
+        self::assertNull($changed->uid);
+        foreach (['reference', 'guest_name', 'guest_email', 'guest_verified_at'] as $field) {
+            self::assertSame($row->$field, $changed->$field);
+        }
+        $data['_expected_revision'] = $row->revision;
+        $data['places'] = 1;
+        self::assertFalse($model->store($data));
+        self::assertSame(3, (int) $this->persisted($row)->places);
+        $data['_expected_revision'] = $changed->revision;
+        $data['places'] = $changed->places;
+        $data['status'] = -1;
+        self::assertNotFalse($model->store($data), (string) $model->getError());
+        self::assertSame(-1, (int) $this->persisted($row)->status);
+    }
+
+    public function testBackendKeepsGuestAndAccountSeparate(): void
+    {
+        $row = $this->reserve(2);
+        $model = $this->editor($row, false);
+        $data = ['id' => $row->id, 'event' => 11, 'uid' => 91, 'places' => 4, 'status' => 1];
+        self::assertFalse($model->store($data));
+        $unchanged = $this->persisted($row);
+        self::assertSame(2, (int) $unchanged->places);
+        self::assertNull($unchanged->uid);
+        self::assertSame((int) $row->revision, (int) $unchanged->revision);
+        $data['uid'] = 0;
+        $data['id'] = 0;
+        self::assertFalse($model->store($data));
+        self::assertSame(1, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register')->loadResult());
+    }
+
+    public function testFrontendGuestEditsRespectCapacityAndRevision(): void
+    {
+        $row = $this->reserve(2);
+        $model = $this->editor($row, true);
+        $data = ['revision' => $row->revision, 'places' => 3, 'status' => 1, 'comment' => 'Updated'];
+        self::assertNotFalse($model->store($data), (string) $model->getError());
+        $changed = $this->persisted($row);
+        self::assertSame(3, (int) $changed->places);
+        self::assertSame('Updated', $changed->comment);
+        self::assertSame($row->guest_email, $changed->guest_email);
+        self::assertNull($changed->uid);
+        $model->setId((int) $row->id);
+        $data['places'] = 4;
+        self::assertFalse($model->store($data));
+        $data['revision'] = $changed->revision;
+        $this->db->setQuery('UPDATE #__jem_events SET maxplaces=3 WHERE id=11')->execute();
+        self::assertFalse($model->store($data));
+        self::assertSame(3, (int) $this->persisted($row)->places);
+    }
+
+    public function testBackendAndFrontendKeepInvitationQuantities(): void
+    {
+        $row = $this->reserve(2);
+        $this->db->setQuery("UPDATE #__jem_register SET invitation_key='test2611', invitation_quantity=2 WHERE id="
+            . (int) $row->id)->execute();
+        foreach ([false, true] as $frontend) {
+            $model = $this->editor($row, $frontend);
+            $data = ['id' => $row->id, 'event' => 11, 'revision' => $row->revision, 'places' => 3, 'status' => 1];
+            self::assertFalse($model->store($data));
+            self::assertSame(\Joomla\CMS\Language\Text::_('COM_JEM_ATTENDEE_INVITATION_FIXED'), $model->getError());
+            self::assertSame(2, (int) $this->persisted($row)->places);
+        }
+    }
+
+    public function testBackendAndFrontendPreserveGuestOrder(): void
+    {
+        $this->enablePricing();
+        $row = $this->reserve(2, 'Guest', [1 => 2]);
+        foreach ([false, true] as $frontend) {
+            $model = $this->editor($row, $frontend);
+            $data = ['id' => $row->id, 'event' => 11, 'revision' => $row->revision, 'status' => 1,
+                'comment' => $frontend ? 'Front' : 'Back'];
+            if ($frontend) {
+                $data['admissions'] = [1 => 2];
+            }
+            self::assertNotFalse($model->store($data), (string) $model->getError());
+            $row = $this->persisted($row);
+            self::assertSame($data['comment'], $row->comment);
+            self::assertSame(16.0, (float) $row->grand_total);
+            $items = $this->service->commercialItems((int) $row->id, (int) $row->revision);
+            self::assertSame(2, (int) $items[0]->quantity);
+            $model->setId((int) $row->id);
+            $data['revision'] = $row->revision;
+            $data['admissions'] = [1 => 3];
+            self::assertFalse($model->store($data));
+            self::assertSame(2, (int) $this->persisted($row)->places);
+        }
+    }
+
+    public function testBackendKeepsDeskBuyerWithoutEmailSeparateFromOtherGuests(): void
+    {
+        $row = $this->reserve(2);
+        $this->db->setQuery('UPDATE #__jem_register SET guest_email=NULL, guest_verified_at=NULL WHERE id='
+            . (int) $row->id)->execute();
+        $other = $this->reserve(1, 'Second guest');
+        $model = $this->editor($row, false);
+        $data = ['id' => $row->id, 'event' => 11, 'status' => 1, 'places' => 3];
+        self::assertNotFalse($model->store($data), (string) $model->getError());
+        $changed = $this->persisted($row);
+        self::assertSame(3, (int) $changed->places);
+        self::assertNull($changed->uid);
+        self::assertNull($changed->guest_email);
+        self::assertSame(1, (int) $this->persisted($other)->places);
+    }
 }

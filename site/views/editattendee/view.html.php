@@ -25,12 +25,17 @@ class JemViewEditattendee extends JemView
         JemHelper::setNoStoreHeaders();
         $this->formDraft = JemAttendeeFormHelper::getDraft((int) $this->row->event, (int) $this->row->id);
         unset($this->formDraft['uid']);
+        $fixedQuantities = !empty($this->row->invitation_key)
+            || (empty($this->row->uid) && in_array((string) $this->row->pricing_mode, ['single', 'multiple', 'priced'], true));
+        if ($fixedQuantities) {
+            unset($this->formDraft['places']);
+        }
         $this->row = JemAttendeeFormHelper::restoreRow($this->row, $this->formDraft);
         $this->pricing = $this->getModel()->getPricingData((int) $this->row->event, (int) $this->row->uid, (int) $this->row->id);
         $this->capacity = $this->getModel()->getCapacityData((int) $this->row->event, (int) $this->row->id);
         $this->commerceReadOnly = $this->pricing->is_priced && !JemFeaturePolicy::current()->allows(JemFeaturePolicy::FEATURE_PRICING);
         $this->jemsettings = JemHelper::config();
-        if ($this->formDraft) {
+        if ($this->formDraft && !$fixedQuantities) {
             foreach ($this->pricing->options as $option) { $option->quantity = (int) ($this->formDraft['admissions'][$option->id] ?? 0); }
             foreach ($this->capacity->options as &$option) { $option['current_quantity'] = (int) ($this->formDraft['capacity_areas'][$option['key']] ?? 0); }
             unset($option);

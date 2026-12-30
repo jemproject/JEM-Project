@@ -708,7 +708,9 @@ final class JemRegistrationService
             $after->guest_verified_at = $options['guestVerifiedAt'];
         }
         $deskGuest = !empty($options['deskWrite']) && empty($input->uid) && !empty($after->guest_name);
-        $after->uid = !empty($after->guest_email) || $deskGuest ? null : (int) ($after->uid ?? 0);
+        // A walk-up buyer can have a name without an email. Keep the existing NULL holder on edits.
+        $existingGuest = $before && ($before->uid ?? null) === null && trim((string) ($before->guest_name ?? '')) !== '';
+        $after->uid = !empty($after->guest_email) || $deskGuest || $existingGuest ? null : (int) ($after->uid ?? 0);
         $after->places = JemRegistrationQuantity::parse($after->places ?? 1);
         $after->status = (int) ($after->status ?? JemRegistrationTransition::ATTENDING);
         $after->waiting = !empty($after->waiting) ? 1 : 0;
