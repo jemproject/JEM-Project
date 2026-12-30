@@ -14,11 +14,8 @@ use Joomla\CMS\Router\Route;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Uri\Uri;
 
 require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
-
-$this->document->addScript(Uri::root(true) . '/media/com_jem/js/recurrence.js');
 
 $wa = $this->document->getWebAssetManager();
 $wa->useScript('keepalive')
@@ -622,7 +619,7 @@ $this->document->addStyleDeclaration('
                 </div>
                 <div class="accordion-item">
                     <h2 class="accordion-header" id="custom-header">
-                        <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#custom" aria-expanded="true" aria-controls="custom">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#custom" aria-expanded="false" aria-controls="custom">
                             <?php echo Text::_('COM_JEM_CUSTOMFIELDS'); ?>
                         </button>
                     </h2>
@@ -647,13 +644,13 @@ $this->document->addStyleDeclaration('
                 </div>
                 <div class="accordion-item">
                     <h2 class="accordion-header" id="registra-header">
-                        <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#registra" aria-expanded="true" aria-controls="registra">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#registra" aria-expanded="false" aria-controls="registra">
                             <?php echo Text::_('COM_JEM_REGISTRATION'); ?>
                         </button>
                     </h2>
                     <div id="registra" class="accordion-collapse collapse" aria-labelledby="registra-header" data-bs-parent="#accordionEventForm">
                         <div class="accordion-body">
-                            <ul class="adminformlist" style="margin-bottom: 60px;">
+                            <ul class="adminformlist">
                                 <li><div class="label-form"><?php echo $this->form->renderfield('registra'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('registra_from'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('registra_until'); ?></div></li>
@@ -733,63 +730,17 @@ $this->document->addStyleDeclaration('
                 </div>
                 <div class="accordion-item">
                     <h2 class="accordion-header" id="recurrence-header">
-                        <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#recurrence" aria-expanded="true" aria-controls="recurrence">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#recurrence" aria-expanded="false" aria-controls="recurrence">
                             <?php echo Text::_('COM_JEM_RECURRING_EVENTS'); ?>
                         </button>
                     </h2>
 
                     <div id="recurrence" class="accordion-collapse collapse" aria-labelledby="recurrence-header" data-bs-parent="#accordionEventForm">
                         <div class="accordion-body">
-                            <ul class="adminformlist">
-                                <li><div class="label-form"><?php echo $this->form->renderfield('recurrence_type', null, $recurr->recurrence_type); ?></div></li>
-                                <li id="jem-series-period-notice" hidden>
-                                    <p class="alert alert-info py-2 mb-1"><?php echo Text::_('COM_JEM_SERIES_PERIOD_NOTICE'); ?></p>
-                                </li>
-                                <li id="recurrence_output" class="m-3">
-                                    <?php if ($recurr->recurrence_number){ ?>
-                                        <input type="hidden" name="recurrence_number" id="recurrence_number" value="<?php echo $recurr->recurrence_number;?>">
-                                    <?php } ?>
-                                    <label></label>
-                                </li>
-                                <?php
-                                switch ($recurr->recurrence_type) {
-                                    case 1:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_day;
-                                        break;
-                                    case 2:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_week;
-                                        break;
-                                    case 3:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_month;
-                                        break;
-                                    case 4:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_week;
-                                        break;
-                                    case 5:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_year;
-                                        break;
-                                    case 6:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_lastday;
-                                        break;
-                                    default:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_day;
-                                        break;
-
-                                }
-
-                                $limitdate = new DateTime('now');
-                                $limitdate->modify('+' . $anticipation . ' month');
-                                $limitdate = $limitdate->format('d-m-Y');
-                                ?>
-                                <li id="counter_row" style="display: none;">
-                                    <div class="label-form"><?php echo $this->form->renderfield('recurrence_limit_date', null, $recurr->recurrence_limit_date ?? $recurr->recurrence_limit_date); ?></div>
-                                    <br><div><small>
-                                            <?php
-                                            echo Text::sprintf(Text::_('COM_JEM_EVENT_NOTICE_GENSHIELD'),$limitdate);
-                                            ?></small></div>
-                                </li>
-                            </ul>
-
+                            <?php
+                            $recurrenceRule = $recurr;
+                            require JPATH_SITE . '/components/com_jem/common/views/tmpl/recurrence_rule.php';
+                            ?>
                             <input type="hidden" name="recurrence_number" id="recurrence_number" value="<?php echo $this->item->recurrence_number;?>" />
                             <input type="hidden" name="recurrence_number_saved" id="recurrence_number_saved" value="<?php echo $this->item->recurrence_number;?>" />
                             <input type="hidden" name="recurrence_byday" id="recurrence_byday" value="<?php echo $this->item->recurrence_byday;?>" />

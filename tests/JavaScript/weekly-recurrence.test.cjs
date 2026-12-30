@@ -110,6 +110,20 @@ test('date change listener only rebuilds automatic weekly selection', () => {
     assert.equal(renders, 2);
 });
 
+test('the shared editor labels its interval and keeps the selected value and generation limit', () => {
+    const {context, fields} = editor();
+    fields['jem-generation-limit'] = {};
+    fields.recurrence_output.dataset = {intervals: JSON.stringify({3: 'Repeat every (months)', limits: {3: 'March'}})};
+    context.renderRecurrenceInterval(fields.recurrence_output, '3');
+    const [label, select] = fields.recurrence_output.children[0].children;
+    assert.equal(label.htmlFor, select.id);
+    assert.equal(label.textContent, 'Repeat every (months)');
+    assert.equal(select.className, 'form-select');
+    assert.equal(select.options.length, 18);
+    assert.equal(select.options[1].selected, true);
+    assert.equal(fields['jem-generation-limit'].textContent, 'March');
+});
+
 test('interval remains selected when the recurrence UI is rebuilt', () => {
     const e = editor();
     e.fields.recurrence_selectlist = {value: '3'};

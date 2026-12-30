@@ -9,63 +9,19 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Date\Date;
 ?>
 
 <!-- RECURRENCE START -->
 <fieldset class="panelform" style="margin:0">
     <legend><?php echo Text::_('COM_JEM_RECURRENCE'); ?></legend>
-    <dl class="jem-dl">
-        <dt><?php echo $this->form->getLabel('recurrence_type'); ?></dt>
-        <dd><?php echo $this->form->getInput('recurrence_type', null, $this->item->recurrence_type); ?></dd>
-        <dd id="jem-series-period-notice" hidden>
-            <p class="alert alert-info py-2 mb-1"><?php echo Text::_('COM_JEM_SERIES_PERIOD_NOTICE'); ?></p>
-        </dd>
-        <dt> </dt>
-        <dd id="recurrence_output"></dd>
-        <dt> </dt>
-        <dd>
-            <div id="counter_row" style="display: none;">
-                <?php echo $this->form->getLabel('recurrence_limit_date'); ?>
-                <?php echo $this->form->getInput('recurrence_limit_date', null, $this->item->recurrence_limit_date); ?>
-                <br>
-                <div class="recurrence_notice"><small>
-                        <?php
-                        switch ($this->item->recurrence_type) {
-                            case 1:
-                                $anticipation = $this->jemsettings->recurrence_anticipation_day;
-                                break;
-                            case 2:
-                                $anticipation = $this->jemsettings->recurrence_anticipation_week;
-                                break;
-                            case 3:
-                                $anticipation = $this->jemsettings->recurrence_anticipation_month;
-                                break;
-                            case 4:
-                                $anticipation = $this->jemsettings->recurrence_anticipation_week;
-                                break;
-                            case 5:
-                                $anticipation = $this->jemsettings->recurrence_anticipation_year;
-                                break;
-                            case 6:
-                                $anticipation = $this->jemsettings->recurrence_anticipation_lastday;
-                                break;
-                            default:
-                                $anticipation = $this->jemsettings->recurrence_anticipation_day;
-                                break;
-                        }
-
-                        $limitdate = new Date('now +' . $anticipation . 'month');
-                        $limitdate = '<strong>' . JemOutput::formatLongDateTime($limitdate->format('Y-m-d'), '') . '</strong>';
-                        echo Text::sprintf(Text::_('COM_JEM_EDITEVENT_NOTICE_GENSHIELD'), $limitdate);
-                        ?></small>
-                </div>
-            </div>
-        </dd>
-    </dl>
+    <?php
+    $recurrenceRule = $this->item;
+    require JPATH_SITE . '/components/com_jem/common/views/tmpl/recurrence_rule.php';
+    ?>
     <input type="hidden" name="recurrence_number" id="recurrence_number" value="<?php echo $this->item->recurrence_number; ?>" />
     <input type="hidden" name="recurrence_number_saved" id="recurrence_number_saved" value="<?php echo $this->item->recurrence_number; ?>">
     <input type="hidden" name="recurrence_byday" id="recurrence_byday" value="<?php echo $this->item->recurrence_byday; ?>" />
+    <input type="hidden" name="recurrence_bylastday" id="recurrence_bylastday" value="<?php echo htmlspecialchars((string) ($this->item->recurrence_bylastday ?? ''), ENT_QUOTES, 'UTF-8'); ?>" />
     <?php echo $this->loadTemplate('customschedule'); ?>
 
     <script>

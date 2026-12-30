@@ -170,12 +170,31 @@ function start_recurrencescript(el) {
     }
 }
 
-/**
- * the output of the script (a part of them is included in
- * this function)
- *
- * @access public
- **/
+/** Render labelled controls in the shared rule editor. Older overrides still use the sentence layout. */
+function renderRecurrenceInterval(container, type) {
+    var labels = JSON.parse(container.dataset.intervals);
+    var field = function (caption, select) {
+        var group = document.createElement('div');
+        var label = document.createElement('label');
+        label.htmlFor = select.id;
+        label.textContent = caption;
+        select.className = 'form-select';
+        if (select.multiple) {
+            group.className = 'jem-repeat-wide';
+        }
+        group.appendChild(label);
+        group.appendChild(select);
+        container.appendChild(group);
+    };
+    field(labels[type], generate_selectlist(type));
+    if (type === '4') {
+        field(labels.weekdays, generate_selectlist_weekday());
+    } else if (type === '6') {
+        field(labels.lastDays, generate_selectlist_lastday());
+    }
+    document.getElementById('jem-generation-limit').textContent = labels.limits[type];
+}
+
 function output_recurrencescript() {
 
     var $select_value = $select_element.value;	// the value of the select list
@@ -192,13 +211,12 @@ function output_recurrencescript() {
     toggle_custom_schedule(false);
 
     if ($select_value != 0) { // want the user a recurrence
-        // create an element by the generate_output function
-        // ** $select_output is an array of all sentences of each type **
-        var $element = generate_output($select_output[$select_value], $select_value);
-
-        // robust DOM handling (no replaceChild on empty container)
         $content.textContent = '';
-        $content.appendChild($element);
+        if ($content.dataset?.intervals) {
+            renderRecurrenceInterval($content, $select_value);
+        } else {
+            $content.appendChild(generate_output($select_output[$select_value], $select_value));
+        }
         if ($select_value === '2') {
             $content.appendChild(generateWeeklyDays());
         }
@@ -206,18 +224,12 @@ function output_recurrencescript() {
         set_parameter();	// set the new parameter
 
         // show the counter
-        document.getElementById("counter_row").style.display = "table-row";
+        document.getElementById("counter_row").style.display = $content.dataset?.intervals ? "block" : "table-row";
 
     } else {
 
         document.getElementById("recurrence_number").value = 0;	// set the parameter
-        var $nothing = document.createElement("span"); // create a new "empty" element
-        $nothing.appendChild(document.createTextNode(""));
-
-        // robust DOM handling (no replaceChild on empty container)
         $content.textContent = '';
-        $content.appendChild($nothing);
-
         document.getElementById("counter_row").style.display = "none"; // hide the counter
     }
 }

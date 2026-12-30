@@ -35,3 +35,95 @@
     background: var(--body-bg, Canvas);
 }
 .jem-recurrence-change::backdrop { background: rgb(0 0 0 / 45%); }
+
+/* Adapt to the width of the editor panel in either application. */
+.jem-repeat-editor {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    min-width: 0;
+}
+.jem-repeat-editor .jem-repeat-rule,
+.jem-repeat-editor .jem-recurrence-end {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1rem !important;
+}
+.jem-repeat-rule:has(#recurrence_output:empty) {
+    grid-template-columns: minmax(0, 1fr);
+}
+.jem-repeat-editor #recurrence_output {
+    display: contents;
+}
+.jem-repeat-editor .jem-repeat-wide,
+.jem-repeat-editor .jem-weekly-days {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin: 0;
+}
+.jem-repeat-editor :is(.jem-repeat-rule, .jem-recurrence-end) > div,
+.jem-repeat-editor .controls,
+.jem-repeat-editor .field-calendar,
+.jem-repeat-editor .input-group {
+    min-width: 0;
+}
+.jem-repeat-editor .control-group:not([hidden]):not(.hidden):not(.d-none) {
+    display: block;
+    margin: 0;
+}
+.jem-repeat-editor .control-label,
+.jem-repeat-editor .controls {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+}
+#jem-repeat-editor label {
+    display: block;
+    overflow-wrap: anywhere;
+    float: none;
+    width: auto;
+    margin: 0 0 .35rem;
+    padding: 0;
+}
+#jem-repeat-editor select,
+#jem-repeat-editor .field-calendar {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+#jem-repeat-editor.jem-repeat-editor select:not([multiple]),
+#jem-repeat-editor.jem-repeat-editor .field-calendar .input-group > * {
+    min-height: calc(1.5em + 1rem + 2px);
+    margin-block: 0;
+}
+#jem-repeat-editor.jem-repeat-editor select:not([multiple]) {
+    padding-inline: .75rem 3.25rem;
+    text-overflow: ellipsis;
+}
+.jem-repeat-editor .field-calendar .input-group {
+    flex-wrap: nowrap;
+}
+.jem-repeat-editor #jform_recurrence_limit_date {
+    min-width: 0;
+    flex: 1 1 0;
+}
+@container (width > 30rem) {
+    .jem-repeat-editor #counter_row > .control-group {
+        width: calc(50% - .5rem);
+    }
+}
+.jem-repeat-editor .jem-repeat-note {
+    display: block;
+    margin-top: .5rem;
+    line-height: 1.4;
+}
+@container (max-width: 30rem) {
+    .jem-repeat-editor .jem-repeat-rule,
+    .jem-repeat-editor .jem-recurrence-end {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
