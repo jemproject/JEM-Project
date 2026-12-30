@@ -2685,15 +2685,26 @@ class JemHelper
             'state', 'created', 'created_by', 'modified', 'modified_by'
         );
         $sourceColumns = array_slice($columns, 1);
-        $query = 'INSERT INTO ' . $db->quoteName('#__jem_links')
-            . ' (' . implode(', ', $db->quoteName($columns)) . ')'
-            . ' SELECT ' . $targetEventId . ', ' . implode(', ', $db->quoteName($sourceColumns))
+        // Plain reads avoid the source range locks taken by INSERT ... SELECT on InnoDB.
+        $links = $db->setQuery('SELECT ' . implode(', ', $db->quoteName($sourceColumns))
             . ' FROM ' . $db->quoteName('#__jem_links')
-            . ' WHERE ' . $db->quoteName('event_id') . ' = ' . $sourceEventId;
+            . ' WHERE ' . $db->quoteName('event_id') . ' = ' . $sourceEventId
+            . ' ORDER BY id')->loadRowList();
+        if ($links) {
+            $values = [];
+            foreach ($links as $row) {
+                $values[] = '(' . $targetEventId . ', ' . implode(', ', array_map(
+                    static fn ($value) => $value === null ? 'NULL' : $db->quote((string) $value),
+                    $row
+                )) . ')';
+            }
+            if (!$db->setQuery('INSERT INTO ' . $db->quoteName('#__jem_links')
+                . ' (' . implode(', ', $db->quoteName($columns)) . ') VALUES ' . implode(', ', $values))->execute()) {
+                return false;
+            }
+        }
 
-        $db->setQuery($query);
-
-        return $db->execute();
+        return true;
     }
 
     /**
@@ -2949,13 +2960,20 @@ class JemHelper
                                 if (!$new_event->store()) {
                                     throw new RuntimeException($new_event->getError() ?: Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
                                 }
-                                $insertQuery = 'INSERT INTO #__jem_cats_event_relations (itemid, catid)'
-                                    . ' SELECT ' . (int) $new_event->id . ', catid'
-                                    . ' FROM #__jem_cats_event_relations'
-                                    . ' WHERE itemid = ' . (int) $ref_event->id;
-                                if (!$db->setQuery($insertQuery)->execute()) {
-                                    throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
+                                // Read separately so concurrent series do not lock one another's category ranges.
+                                $categories = $db->setQuery('SELECT catid FROM #__jem_cats_event_relations'
+                                    . ' WHERE itemid = ' . (int) $ref_event->id)->loadColumn();
+                                if ($categories) {
+                                    $values = array_map(
+                                        static fn ($id) => '(' . (int) $new_event->id . ', ' . (int) $id . ')',
+                                        $categories
+                                    );
+                                    if (!$db->setQuery('INSERT INTO #__jem_cats_event_relations (itemid, catid) VALUES '
+                                        . implode(', ', $values))->execute()) {
+                                        throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
+                                    }
                                 }
+
                                 if (!self::copyEventLinks((int) $ref_event->id, (int) $new_event->id)) {
                                     throw new RuntimeException('Error saving links for new recurrence');
                                 }
@@ -2965,7 +2983,12 @@ class JemHelper
                                 $db->transactionCommit(true);
                                 $recurrence_row['counter']++;
                             } catch (Throwable $error) {
-                                $db->transactionRollback(true);
+                                try {
+                                    $db->transactionRollback(true);
+                                } catch (Throwable $rollbackError) {
+                                    // InnoDB may already have rolled back the entire transaction and its savepoints.
+                                    throw $error;
+                                }
                                 throw $error;
                             }
 

@@ -1327,7 +1327,10 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         $finderCommitted = false;
         $seriesDb = null;
         $seriesTransactionActive = false;
-        if (!$isInitialEvent || $recurrencePlan['required'] || $customSeriesCreate || ($existingSeriesId > 0 && $customSeriesScope !== 'occurrence')) {
+        // Commit the root, its category relations and all generated dates as one save.
+        $generatesDates = !empty($data['dates']) && !empty($data['recurrence_type']) && $recurrencenumber > 0;
+        if ($generatesDates || !$isInitialEvent || $recurrencePlan['required'] || $customSeriesCreate
+            || ($existingSeriesId > 0 && $customSeriesScope !== 'occurrence')) {
             $seriesDb = Factory::getContainer()->get('DatabaseDriver');
             $seriesDb->transactionStart();
             $seriesTransactionActive = true;
