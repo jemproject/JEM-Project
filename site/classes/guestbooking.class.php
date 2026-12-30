@@ -56,7 +56,8 @@ final class JemGuestBooking
             'max' => min((int) $event->maxplaces, (int) $event->maxbookeduser ?: (int) $event->maxplaces)];
         if ($event->guestPriced) {
             foreach ((new JemFrontendOrder($this->db))->options($id, $guest) as $price) {
-                if ($event->guestMode === 2 || (float) $price['unit_gross'] === 0.0) {
+                if ($event->guestMode === 2
+                    || ((float) $price['unit_gross'] === 0.0 && (float) $price['management_fee_value'] === 0.0)) {
                     $options['prices'][] = $price;
                 }
             }

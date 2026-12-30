@@ -40,6 +40,8 @@ final class RegistrationRelocationTransactionTest extends TestCase
             self::assertSame(1, preg_match('/CREATE TABLE IF NOT EXISTS `#__jem_' . $name . '`\s*\(.*?\)\s*ENGINE=[^;]+;/s', $schema, $matches));
             $this->db->setQuery(str_replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMPORARY TABLE', $matches[0]))->execute();
         }
+        $this->db->setQuery('CREATE TEMPORARY TABLE #__users (id INT PRIMARY KEY, block TINYINT, activation VARCHAR(100))')->execute();
+        $this->db->setQuery("INSERT INTO #__users VALUES (15,0,''),(16,0,''),(42,0,'')")->execute();
         $this->insert('config', ['keyname' => 'registration_schema_ready', 'value' => '1']);
         $this->insert('config', ['keyname' => 'operating_profile', 'value' => 'ticketing']);
         $snapshot = ['schema' => 'jem-venue-capacity/v1', 'country_code' => 'ES', 'spaces' => [[

@@ -146,6 +146,14 @@ final class JemPricedCancellation
         foreach ($items as $source) {
             $line = clone $source;
             $removed = $line->line_kind === 'admission' ? ($cancelled[(int) $line->line_number] ?? 0) : 0;
+            if ($line->line_kind === 'management_fee') {
+                $feePolicy = json_decode((string) $line->condition_snapshot, true, 512, JSON_THROW_ON_ERROR);
+                // An unpaid release removes the fee. Only fees already paid can be retained.
+                $paid = in_array($registration->payment_state ?? '', ['paid', 'refund_pending'], true);
+                if (!$paid || !empty($feePolicy['refundable'])) {
+                    $removed = min($quantity, (int) $line->quantity);
+                }
+            }
             if ($removed > 0) {
                 $line->quantity = (int) $line->quantity - $removed;
                 $storedConditions = json_decode((string) ($line->condition_snapshot ?? ''), true);
@@ -165,6 +173,11 @@ final class JemPricedCancellation
                     $totals[$field] = $totals[$field]
                         ->minus(JemMoney::fromDecimal((string) $source->$lineField, $currency))
                         ->plus(JemMoney::fromDecimal((string) $line->$lineField, $currency));
+                }
+            }
+            if ($line->line_kind === 'management_fee') {
+                foreach (['net', 'tax', 'gross'] as $part) {
+                    $totals['management_fee_' . $part] = JemMoney::fromDecimal($line->{'line_' . $part}, $currency);
                 }
             }
             if ((int) $line->quantity > 0) {

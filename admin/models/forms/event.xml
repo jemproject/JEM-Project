@@ -740,6 +740,7 @@
             filter="integer"
             layout="joomla.form.field.radio.switcher"
             label="COM_JEM_EVENT_MANAGEMENT_FEE_REFUNDABLE"
+            description="COM_JEM_EVENT_MANAGEMENT_FEE_REFUNDABLE_DESC"
             showon="pricing_mode:single,multiple"
         >
             <option value="1">JYES</option>

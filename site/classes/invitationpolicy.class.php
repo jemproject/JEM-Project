@@ -91,7 +91,10 @@ final class JemInvitationPolicy
             }
         }
         unset($line);
-        foreach (['subtotal_net', 'tax_total', 'grand_total'] as $name) {
+        unset($quote['management_fee']);
+        $quote['tax_summary'] = [];
+        foreach (['admission_gross', 'subtotal_net', 'tax_total', 'grand_total',
+            'management_fee_net', 'management_fee_tax', 'management_fee_gross'] as $name) {
             $quote[$name] = '0.00';
         }
         return $quote;

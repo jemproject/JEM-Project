@@ -279,9 +279,9 @@ final class JemPricedRegistrationService
         $after->subtotal_net = (string) $quote['subtotal_net'];
         $after->discount_total = '0.00';
         $after->tax_total = (string) $quote['tax_total'];
-        $after->management_fee_net = '0.00';
-        $after->management_fee_tax = '0.00';
-        $after->management_fee_gross = '0.00';
+        $after->management_fee_net = $quote['management_fee_net'];
+        $after->management_fee_tax = $quote['management_fee_tax'];
+        $after->management_fee_gross = $quote['management_fee_gross'];
         $after->grand_total = (string) $quote['grand_total'];
         $after->payment_state = null;
         $after->external_payment_reference = null;
@@ -359,7 +359,11 @@ final class JemPricedRegistrationService
             $lock
         );
         $byPrice = array();
+        $storedFee = null;
         foreach ($stored as $item) {
+            if ($item->line_kind === 'management_fee') {
+                $storedFee = $item;
+            }
             if (($item->line_kind ?? '') === 'admission' && (int) ($item->event_price_id ?? 0) > 0) {
                 $byPrice[(int) $item->event_price_id] = $item;
             }
@@ -442,7 +446,21 @@ final class JemPricedRegistrationService
         $quote['tax_total'] = $taxTotal->decimal();
         $quote['grand_total'] = $grandTotal->decimal();
 
-        return $quote;
+        // Existing places keep their original fee policy, including reservations created without a fee.
+        $delta = (int) $quote['quantity'] - (int) $registration->places;
+        $terms = $quote['management_fee'] ?? null;
+        $units = $delta;
+        if ($storedFee) {
+            $terms = (array) $storedFee;
+            $conditions = json_decode((string) $storedFee->condition_snapshot, true, 512, JSON_THROW_ON_ERROR);
+            $terms['refundable'] = !empty($conditions['refundable']);
+            if (!$terms['refundable'] && in_array($registration->payment_state ?? '', ['paid', 'refund_pending'], true)) {
+                $units = max(0, $delta);
+            }
+            $units += (int) $storedFee->quantity;
+        }
+
+        return JemPricingQuoteService::addManagementFee($quote, $terms, $units);
     }
 
     /** @param array $quote Authoritative quote. @return array Physical area quantities. */
@@ -510,6 +528,25 @@ final class JemPricedRegistrationService
                 ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             );
         }, (array) $quote['lines']);
+        if (isset($quote['management_fee'])) {
+            $fee = $quote['management_fee'];
+            $conditions = ['schema' => 'jem-management-fee/v1', 'refundable' => $fee['refundable']];
+            unset($fee['refundable']);
+            $items[] = (object) ($fee + [
+                'line_kind' => 'management_fee',
+                'event_price_id' => null,
+                'capacity_pool_id' => null,
+                'item_code' => 'management_fee',
+                'item_name' => 'Management fee',
+                'currency' => $quote['currency'],
+                'price_includes_tax' => 1,
+                'calculation_mode' => 'fixed_per_ticket',
+                'calculation_value' => $fee['unit_gross'],
+                'calculation_basis' => 'gross',
+                'condition_snapshot' => json_encode($conditions, JSON_THROW_ON_ERROR),
+            ]);
+        }
+
         return array_merge($items, $quote['adjustment_items'] ?? []);
     }
 

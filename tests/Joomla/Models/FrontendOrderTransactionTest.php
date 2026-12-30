@@ -803,6 +803,179 @@ final class FrontendOrderTransactionTest extends TestCase
         $service->preview($event, $this->owner, ['prices' => [1 => 1]]);
     }
 
+    /** Set up two tax rates and a separate gross fee on a mixed order. */
+    private function feeEvent(bool $numbered = false): object
+    {
+        $event = $this->orderFixture();
+        $snapshot = json_decode($event->venue_snapshot, true);
+        if (!$numbered) {
+            unset($snapshot['seating']);
+        }
+        $this->db->setQuery("UPDATE #__jem_events SET management_fee_value=2, management_fee_tax_rate_id=1,
+            management_fee_refundable=1, venue_snapshot=" . $this->db->quote(json_encode($snapshot)) . " WHERE id=7")->execute();
+        $this->db->setQuery("UPDATE #__jem_tax_rates SET tax_type='standard', rate=21, code='vat21', name='VAT 21'")->execute();
+        $this->insert('tax_rates', ['id' => 2, 'code' => 'vat9', 'name' => 'VAT 9', 'tax_type' => 'reduced',
+            'rate' => '9.00', 'country_code' => 'ES']);
+        $this->db->setQuery("UPDATE #__jem_event_prices SET name='Adult', amount=12 WHERE id=1")->execute();
+        $this->insert('event_prices', ['id' => 3, 'event_id' => 7, 'capacity_pool_id' => 1,
+            'code' => 'child', 'name' => 'Child', 'amount' => '6.00', 'tax_rate_id' => 2]);
+        return $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=7')->loadObject();
+    }
+
+    public function testMixedFeesAreSeparateFromAdmissionsAndCapacity(): void
+    {
+        $event = $this->feeEvent();
+        $order = new JemFrontendOrder($this->db);
+        $review = $order->preview($event, $this->owner, ['prices' => [1 => 2, 3 => 1]]);
+        self::assertSame('36.00', $review['quote']['grand_total']);
+        self::assertSame('30.00', $review['quote']['admission_gross']);
+        self::assertCount(2, $review['quote']['lines']);
+        $row = $order->confirm($event, $this->owner, $review)->after;
+        self::assertSame(3, (int) $row->places);
+        self::assertSame('6.00', $row->management_fee_gross);
+        self::assertSame('4.96', $row->management_fee_net);
+        self::assertSame('1.04', $row->management_fee_tax);
+        self::assertSame('30.29', $row->subtotal_net);
+        self::assertSame('5.71', $row->tax_total);
+        $fee = $this->db->setQuery("SELECT * FROM #__jem_register_items WHERE line_kind='management_fee'")->loadObject();
+        self::assertSame(3, (int) $fee->quantity);
+        self::assertNull($fee->event_price_id);
+        self::assertNull($fee->capacity_pool_id);
+        self::assertSame('vat21', $fee->tax_code);
+        self::assertSame('6.00', $fee->line_gross);
+        self::assertSame(3, (int) $this->db->setQuery('SELECT SUM(quantity) FROM #__jem_register_capacity_allocations')->loadResult());
+    }
+
+    public function testFreeAdmissionWithGrossFeeIsPayableEvenWithNetAdmissionPrices(): void
+    {
+        $event = $this->feeEvent();
+        $this->db->setQuery("UPDATE #__jem_event_prices SET amount=0")->execute();
+        $this->db->setQuery("UPDATE #__jem_events SET prices_include_tax=0")->execute();
+        $order = new JemFrontendOrder($this->db);
+        $review = $order->preview($event, $this->owner, ['prices' => [3 => 1]]);
+        self::assertSame('2.00', $review['quote']['grand_total']);
+        self::assertSame('0.35', $review['quote']['management_fee_tax']);
+        self::assertSame('2.00', $order->confirm($event, $this->owner, $review)->after->grand_total);
+    }
+
+    public function testFeeTermsSurviveExtensionAndPartialCancellation(): void
+    {
+        $event = $this->feeEvent(true);
+        $order = new JemFrontendOrder($this->db);
+        $first = $order->preview($event, $this->owner, ['prices' => [1 => 2], 'seats' => '[2,3]']);
+        $order->confirm($event, $this->owner, $first);
+        $this->db->setQuery("UPDATE #__jem_events SET management_fee_value=5, management_fee_refundable=0")->execute();
+        $second = $order->preview($event, $this->owner, ['prices' => [1 => 2, 3 => 1], 'seats' => '[2,3,4]',
+            'seat_prices' => '{"2":1,"3":1,"4":3}']);
+        $row = $order->confirm($event, $this->owner, $second)->after;
+        self::assertSame('36.00', $row->grand_total);
+        $reduced = $this->reduceOrder($event, $row, [2 => 1], [2, 3])->after;
+        self::assertSame('28.00', $reduced->grand_total);
+        self::assertSame('4.00', $reduced->management_fee_gross);
+        self::assertSame(2, (int) $reduced->places);
+        self::assertSame(['4.00', '6.00', '4.00'], $this->db->setQuery(
+            "SELECT line_gross FROM #__jem_register_items WHERE line_kind='management_fee' ORDER BY registration_revision"
+        )->loadColumn());
+    }
+
+    public function testChangedFeeInvalidatesReviewBeforeSaving(): void
+    {
+        $event = $this->feeEvent();
+        $order = new JemFrontendOrder($this->db);
+        $review = $order->preview($event, $this->owner, ['prices' => [1 => 2]]);
+        $this->db->setQuery('UPDATE #__jem_events SET management_fee_value=3')->execute();
+        try {
+            $order->confirm($event, $this->owner, $review);
+            self::fail('A new fee requires a new review.');
+        } catch (JemPricingQuoteException $error) {
+            self::assertSame('quote_changed', $error->getReasonCode());
+        }
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register')->loadResult());
+    }
+
+    public function testInactiveOrExpiredTaxesAreExcludedFromTheSelector(): void
+    {
+        $event = $this->feeEvent();
+        $order = new JemFrontendOrder($this->db);
+        foreach (["published=0", "published=1, valid_until='2010-03-20'", "valid_until=NULL, country_code='DE'"] as $change) {
+            $this->db->setQuery("UPDATE #__jem_tax_rates SET $change WHERE id=2")->execute();
+            self::assertSame(['Adult', 'Price 2'], array_column($order->options(7, $this->owner), 'name'));
+        }
+        $this->db->setQuery('UPDATE #__jem_tax_rates SET published=0 WHERE id=1')->execute();
+        self::assertSame([], $order->options(7, $this->owner));
+        $this->expectException(JemPricingQuoteException::class);
+        $order->preview($event, $this->owner, ['prices' => [1 => 1]]);
+    }
+
+    public static function feeRefundCases(): iterable
+    {
+        yield 'retain fee, paid' => [0, true];
+        yield 'retain fee, outstanding' => [0, false];
+        yield 'return fee, paid' => [1, true];
+        yield 'return fee, outstanding' => [1, false];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('feeRefundCases')]
+    public function testCancellationUsesTheFeePolicyAtBooking(int $refundable, bool $paid): void
+    {
+        $event = $this->feeEvent();
+        $this->db->setQuery("UPDATE #__jem_events SET management_fee_refundable=$refundable")->execute();
+        $order = new JemFrontendOrder($this->db);
+        $review = $order->preview($event, $this->owner, ['prices' => [1 => 2, 3 => 1]]);
+        $row = $order->confirm($event, $this->owner, $review)->after;
+        $this->deskFixture();
+        $this->db->setQuery("ALTER TABLE #__users ADD name VARCHAR(120) DEFAULT 'Customer'")->execute();
+        $desk = new JemTicketService($this->db);
+        $ticket = $desk->lookup($row->reference, 7, $this->actor);
+        self::assertSame(3600, $ticket['payment']['due']);
+        if ($paid) {
+            $desk->execute('payment', [
+                'reference' => $row->reference, 'event_id' => 7, 'version' => $ticket['version'],
+                'operation' => JemRegistrationIdentity::generateOperationReference(),
+                'amount' => '36.00', 'currency' => 'EUR', 'method' => 'cash',
+            ], $this->actor);
+            $row = $this->db->setQuery("SELECT * FROM #__jem_register WHERE event=7")->loadObject();
+        }
+        $this->db->setQuery("UPDATE #__jem_events SET management_fee_refundable=1-management_fee_refundable")->execute();
+        $partial = $this->reduceOrder($event, $row, [2 => 1], [])->after;
+        $retain = $paid && !$refundable;
+        self::assertSame($retain ? '30.00' : '28.00', $partial->grand_total);
+        self::assertSame($retain ? '6.00' : '4.00', $partial->management_fee_gross);
+        $balance = $desk->lookup($row->reference, 7, $this->actor)['payment'];
+        self::assertSame($paid ? ($refundable ? 800 : 600) : 0, $balance['refund']);
+        self::assertSame($paid ? 0 : 2800, $balance['due']);
+        (new JemRegistrationService($this->db))->cancelByIds([(int) $row->id], 7, ['actorId' => 99, 'source' => 'test']);
+        $cancelled = $desk->lookup($row->reference, 7, $this->actor);
+        self::assertSame($paid ? ($refundable ? 3600 : 3000) : 0, $cancelled['payment']['refund']);
+        self::assertSame(0, $cancelled['payment']['due']);
+        self::assertSame($paid ? 3600 : 0, $cancelled['payment']['paid']);
+        self::assertSame($paid ? 'refund_pending' : 'free', $cancelled['payment']['state']);
+    }
+
+    public function testWaitingFeesDoNotConsumeAdditionalPlaces(): void
+    {
+        $event = $this->feeEvent();
+        $this->db->setQuery("UPDATE #__jem_capacity_pools SET capacity=2 WHERE id=1")->execute();
+        $order = new JemFrontendOrder($this->db);
+        $review = $order->preview($event, $this->owner, ['prices' => [1 => 2, 3 => 1]]);
+        $row = $order->confirm($event, $this->owner, $review)->after;
+        self::assertSame(1, (int) $row->waiting);
+        self::assertSame(3, (int) $row->places);
+        self::assertSame('36.00', $row->grand_total);
+    }
+
+    public function testComplimentaryInvitationWaivesFeeToo(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/invitationpolicy.class.php';
+        $event = $this->feeEvent();
+        $review = (new JemFrontendOrder($this->db))->preview($event, $this->owner, ['prices' => [1 => 1]]);
+        $free = JemInvitationPolicy::complimentary($review['quote']);
+        self::assertSame('0.00', $free['grand_total']);
+        self::assertSame('0.00', $free['management_fee_gross']);
+        self::assertSame([], $free['tax_summary']);
+        self::assertCount(1, (new JemPricedRegistrationService($this->db))->quoteItems($free));
+    }
+
     /** @param string $table Test table suffix. @param array $data Fixture values. @return void */
     private function insert(string $table, array $data): void
     {

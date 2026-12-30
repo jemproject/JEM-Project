@@ -174,6 +174,15 @@
                     summary.append(row);
                 }
                 if (order && groups.size) {
+                    const feeUnits = Math.max(0, selected.size + (order.feeOffset || 0));
+                    const fee = Math.round(Number(order.fee || 0) * 100) * feeUnits;
+                    if (fee > 0 && complete) {
+                        total += fee;
+                        const cost = document.createElement('p');
+                        const formatted = (fee / 100).toLocaleString(undefined, {style: 'currency', currency: order.prices[0].currency});
+                        cost.textContent = order.labels.fee + ' × ' + feeUnits + ': ' + formatted;
+                        summary.append(cost);
+                    }
                     const amount = document.createElement('p'); amount.className = 'jem-seat-order-total'; amount.dataset.orderTotal = '';
                     amount.setAttribute('aria-live', 'polite');
                     amount.textContent = order.labels.total + ': ' + (complete

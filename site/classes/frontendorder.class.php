@@ -31,23 +31,25 @@ final class JemFrontendOrder
         $groups = array_map('intval', $user->getAuthorisedGroups());
         $now = $this->db->quote(gmdate('Y-m-d H:i:s'));
         $query = $this->db->getQuery(true)->select(['p.id', 'p.name', 'p.min_quantity', 'p.max_quantity', 'p.amount', 'p.is_default', 'p.user_group_id', 'p.min_age', 'p.max_age', 'p.verification_mode',
-            'p.view_rule', 'e.currency', 'e.prices_include_tax', 't.tax_type', 't.rate',
+            'p.view_rule', 'p.tax_rate_id', 'e.currency', 'e.prices_include_tax', 'e.management_fee_value', 'e.management_fee_refundable',
             'cp.venue_capacity_area_id', 'cp.venue_layout_id', 'cp.name AS area_name'])
             ->from('#__jem_event_prices AS p')->join('LEFT', '#__jem_capacity_pools AS cp ON cp.id=p.capacity_pool_id AND cp.event_id=p.event_id')
             ->join('INNER', '#__jem_events AS e ON e.id=p.event_id')
-            ->join('INNER', '#__jem_tax_rates AS t ON t.id=p.tax_rate_id')
             ->where('p.event_id=' . $eventId)->where('p.published=1')
             ->where('(p.access_level_id IS NULL OR p.access_level_id=0 OR p.access_level_id IN (' . implode(',', $levels ?: [0]) . '))')
             ->where('(p.user_group_id IS NULL OR p.user_group_id=0 OR p.user_group_id IN (' . implode(',', $groups ?: [0]) . '))')
             ->where('(p.available_from IS NULL OR p.available_from <= ' . $now . ')')
             ->where('(p.available_until IS NULL OR p.available_until >= ' . $now . ')')->order('p.ordering,p.id');
         $options = (array) $this->db->setQuery($query)->loadAssocList();
+        $taxes = (new JemPricingQuoteService($this->db))->selectorTaxes($eventId, array_column($options, 'tax_rate_id'));
+        $options = array_values(array_filter($options, static fn (array $option): bool => isset($taxes[$option['tax_rate_id']])));
         foreach ($options as &$option) {
-            $tax = new JemTaxPolicy((string) $option['tax_type'], (string) $option['rate'], (int) $option['prices_include_tax'] === 1);
+            $rate = $taxes[$option['tax_rate_id']];
+            $tax = new JemTaxPolicy((string) $rate['tax_type'], (string) $rate['rate'], (int) $option['prices_include_tax'] === 1);
             $option['unit_gross'] = JemTaxCalculator::calculate(
                 JemMoney::fromDecimal((string) $option['amount'], (string) $option['currency']), $tax, 1
             )->unitGross->decimal();
-            unset($option['amount'], $option['tax_type'], $option['rate'], $option['prices_include_tax']);
+            unset($option['amount'], $option['tax_rate_id'], $option['prices_include_tax']);
         }
         unset($option);
         return $options;
@@ -184,6 +186,12 @@ final class JemFrontendOrder
         $items = $this->db->setQuery('SELECT * FROM #__jem_register_items WHERE register_id='
             . (int) $row->id . ' AND registration_revision=' . (int) $row->revision . ' ORDER BY line_number')->loadObjectList();
         foreach ($items as $item) {
+            if ($item->line_kind === 'management_fee') {
+                $result['fee'] = (string) $item->unit_gross;
+                $result['fee_units'] = (int) $item->quantity;
+                $policy = json_decode((string) $item->condition_snapshot, true);
+                $result['fee_refundable'] = !empty($policy['refundable']);
+            }
             if ($item->line_kind === 'admission') {
                 $result['quantities'][(int) $item->event_price_id] = (int) $item->quantity;
                 $result['prices'][(int) $item->event_price_id] = (string) $item->unit_gross;

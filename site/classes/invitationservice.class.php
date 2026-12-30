@@ -394,11 +394,11 @@ final class JemInvitationService
                 }
                 $row->pricing_mode = $quote['pricing_mode'];
                 $row->currency = $quote['currency'];
-                foreach (['subtotal_net', 'tax_total', 'grand_total'] as $name) {
+                foreach (['subtotal_net', 'tax_total', 'grand_total',
+                    'management_fee_net', 'management_fee_tax', 'management_fee_gross'] as $name) {
                     $row->$name = $quote[$name];
                 }
                 $row->discount_total = '0.00';
-                $row->management_fee_net = $row->management_fee_tax = $row->management_fee_gross = '0.00';
                 $row->price_locked_at = $before->price_locked_at ?? $quote['quoted_at'];
                 $row->payment_state = $quote['grand_total'] === '0.00' ? 'free' : 'unpaid';
                 $priced = new JemPricedRegistrationService($this->db);

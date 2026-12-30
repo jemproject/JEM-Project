@@ -223,6 +223,20 @@ final class JemPricingQuoteService
      */
     public function refingerprint(array $quote): array
     {
+        // Group the actual rounded line amounts, including fees and signed relocation adjustments.
+        $taxes = [];
+        $entries = array_merge($quote['lines'], $quote['adjustment_items'] ?? []);
+        if (isset($quote['management_fee'])) {
+            $entries[] = $quote['management_fee'];
+        }
+        foreach ($entries as $entry) {
+            $entry = (array) $entry;
+            $key = $entry['tax_type'] . '|' . $entry['tax_rate'];
+            $taxes[$key] ??= ['type' => $entry['tax_type'], 'rate' => $entry['tax_rate'], 'tax' => '0.00'];
+            $taxes[$key]['tax'] = JemMoney::fromDecimal($taxes[$key]['tax'], $quote['currency'])
+                ->plus(JemMoney::fromDecimal($entry['line_tax'], $quote['currency']))->decimal();
+        }
+        $quote['tax_summary'] = array_values($taxes);
         $quote['quote_fingerprint'] = $this->quoteFingerprint($quote);
 
         return $quote;
@@ -353,6 +367,10 @@ final class JemPricingQuoteService
             static fn (array $price): int => (int) $price['tax_rate_id'],
             $prices
         )));
+        $feeTaxId = $this->feeTaxId($event);
+        if ($feeTaxId && !in_array($feeTaxId, $taxIds, true)) {
+            $taxIds[] = $feeTaxId;
+        }
         $taxRates = $this->loadTaxRates($taxIds, $lock);
         if (count($taxRates) !== count($taxIds)) {
             throw new JemPricingQuoteException(
@@ -513,9 +531,98 @@ final class JemPricingQuoteService
             'quoted_at' => $now,
             'lines' => $lines,
         );
-        $quote['quote_fingerprint'] = $this->quoteFingerprint($quote);
+        $terms = null;
+        if ($feeTaxId) {
+            $tax = $taxRatesById[$feeTaxId];
+            $this->assertTaxApplicable($tax, $event, $now);
+            $terms = [
+                'unit_gross' => $event['management_fee_value'],
+                'tax_code' => $tax['code'],
+                'tax_name' => $tax['name'],
+                'tax_type' => $tax['tax_type'],
+                'tax_rate' => $tax['rate'],
+                'refundable' => (bool) $event['management_fee_refundable'],
+            ];
+        }
+
+        return $this->refingerprint(self::addManagementFee($quote, $terms, $eventQuantity));
+    }
+
+    /** Apply one gross fee per admission to base totals, outside all seat and capacity calculations. */
+    public static function addManagementFee(array $quote, ?array $terms, int $units): array
+    {
+        $quote['admission_gross'] = $quote['grand_total'];
+        $quote['management_fee_net'] = $quote['management_fee_tax'] = $quote['management_fee_gross'] = '0.00';
+        unset($quote['management_fee']);
+        if (!$terms || $units < 1) {
+            return $quote;
+        }
+
+        $currency = $quote['currency'];
+        $amount = JemMoney::fromDecimal((string) $terms['unit_gross'], $currency);
+        $tax = new JemTaxPolicy($terms['tax_type'], (string) $terms['tax_rate'], true);
+        $fee = JemTaxCalculator::calculate($amount, $tax, $units);
+        $quote['management_fee'] = [
+            'quantity' => $units,
+            'unit_net' => $fee->unitNet->decimal(),
+            'unit_tax' => $fee->unitTax->decimal(),
+            'unit_gross' => $fee->unitGross->decimal(),
+            'line_net' => $fee->lineNet->decimal(),
+            'line_tax' => $fee->lineTax->decimal(),
+            'line_gross' => $fee->lineGross->decimal(),
+            'tax_code' => $terms['tax_code'],
+            'tax_name' => $terms['tax_name'],
+            'tax_type' => $tax->type(),
+            'tax_rate' => $tax->rateDecimal(),
+            'refundable' => (bool) $terms['refundable'],
+        ];
+        foreach (['net' => 'subtotal_net', 'tax' => 'tax_total', 'gross' => 'grand_total'] as $part => $field) {
+            $value = $quote['management_fee']['line_' . $part];
+            $quote['management_fee_' . $part] = $value;
+            $quote[$field] = JemMoney::fromDecimal($quote[$field], $currency)
+                ->plus(JemMoney::fromDecimal($value, $currency))->decimal();
+        }
 
         return $quote;
+    }
+
+    private function feeTaxId(array $event): int
+    {
+        $amount = JemMoney::fromDecimal((string) $event['management_fee_value'], $event['currency']);
+        if ($amount->minorUnits() === 0) {
+            return 0;
+        }
+        if ($amount->minorUnits() < 0 || $event['management_fee_mode'] !== 'fixed_per_ticket'
+            || $event['management_fee_basis'] !== 'gross' || (int) $event['management_fee_tax_rate_id'] < 1) {
+            throw new JemPricingQuoteException('invalid_event_pricing', 'Invalid management fee or missing fee tax rate.');
+        }
+
+        return (int) $event['management_fee_tax_rate_id'];
+    }
+
+    /** Resolve candidate taxes in one batch using the same country, date and fee policy as confirmation. */
+    public function selectorTaxes(int $eventId, array $taxIds): array
+    {
+        $event = $this->loadEvent($eventId, false);
+        if (!$event || !$taxIds) {
+            return [];
+        }
+        $now = $this->normaliseDateTime((string) ($this->clock)());
+        $feeId = $this->feeTaxId($event);
+        if ($feeId) {
+            $taxIds[] = $feeId;
+        }
+        $eligible = [];
+        foreach ($this->loadTaxRates(array_unique($taxIds), false) as $tax) {
+            try {
+                $this->assertTaxApplicable($tax, $event, $now);
+            } catch (JemPricingQuoteException $error) {
+                continue;
+            }
+            $eligible[(int) $tax['id']] = $tax;
+        }
+
+        return $feeId && !isset($eligible[$feeId]) ? [] : $eligible;
     }
 
     private function loadEvent(int $eventId, bool $lock): ?array
@@ -524,6 +631,8 @@ final class JemPricingQuoteService
             ->select(array(
                 'e.id', 'e.pricing_mode', 'e.pricing_revision', 'e.currency', 'e.pricing_country_code',
                 'e.prices_include_tax', 'e.maxplaces', 'e.reservedplaces',
+                'e.management_fee_mode', 'e.management_fee_basis', 'e.management_fee_value',
+                'e.management_fee_tax_rate_id', 'e.management_fee_refundable',
                 'e.minbookeduser', 'e.maxbookeduser', 'e.waitinglist',
                 'e.registra', 'e.registra_from', 'e.registra_until', 'e.reginvitedonly', 'e.event_status',
                 'e.published', 'e.publish_up', 'e.publish_down', 'e.access',
@@ -997,6 +1106,9 @@ final class JemPricingQuoteService
             'grand_total' => (string) $quote['grand_total'],
             'lines' => $lines,
         );
+        if (isset($quote['management_fee'])) {
+            $canonical['management_fee'] = $quote['management_fee'];
+        }
 
         return hash(
             'sha256',

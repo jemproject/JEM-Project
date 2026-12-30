@@ -95,7 +95,7 @@ try {
         $isArea = $case === 'areas';
         $events = $registrations = [];
         foreach (str_starts_with($case, 'series_') ? [11, 12] : [11] as $eventId) {
-            $event = (object) ['id' => $eventId, 'title' => 'Test workshop', 'introtext' => '', 'fulltext' => '',
+            $event = (object) ['id' => $eventId, 'title' => 'Test workshop', 'published' => 1, 'introtext' => '', 'fulltext' => '',
                 'metadata' => '{}', 'created_by_alias' => '', 'dates' => '2099-01-01', 'unregistra' => 1, 'minbookeduser' => 1,
                 'maxbookeduser' => 10, 'maxplaces' => 20, 'waitinglist' => 1, 'pricing_mode' => $case === 'event_now_classic' ? 'classic' : ($case === 'unpriced_event_now_priced' ? 'multiple' : $mode),
                 'capacity_mode' => $isArea ? 'areas' : 'classic'];

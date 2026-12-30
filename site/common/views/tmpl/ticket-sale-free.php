@@ -6,7 +6,7 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 $capacity = (new JemRegistrationService())->capacityOptions((int) $this->item->id);
 $config = ['url' => $this->deskOrderEndpoint, 'prices' => [], 'free' => true,
-    'labels' => ['failed' => Text::_('COM_JEM_ORDER_REVIEW_CHANGED'), 'total' => Text::_('COM_JEM_ORDER_TOTAL'),
+    'labels' => ['places' => Text::_('COM_JEM_PLACES'), 'failed' => Text::_('COM_JEM_ORDER_REVIEW_CHANGED'), 'total' => Text::_('COM_JEM_ORDER_TOTAL'),
         'waiting' => Text::_('COM_JEM_ORDER_WAITING'), 'unpaid' => Text::_('COM_JEM_TK_PAYMENT_FREE'),
         'seat' => Text::_('COM_JEM_SEATING_SEAT'), 'ticket' => Text::_('COM_JEM_ORDER_TICKET'), 'price' => Text::_('COM_JEM_ORDER_UNIT_PRICE')]];
 HTMLHelper::_('script', 'com_jem/frontend-order.js', ['version' => 'auto', 'relative' => true], ['defer' => true]);

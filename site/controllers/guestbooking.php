@@ -110,6 +110,11 @@ class JemControllerGuestbooking extends BaseController
                     $quote = $pending['review']['quote'];
                     $data = ['review' => $pending['review_key'], 'message' => Text::sprintf('COM_JEM_GUEST_REVIEW_TOTAL',
                         (int) $quote['quantity'], $quote['grand_total'], $quote['currency'])];
+                    if (!empty($quote['management_fee'])) {
+                        $data['message'] .= ' ' . Text::_('COM_JEM_ORDER_FEE') . ': '
+                            . $quote['management_fee_gross'] . ' ' . $quote['currency'] . '. '
+                            . Text::_($quote['management_fee']['refundable'] ? 'COM_JEM_ORDER_FEE_RETURNED' : 'COM_JEM_ORDER_FEE_RETAINED');
+                    }
                     if (!empty($pending['review']['has_wheelchair_space'])) {
                         $data['message'] .= ' ' . Text::_('COM_JEM_SEATING_WHEELCHAIR_NOTICE');
                     }

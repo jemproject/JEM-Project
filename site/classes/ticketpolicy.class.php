@@ -32,18 +32,21 @@ final class JemTicketPolicy
      * Resolve current order coverage; a missing priced snapshot is not free.
      * @param object $row Stored registration.
      * @param int $paid Actual recorded collection in the order currency.
+     * @param int $retainedFee Collected non-refundable fees, in minor units.
      * @return array Order total, balance, pending refund and payment state.
      */
-    public static function payment(object $row, int $paid): array
+    public static function payment(object $row, int $paid, int $retainedFee = 0): array
     {
         $classic = ($row->pricing_mode ?? 'classic') === 'classic';
         $active = (int) $row->status === 1 && !(int) $row->waiting;
         $known = $classic || ($row->grand_total !== null && preg_match('/^[A-Z]{3}$/D', (string) $row->currency));
         $total = $known ? ($classic ? 0 : self::cents((string) $row->grand_total)) : null;
-        $refund = $total !== null ? max(0, $paid - ($active ? $total : 0)) : 0;
-        $due = $total !== null ? max(0, $total - $paid) : null;
+        $refund = $total !== null ? max(0, $paid - ($active ? $total : $retainedFee)) : 0;
+        // A cancellation preserves the historical total but never creates a new payment obligation.
+        $balance = (int) $row->status === -1 ? min($paid, $retainedFee) : $total;
+        $due = $known ? max(0, $balance - $paid) : null;
         $state = !$known ? 'unknown' : ($refund > 0 ? 'refund_pending'
-            : ($total === 0 ? 'free' : ($due === 0 ? 'paid' : 'unpaid')));
+            : ($balance === 0 ? 'free' : ($due === 0 ? 'paid' : 'unpaid')));
         return ['total' => $total, 'paid' => $paid, 'due' => $due, 'refund' => $refund, 'state' => $state];
     }
 

@@ -105,7 +105,9 @@ function jemFormatMoney(amount, currency) {
     return Number(amount || 0).toFixed(2) + (currency ? ' ' + currency : '');
 }
 
+let jemActivePricing = jemInitialPricing;
 function jemRenderAdmissionOptions(pricing) {
+    jemActivePricing = pricing;
     const body = document.getElementById('jem-admission-options');
     if (!body) return;
     body.replaceChildren();
@@ -213,11 +215,21 @@ function jemUpdateAdmissionTotal() {
     document.querySelectorAll('.jem-admission-quantity').forEach(function(input) {
         const value = Math.max(0, parseInt(input.value || '0', 10));
         quantity += value;
-        total += value * Number(input.dataset.unitGross || 0);
+        total += value * Math.round(Number(input.dataset.unitGross || 0) * 100);
     });
     if (quantity > 0 && window.jemPricingLoaded) jemAdmissionFeedback(false);
     document.getElementById('jem-admission-total-places').textContent = quantity;
-    document.getElementById('jem-admission-total-price').textContent = jemFormatMoney(total, jemInitialPricing.currency || '');
+    const feeUnits = Math.max(jemActivePricing.minimum_fee_units || 0, quantity + (jemActivePricing.fee_offset || 0));
+    const fee = feeUnits * Math.round(Number(jemActivePricing.fee || 0) * 100);
+    const currency = jemActivePricing.currency || '';
+    const cell = document.getElementById('jem-admission-total-price');
+    cell.textContent = jemFormatMoney((total + fee) / 100, currency);
+    if (fee > 0) {
+        const breakdown = document.createElement('small');
+        breakdown.className = 'd-block';
+        breakdown.textContent = <?php echo json_encode(Text::_('COM_JEM_ORDER_FEE')); ?> + ': ' + jemFormatMoney(fee / 100, currency);
+        cell.append(breakdown);
+    }
 }
 
 window.jemLoadAdmissionOptions = function(userId) {

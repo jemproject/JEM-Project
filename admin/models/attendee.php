@@ -163,7 +163,7 @@ class JemModelAttendee extends BaseDatabaseModel
         $db = Factory::getContainer()->get('DatabaseDriver');
         $query = $db->getQuery(true)
             ->select(array(
-                'id', 'pricing_mode', 'pricing_revision', 'currency', 'prices_include_tax',
+                'id', 'pricing_mode', 'pricing_revision', 'currency', 'prices_include_tax', 'management_fee_value',
                 'maxplaces', 'reservedplaces', 'waitinglist',
             ))
             ->from($db->quoteName('#__jem_events'))
@@ -176,6 +176,8 @@ class JemModelAttendee extends BaseDatabaseModel
             'pricing_mode' => $event ? (string) $event->pricing_mode : 'classic',
             'pricing_revision' => $event ? (int) $event->pricing_revision : 0,
             'currency' => $event ? (string) $event->currency : '',
+            'fee' => $event->management_fee_value ?? '0.00',
+            'fee_offset' => 0,
             'event_capacity' => $event ? (int) $event->maxplaces : 0,
             'event_used' => 0,
             'event_remaining' => 0,
@@ -191,7 +193,7 @@ class JemModelAttendee extends BaseDatabaseModel
         $currentStatus = null;
         if ($registrationId > 0) {
             $query = $db->getQuery(true)
-                ->select(array('status', 'waiting'))
+                ->select(array('status', 'waiting', 'places', 'payment_state'))
                 ->from($db->quoteName('#__jem_register'))
                 ->where('id = ' . $registrationId)
                 ->where('event = ' . $eventId);
@@ -211,10 +213,26 @@ class JemModelAttendee extends BaseDatabaseModel
                         . ' ON r.id = i.register_id AND r.revision = i.registration_revision')
                     ->where('r.id = ' . $registrationId)
                     ->where('r.event = ' . $eventId)
-                    ->where("i.line_kind = 'admission'")
+                    ->where("i.line_kind IN ('admission', 'management_fee')")
                     ->order('i.line_number ASC');
                 $db->setQuery($query);
+                $activeOrder = $currentStatus !== JemRegistrationTransition::NOT_ATTENDING;
+                if ($activeOrder) {
+                    $result->fee_offset = -(int) $currentRegistration->places;
+                }
                 foreach ((array) $db->loadObjectList() as $item) {
+                    if ($item->line_kind === 'management_fee') {
+                        if ($activeOrder) {
+                            $result->fee = $item->unit_gross;
+                            $result->fee_offset += (int) $item->quantity;
+                            $conditions = json_decode((string) $item->condition_snapshot, true);
+                            $paid = in_array($currentRegistration->payment_state, ['paid', 'refund_pending'], true);
+                            if ($paid && empty($conditions['refundable'])) {
+                                $result->minimum_fee_units = (int) $item->quantity;
+                            }
+                        }
+                        continue;
+                    }
                     $currentItems[(int) $item->event_price_id] = $item;
                 }
             }
@@ -232,6 +250,8 @@ class JemModelAttendee extends BaseDatabaseModel
             ->order('p.ordering ASC, p.id ASC');
         $db->setQuery($query);
         $prices = (array) $db->loadObjectList();
+        require_once JPATH_SITE . '/components/com_jem/classes/pricingquote.class.php';
+        $taxes = (new JemPricingQuoteService($db))->selectorTaxes($eventId, array_column($prices, 'tax_rate_id'));
 
         $active = 'r.status = 1 AND r.waiting = 0';
         $query = $db->getQuery(true)
@@ -287,7 +307,7 @@ class JemModelAttendee extends BaseDatabaseModel
             $current = $currentItems[$priceId] ?? null;
             $lockedCurrent = $current
                 && $currentStatus !== JemRegistrationTransition::NOT_ATTENDING;
-            $eligible = $userId > 0
+            $eligible = $userId > 0 && isset($taxes[$price->tax_rate_id])
                 && ((int) $price->published === 1 || $lockedCurrent)
                 && (empty($price->available_from) || (string) $price->available_from <= $now || $lockedCurrent)
                 && (empty($price->available_until) || (string) $price->available_until >= $now || $lockedCurrent)

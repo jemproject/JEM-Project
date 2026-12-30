@@ -21,6 +21,27 @@ final class JemTicketService
         $this->db = $db;
     }
 
+    /** A full cancellation preserves the original order. Only its refundable balance is pending. */
+    private function paymentForRevision(object $row, int $paid): array
+    {
+        $retained = 0;
+        if ($paid > 0 && (int) $row->status === -1 && JemTicketPolicy::cents((string) ($row->management_fee_gross ?? '0.00')) > 0) {
+            $line = $this->db->setQuery("SELECT line_gross, condition_snapshot FROM #__jem_register_items"
+                . ' WHERE register_id=' . (int) $row->id . ' AND registration_revision=' . (int) $row->revision
+                . " AND line_kind='management_fee'")->loadObject();
+            $policy = json_decode((string) ($line->condition_snapshot ?? ''), true);
+            if (!isset($policy['refundable']) || $line->line_gross !== $row->management_fee_gross) {
+                throw new DomainException('COM_JEM_TK_SETTLEMENT_REVIEW');
+            }
+            if (!$policy['refundable']) {
+                // Never turn a cancellation into a new debt for an unpaid reservation.
+                $retained = min($paid, JemTicketPolicy::cents($line->line_gross));
+            }
+        }
+
+        return JemTicketPolicy::payment($row, $paid, $retained);
+    }
+
     /**
      * Check a dedicated operation permission, optionally scoped to event categories.
      * @param object $user Current Joomla identity.
@@ -248,7 +269,7 @@ final class JemTicketService
         if (!$ledger['paid'] && !in_array($row->payment_state, [null, '', 'free', 'unpaid'], true)) {
             throw new DomainException('COM_JEM_TK_SETTLEMENT_REVIEW');
         }
-        $payment = JemTicketPolicy::payment($row, $ledger['paid']);
+        $payment = $this->paymentForRevision($row, $ledger['paid']);
         $pools = $this->pools($row);
         foreach ($pools as $key => &$pool) {
             $pool['entered'] = $ledger['pools'][$key] ?? 0;
@@ -521,8 +542,8 @@ final class JemTicketService
             throw new DomainException('COM_JEM_TK_ADMITTED_LOCKED');
         }
         if ($ledger['paid']) {
-            $previous = JemTicketPolicy::payment($before, $ledger['paid']);
-            $next = JemTicketPolicy::payment($after, $ledger['paid']);
+            $previous = $this->paymentForRevision($before, $ledger['paid']);
+            $next = $this->paymentForRevision($after, $ledger['paid']);
             if ($attendeeOperator !== null && ($staffChange || $previous['total'] !== $next['total'])
                 && !$this->canForEvent($attendeeOperator, 'pay', (int) $before->event)) {
                 throw new DomainException('COM_JEM_TK_PAID_CHANGE_PERMISSION');

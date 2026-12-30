@@ -101,7 +101,8 @@ final class JemRegistrationRelocation
             }
             if ($prepared['quote'] !== null) {
                 $quote = $prepared['quote'];
-                foreach (['currency', 'subtotal_net', 'tax_total', 'grand_total'] as $field) {
+                foreach (['currency', 'subtotal_net', 'tax_total', 'grand_total',
+                    'management_fee_net', 'management_fee_tax', 'management_fee_gross'] as $field) {
                     $after->$field = $quote[$field];
                 }
                 $options['commercialLines'] = (new JemPricedRegistrationService($this->db))->quoteItems($quote);

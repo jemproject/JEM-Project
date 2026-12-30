@@ -32,11 +32,23 @@ foreach ($orderOptions as &$option) {
 unset($option);
 HTMLHelper::_('script', 'com_jem/frontend-order.js', ['version' => 'auto', 'relative' => true], ['defer' => true]);
 $orderConfig = ['existingSeats' => (object) $existingOrder['seats'], 'prices' => $orderOptions, 'url' => $this->deskOrderEndpoint ?? (Uri::root(true) . '/index.php?option=com_jem&format=raw&task=ticketorder.'),
+    'fee' => $existingOrder['fee'] ?? $orderOptions[0]['management_fee_value'],
+    'feeOffset' => ($existingOrder['fee_units'] ?? 0) - array_sum($existingOrder['quantities']),
     'labels' => ['failed' => Text::_('COM_JEM_ORDER_REVIEW_CHANGED'), 'total' => Text::_('COM_JEM_ORDER_TOTAL'),
+        'fee' => Text::_('COM_JEM_ORDER_FEE'), 'feeTax' => Text::_('COM_JEM_ORDER_FEE_TAX'),
+        'admissions' => Text::_('COM_JEM_ORDER_ADMISSIONS'), 'tax' => Text::_('COM_JEM_ORDER_TAX_INCLUDED'),
+        'places' => Text::_('COM_JEM_PLACES'),
         'waiting' => Text::_('COM_JEM_ORDER_WAITING'), 'unpaid' => Text::_('COM_JEM_ORDER_UNPAID'), 'order' => Text::_('COM_JEM_ORDER_SHEET'), 'seat' => Text::_('COM_JEM_SEATING_SEAT'), 'ticket' => Text::_('COM_JEM_ORDER_TICKET'), 'price' => Text::_('COM_JEM_ORDER_UNIT_PRICE'), 'choose' => Text::_('COM_JEM_ORDER_CHOOSE_TARIFF')]];
 ?>
 <form method="post" data-jem-order data-order-config="<?php echo $this->escape(json_encode($orderConfig, JSON_THROW_ON_ERROR)); ?>">
     <p><?php echo Text::_('COM_JEM_ORDER_HELP'); ?></p>
+    <?php if ((float) $orderConfig['fee'] > 0) : ?>
+        <?php $refundable = $existingOrder['fee_refundable'] ?? !empty($orderOptions[0]['management_fee_refundable']); ?>
+        <p>
+            <?php echo $this->escape(Text::sprintf('COM_JEM_ORDER_FEE_PER_TICKET', $orderConfig['fee'], $orderOptions[0]['currency'])); ?>
+            <?php echo $this->escape(Text::_($refundable ? 'COM_JEM_ORDER_FEE_RETURNED' : 'COM_JEM_ORDER_FEE_RETAINED')); ?>
+        </p>
+    <?php endif; ?>
     <div data-order-inputs>
         <div class="table-responsive" data-order-quantities>
             <table class="table">

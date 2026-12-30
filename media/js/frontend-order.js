@@ -70,11 +70,19 @@
                         paragraph(wheelchairNotice.textContent);
                     }
                     summary.append(table);
-                    (quote.adjustment_items || []).forEach(line =>
-                        paragraph(`${line.name} × ${line.quantity}: ${line.line_gross} ${quote.currency}`));
                 } else {
                     quote.lines.forEach(line => paragraph(`${line.name} × ${line.quantity}: ${line.line_gross} ${quote.currency}`));
                 }
+                (quote.adjustment_items || []).forEach(line =>
+                    paragraph(`${line.item_name} × ${line.quantity}: ${line.line_gross} ${quote.currency}`));
+                paragraph(`${config.labels.places}: ${quote.quantity}`);
+                const fee = quote.management_fee;
+                if (fee) {
+                    paragraph(`${config.labels.admissions}: ${quote.admission_gross} ${quote.currency}`);
+                    paragraph(`${config.labels.fee} · ${fee.quantity} × ${fee.unit_gross} = ${fee.line_gross} ${quote.currency} (${config.labels.feeTax} ${fee.line_tax} ${quote.currency})`);
+                }
+                (quote.tax_summary || []).forEach(group =>
+                    paragraph(`${config.labels.tax} (${group.rate}%): ${group.tax} ${quote.currency}`));
                 paragraph(`${config.labels.total}: ${quote.grand_total} ${quote.currency}`);
                 paragraph(quote.inventory_state === 'waiting_list' ? config.labels.waiting : config.labels.unpaid);
                 key = result.data.key;

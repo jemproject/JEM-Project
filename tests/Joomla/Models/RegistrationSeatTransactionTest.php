@@ -55,6 +55,8 @@ final class RegistrationSeatTransactionTest extends TestCase
             $setting = (object) ['keyname' => 'registration_schema_ready', 'value' => '1'];
             $this->db->insertObject('#__jem_config', $setting);
         }
+        $this->db->setQuery('CREATE TEMPORARY TABLE #__users (id INT PRIMARY KEY, block TINYINT, activation VARCHAR(100))')->execute();
+        $this->db->setQuery("INSERT INTO #__users VALUES (15,0,''),(16,0,''),(17,0,'')")->execute();
         foreach ([7, 8] as $id) {
             $event = (object) [
                 'id' => $id, 'title' => 'Capacity regression ' . $id, 'alias' => 'capacity-' . $id,
@@ -108,9 +110,18 @@ final class RegistrationSeatTransactionTest extends TestCase
             $this->db->insertObject('#__jem_register_capacity_allocations', $allocation);
         }
         $writer = new JemRegistrationService($this->db);
-        $result = $writer->save(['id' => 41, 'event' => 7, 'places' => 2], [
+        $change = ['id' => 41, 'event' => 7, 'places' => 2];
+        $options = [
             'respectPlaces' => true, 'capacityAllocations' => ['area:11' => 2], 'seatSelection' => [1, 2],
-        ]);
+        ];
+        try {
+            $writer->save($change, $options);
+            self::fail('An extension must respect the earlier waiting request.');
+        } catch (RuntimeException $error) {
+            self::assertSame(JemRegistrationService::CHANGE_UNAVAILABLE, $error->getMessage());
+        }
+        $this->db->setQuery('UPDATE #__jem_register SET status=-1, waiting=0 WHERE id=43')->execute();
+        $result = $writer->save($change, $options);
         self::assertSame(2, (int) $result->after->revision);
         self::assertContains('seat_allocations', $result->transition->changedFields);
         $audit = json_decode($this->db->setQuery('SELECT change_snapshot FROM #__jem_register_history'

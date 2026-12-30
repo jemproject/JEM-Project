@@ -51,7 +51,8 @@ if (PluginHelper::isEnabled('system', 'privacyconsent')) {
         <button type="button" class="btn btn-link" data-guest-restart><?php echo Text::_('COM_JEM_GUEST_RESTART'); ?></button>
     </form>
     <?php
-    $orderConfig = ['prices' => $options['prices'], 'labels' => [
+    $orderConfig = ['prices' => $options['prices'], 'fee' => $options['prices'][0]['management_fee_value'] ?? '0.00', 'labels' => [
+        'fee' => Text::_('COM_JEM_ORDER_FEE'),
         'order' => Text::_('COM_JEM_ORDER_SHEET'), 'seat' => Text::_('COM_JEM_SEATING_SEAT'),
         'ticket' => Text::_('COM_JEM_ORDER_TICKET'), 'price' => Text::_('COM_JEM_ORDER_UNIT_PRICE'),
         'choose' => Text::_('COM_JEM_ORDER_CHOOSE_TARIFF'), 'total' => Text::_('COM_JEM_ORDER_TOTAL'),
@@ -59,6 +60,13 @@ if (PluginHelper::isEnabled('system', 'privacyconsent')) {
     ?>
     <form method="post" action="<?php echo $escape($endpoint . 'review'); ?>" data-guest-selection
           data-order-config="<?php echo $escape(json_encode($orderConfig, JSON_THROW_ON_ERROR)); ?>" hidden>
+        <?php if ((float) $orderConfig['fee'] > 0) : ?>
+            <?php $refundable = !empty($options['prices'][0]['management_fee_refundable']); ?>
+            <p>
+                <?php echo $escape(Text::sprintf('COM_JEM_ORDER_FEE_PER_TICKET', $orderConfig['fee'], $options['prices'][0]['currency'])); ?>
+                <?php echo $escape(Text::_($refundable ? 'COM_JEM_ORDER_FEE_RETURNED' : 'COM_JEM_ORDER_FEE_RETAINED')); ?>
+            </p>
+        <?php endif; ?>
         <div data-order-quantities>
             <?php if ($options['prices']) : ?>
                 <?php foreach ($options['prices'] as $price) : ?>
