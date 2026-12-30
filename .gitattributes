@@ -28,3 +28,8 @@ Desktop.ini export-ignore
 desktop.ini export-ignore
 **/Desktop.ini export-ignore
 **/desktop.ini export-ignore
+
+# Omit historical package folders from source archives.
+"/_old packages" export-ignore
+/_old_packages export-ignore
+/old_packages export-ignore
