@@ -26,5 +26,12 @@ $byCount = $this->form->getValue('recurrence_end_mode') === 'count';
 </div>
 <div data-jem-count-info<?php echo $byCount ? '' : ' hidden'; ?>>
     <small><?php echo Text::_('COM_JEM_RECURRENCE_COUNT_HINT'); ?></small>
-    <output class="d-block" data-jem-count-summary aria-live="polite"></output>
 </div>
+<div aria-live="polite">
+    <output class="d-block" data-jem-count-summary></output>
+    <div class="fw-semibold" data-jem-session-progress></div>
+</div>
+<details class="mt-1" data-jem-skipped hidden>
+    <summary></summary>
+    <ul class="mb-0"></ul>
+</details>

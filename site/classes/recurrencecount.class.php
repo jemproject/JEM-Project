@@ -84,20 +84,36 @@ final class JemRecurrenceCount
     }
 
     /** Same date arithmetic and closure rules for the editor and scheduled generation. */
-    public static function excluded(array $row, array $rules, bool $published, JemSpecialDayPublication $publication): bool
+    public static function excluded(array $row, array $rules, bool $published, JemSpecialDayPublication $publication, ?array &$conflict = null): bool
     {
-        return ($rules && JemRecurrenceExclusions::matches($rules, $row['dates'], $row['enddates'] ?? null))
-            || ($published && $publication->blockedDate($row) !== '');
+        $conflict = null;
+        return ($rules && JemRecurrenceExclusions::matches($rules, $row['dates'], $row['enddates'] ?? null, $conflict))
+            || ($published && $publication->blockedDate($row, $conflict) !== '');
     }
 
     /** The root is occurrence 1. The calculated last start date is indicative, never a fixed cutoff. */
-    public static function project(array $event, array $rules): string
+    public static function project(array $event, array $rules, ?callable $onSkip = null): string
     {
         $target = self::target($event);
+        if (!$target) {
+            throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_COUNT_RULE'));
+        }
+
+        return self::walk($event, $rules, $target, null, $onSkip);
+    }
+
+    /** Preview exclusions through an inclusive date without consuming the saved count cursor. */
+    public static function scanDates(array $event, array $rules, string $through, callable $onSkip): bool
+    {
+        return self::walk($event, $rules, 0, $through, $onSkip) !== '';
+    }
+
+    private static function walk(array $event, array $rules, int $target, ?string $through, ?callable $onSkip): string
+    {
         $start = (string) ($event['dates'] ?? '');
         $interval = (int) ($event['recurrence_number'] ?? 0);
         $limits = [1 => 31, 2 => 52, 3 => 18, 4 => 7, 5 => 12, 6 => 7];
-        if (!$target || !JemHelper::isValidCalendarDate($start, 'Y-m-d')
+        if (!isset($limits[(int) $event['recurrence_type']]) || !JemHelper::isValidCalendarDate($start, 'Y-m-d')
             || $interval < 1 || $interval > $limits[(int) $event['recurrence_type']]
             || (!empty($event['enddates']) && (!JemHelper::isValidCalendarDate($event['enddates'], 'Y-m-d')
                 || $event['enddates'] < $start))) {
@@ -111,20 +127,33 @@ final class JemRecurrenceCount
         $publication = new JemSpecialDayPublication();
         $published = (int) ($event['published'] ?? 1) !== 0;
         $event['published'] = (int) $published;
+        if ($through !== null && !$rules && (!$published || !$publication->hasClosures())) {
+            return $start;
+        }
         $event['counter'] = 0;
-        self::resume($event, $event);
+        if ($target) {
+            self::resume($event, $event);
+        }
         $total = 1 + $event['counter'];
-        for ($attempt = 0; $total < $target && $attempt < self::MAX_CANDIDATES; ++$attempt) {
+        for ($attempt = 0; $attempt < self::MAX_CANDIDATES && (!$target || $total < $target); ++$attempt) {
             $next = JemHelper::calculate_recurrence($event);
             if (!$next || $next['dates'] <= $event['dates'] || strlen($next['dates']) !== 10) {
                 break;
             }
+            if ($through !== null && $next['dates'] > $through) {
+                return $event['dates'];
+            }
             $event = $next;
-            if (!self::excluded($event, $rules, $published, $publication)) {
+            if (!self::excluded($event, $rules, $published, $publication, $conflict)) {
                 ++$total;
+            } elseif ($onSkip !== null) {
+                $onSkip($event['dates'], $conflict);
             }
         }
 
+        if ($through !== null) {
+            return $event['dates'] >= $through ? $event['dates'] : '';
+        }
         if ($total !== $target) {
             throw new InvalidArgumentException(Text::sprintf('COM_JEM_RECURRENCE_COUNT_UNREACHABLE', $total, $target));
         }

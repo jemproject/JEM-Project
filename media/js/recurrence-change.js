@@ -77,6 +77,20 @@
         // Use the server's recurrence calculator, including the site's actual Special Days.
         const summary = form.querySelector('[data-jem-count-summary]');
         if (summary) {
+            const progress = form.querySelector('[data-jem-session-progress]');
+            const skipped = form.querySelector('[data-jem-skipped]');
+            const render = ({summary: message = '', progressLabel = '', skippedLabel = '', skipped: lines = []}) => {
+                summary.textContent = message;
+                if (progress) progress.textContent = progressLabel;
+                if (!skipped) return;
+                skipped.hidden = !skippedLabel;
+                skipped.querySelector('summary').textContent = skippedLabel;
+                skipped.querySelector('ul').replaceChildren(...lines.map(line => {
+                    const item = document.createElement('li');
+                    item.textContent = line;
+                    return item;
+                }));
+            };
             let timer;
             let request;
             const updateEstimate = () => {
@@ -85,9 +99,15 @@
                 const mode = form.elements.namedItem('jform[recurrence_end_mode]');
                 const count = document.getElementById('jform_recurrence_occurrences');
                 const start = document.getElementById('jform_dates');
-                summary.textContent = '';
-                if (!mode || mode.value !== 'count' || !count || count.disabled || !count.value
-                    || !count.validity.valid || !start || !start.value) return;
+                const end = document.getElementById('jform_recurrence_limit_date');
+                render({});
+                const type = document.getElementById('jform_recurrence_type');
+                if (!type || !/^[1-6]$/.test(type.value) || !mode || mode.disabled || !start || !start.value) return;
+                if (mode.value === 'count') {
+                    if (!count || count.disabled || !count.value || !count.validity.valid) return;
+                } else if (!end || end.disabled || !end.value || !skipped) {
+                    return;
+                }
 
                 summary.textContent = Joomla.Text._('COM_JEM_RECURRENCE_COUNT_LOADING');
                 timer = setTimeout(async () => {
@@ -96,7 +116,7 @@
                         const body = new FormData();
                         for (const [key, value] of new FormData(form)) {
                             if (typeof value !== 'string') continue;
-                            if (/^jform\[(dates|enddates|published|recurrence_type|recurrence_end_mode|recurrence_occurrences|recurrence_exclusions|cats)\](\[\])?$/.test(key)
+                            if (/^jform\[(dates|enddates|published|recurrence_type|recurrence_end_mode|recurrence_limit_date|recurrence_occurrences|recurrence_exclusions|cats)\](\[\])?$/.test(key)
                                 || /^recurrence_(number|byday|bylastday|weekly_days)$/.test(key)
                                 || /^[a-f0-9]{32}$/i.test(key)) body.append(key, value);
                         }
@@ -113,7 +133,7 @@
                         });
                         if (!response.ok) throw new Error(Joomla.Text._('COM_JEM_RECURRENCE_CHANGE_REVIEW'));
                         const result = await response.json();
-                        if (!signal.aborted) summary.textContent = result.success ? result.data.summary : result.message;
+                        if (!signal.aborted) render(result.success ? result.data : {summary: result.message});
                     } catch (error) {
                         if (!signal.aborted) summary.textContent = Joomla.Text._('COM_JEM_RECURRENCE_COUNT_RULE');
                     }
@@ -121,7 +141,7 @@
             };
             const onInput = event => {
                 if (event.target.closest('#counter_row, #recurrence_output, #jform_recurrence_type, #jform_dates, #jform_enddates, '
-                    + '#jform_recurrence_exclusions, #jform_published, #jem-series-inherit')) updateEstimate();
+                    + '#jform_recurrence_exclusions, #jform_recurrence_limit_date, #jform_published, #jem-series-inherit')) updateEstimate();
             };
             form.addEventListener('change', onInput);
             form.addEventListener('input', onInput);

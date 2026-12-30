@@ -82,7 +82,7 @@ final class JemRecurrenceExclusions
         if (!$conditions) {
             return [];
         }
-        $query = $db->getQuery(true)->select(['d.start_date', 'd.end_date', 'd.weekdays'])
+        $query = $db->getQuery(true)->select(['d.id', 'd.start_date', 'd.end_date', 'd.weekdays'])
             ->from($db->quoteName('#__jem_special_days', 'd'))
             ->join('LEFT', $db->quoteName('#__jem_types', 't') . ' ON t.id = d.day_type_id')
             ->where('d.published = 1')->where('(' . implode(' OR ', $conditions) . ')');
@@ -92,8 +92,9 @@ final class JemRecurrenceExclusions
     }
 
     /** Any date occupied by the occurrence may match; endpoints are inclusive. */
-    public static function matches(array $rows, string $start, ?string $end = null): bool
+    public static function matches(array $rows, string $start, ?string $end = null, ?array &$conflict = null): bool
     {
+        $conflict = null;
         $first = self::date($start);
         $last = empty($end) || $end === '0000-00-00' ? $first : self::date($end);
         if ($last < $first) {
@@ -116,6 +117,7 @@ final class JemRecurrenceExclusions
                 continue;
             }
             if ($weekdays === '') {
+                $conflict = ['id' => (int) ($row['id'] ?? 0), 'date' => $a->format('Y-m-d')];
                 return true;
             }
             if (!preg_match('/^[0-6](,[0-6])*$/D', $weekdays)) {
@@ -125,6 +127,7 @@ final class JemRecurrenceExclusions
             // Seven checks suffice even for a long event or an unbounded weekly rule.
             for ($i = 0; $i < 7 && $a <= $b; $i++, $a = $a->modify('+1 day')) {
                 if (in_array((int) $a->format('w'), $allowed, true)) {
+                    $conflict = ['id' => (int) ($row['id'] ?? 0), 'date' => $a->format('Y-m-d')];
                     return true;
                 }
             }

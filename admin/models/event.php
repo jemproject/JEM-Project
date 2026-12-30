@@ -918,9 +918,11 @@ class JemModelEvent extends JemModelAdmin
     public function previewOccurrenceEnd(array $data): array
     {
         $type = (int) ($data['recurrence_type'] ?? 0);
-        if ($type < 1 || $type > 6 || ($data['recurrence_end_mode'] ?? '') !== 'count'
-            || !$this->normaliseEventDates($data)) {
+        if ($type < 1 || $type > 6 || !$this->normaliseEventDates($data)) {
             throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_COUNT_RULE'));
+        }
+        if ($error = JemRecurrenceValidator::limitDateError($data)) {
+            throw new InvalidArgumentException(Text::_($error));
         }
 
         $stored = [];
@@ -959,18 +961,21 @@ class JemModelEvent extends JemModelAdmin
         // An unchanged schedule resumes from the actual last saved session. A new rule starts over.
         $before = JemRecurrenceChange::rule($stored);
         $after = JemRecurrenceChange::rule(array_replace($stored, $data));
-        if (!isset($before['occurrences']) || $before['occurrences'] > $after['occurrences']
-            || array_replace($before, ['occurrences' => $after['occurrences']]) !== $after) {
+        $continuing = $stored && empty($stored['recurrence_first_id']) && ($before === $after
+            || (isset($before['occurrences'], $after['occurrences']) && $before['occurrences'] < $after['occurrences']
+                && array_replace($before, ['occurrences' => $after['occurrences']]) === $after));
+        if (!$continuing) {
             unset($data['attribs']['recurrence_cursor']);
         }
-        $last = JemRecurrenceCount::project($data, JemRecurrenceExclusions::loadRows($db, $selected));
+        require_once JPATH_SITE . '/components/com_jem/classes/recurrencepreview.class.php';
 
-        return [
-            'date' => $last,
-            'total' => $data['recurrence_limit'],
-            'summary' => Text::sprintf('COM_JEM_RECURRENCE_COUNT_SUMMARY', $data['recurrence_limit'],
-                Factory::getDate($last, 'UTC')->format(Text::_('DATE_FORMAT_LC3'), false, true)),
-        ];
+        return JemRecurrencePreview::build(
+            $db,
+            $data,
+            JemRecurrenceExclusions::loadRows($db, $selected),
+            $app->getIdentity()->getAuthorisedViewLevels(),
+            $continuing
+        );
     }
 
     /**

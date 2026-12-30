@@ -248,6 +248,102 @@ final class SpecialDayRecurrenceJoomlaTest extends JoomlaTestCase
         }
     }
 
+    /** Run the shared estimate with the submitted values used by both event editors. */
+    private function estimate(array $changes = [], string $class = JemModelEvent::class): array
+    {
+        require_once JEM_TEST_ROOT . '/site/models/editevent.php';
+        $input = Factory::getApplication()->input;
+        $input->post->set('recurrence_number', 1);
+        $input->set('recurrence_number', 1);
+        $model = new $class(['ignore_request' => true]);
+
+        return $model->previewOccurrenceEnd($changes + [
+            'id' => 10, 'dates' => $this->year . '-03-10', 'recurrence_type' => '2', 'published' => 1,
+            'recurrence_end_mode' => 'count', 'recurrence_occurrences' => '5', 'recurrence_exclusions' => ['type:101'],
+        ]);
+    }
+
+    public function testBothEditorsKeepExclusionsSeparateFromDeletedAndPendingSessions(): void
+    {
+        $this->countSeries(5);
+        $this->db->setQuery("UPDATE #__jem_special_days SET title='Spring holiday'")->execute();
+        $new = $this->estimate(['id' => 0]);
+        self::assertSame([], $new['progress']);
+        self::assertCount(1, $new['skipped']);
+        self::assertStringContainsString('Spring holiday', $new['skipped'][0]);
+        self::assertSame(4, $this->estimate()['progress']['pending']);
+        self::assertCount(5, $this->generate());
+        $this->db->setQuery("DELETE FROM #__jem_events WHERE dates='$this->year-04-14'")->execute();
+
+        foreach ([JemModelEvent::class, JemModelEditevent::class] as $class) {
+            $saved = $this->estimate([], $class);
+            self::assertNull($saved['date']);
+            self::assertSame($new['skipped'], $saved['skipped']);
+            self::assertSame(['planned' => 5, 'active' => 4, 'cancelled' => 0,
+                'inactive' => 0, 'removed' => 1, 'pending' => 0], $saved['progress']);
+            $more = $this->estimate(['recurrence_occurrences' => '6'], $class);
+            self::assertSame($this->year . '-04-21', $more['date']);
+            self::assertSame(1, $more['progress']['pending']);
+            self::assertSame(1, $more['progress']['removed']);
+            self::assertSame([], $this->estimate(['recurrence_occurrences' => '3'], $class)['progress']);
+        }
+        self::assertSame(['03-10', '03-17', '03-24', '03-31'], $this->generate());
+    }
+
+    public function testProgressUsesDistinctStatesAndDoesNotReclassifyStoredDatesAsSkipped(): void
+    {
+        $this->countSeries(5);
+        self::assertCount(5, $this->generate());
+        $this->db->setQuery("UPDATE #__jem_events SET event_status='cancelled' WHERE dates='$this->year-03-17'")->execute();
+        $this->db->setQuery("UPDATE #__jem_events SET published=-2 WHERE dates='$this->year-03-24'")->execute();
+        $this->db->setQuery("UPDATE #__jem_events SET published=0 WHERE dates='$this->year-03-31'")->execute();
+        $this->db->setQuery("UPDATE #__jem_special_days SET start_date='$this->year-03-17'")->execute();
+        $result = $this->estimate();
+        self::assertSame(['planned' => 5, 'active' => 2, 'cancelled' => 1,
+            'inactive' => 1, 'removed' => 1, 'pending' => 0], $result['progress']);
+        self::assertCount(1, $result['skipped']);
+        self::assertSame($this->year . '-04-14', $result['date']);
+        $this->db->setQuery("UPDATE #__jem_events SET recurrence_first_id=0 WHERE dates='$this->year-04-14'")->execute();
+        self::assertSame(2, $this->estimate()['progress']['removed']);
+    }
+
+    public function testHiddenClosureShowsOnlyTheDateForBothEndModes(): void
+    {
+        $this->db->setQuery("UPDATE #__jem_special_days SET title='Private maintenance'")->execute();
+        $input = ['id' => 0, 'recurrence_exclusions' => []];
+        $end = ['recurrence_end_mode' => 'date', 'recurrence_limit_date' => $this->year . '-03-17'];
+        $count = $this->estimate($input);
+        $date = $this->estimate($end + $input, JemModelEditevent::class);
+        self::assertCount(1, $date['skipped']);
+        self::assertSame($date['skipped'], $count['skipped']);
+        self::assertStringNotContainsString('Private maintenance', json_encode($date));
+        self::assertStringNotContainsString(' — ', $count['skipped'][0]);
+        self::assertSame([], $this->estimate(['recurrence_limit_date' => $this->year . '-03-16'] + $end + $input)['skipped']);
+        $this->db->setQuery('UPDATE #__jem_special_days SET access=1')->execute();
+        self::assertStringContainsString('Private maintenance', $this->estimate($input)['skipped'][0]);
+        $this->db->setQuery('UPDATE #__jem_types SET access=99999')->execute();
+        self::assertSame($count['skipped'], $this->estimate($input)['skipped']);
+    }
+
+    public function testSelectedDayAndMultiDayConflictRespectVisibilityAndLimitDetails(): void
+    {
+        $this->countSeries(5);
+        $this->db->setQuery("UPDATE #__jem_special_days SET title='School holiday',
+            start_date='$this->year-04-08', end_date='$this->year-04-08'")->execute();
+        $input = ['enddates' => $this->year . '-03-11'];
+        $visible = $this->estimate($input);
+        self::assertSame($this->year . '-04-14', $visible['date']);
+        self::assertStringContainsString('School holiday', $visible['skipped'][0]);
+        $this->db->setQuery('UPDATE #__jem_special_days SET access=99999')->execute();
+        $hidden = $this->estimate($input);
+        self::assertSame($visible['date'], $hidden['date']);
+        self::assertStringNotContainsString('School holiday', json_encode($hidden));
+        $this->db->setQuery("UPDATE #__jem_special_days SET end_date='$this->year-06-30'")->execute();
+        $daily = $this->estimate(['recurrence_type' => 1, 'dates' => $this->year . '-04-07']);
+        self::assertCount(30, $daily['skipped']);
+        self::assertSame($this->year . '-07-04', $daily['date']);
+    }
+
     public function testLegacyLimitIsNotACountMode(): void
     {
         $this->db->setQuery('UPDATE #__jem_events SET recurrence_limit=1')->execute();

@@ -50,7 +50,7 @@ final class JemSpecialDayPublication
 
         $rules = [];
         if (in_array(true, $byName, true) || in_array(true, $byId, true)) {
-            $rows = $db->setQuery('SELECT day_type_id, day_type, start_date, end_date, weekdays'
+            $rows = $db->setQuery('SELECT id, day_type_id, day_type, start_date, end_date, weekdays'
                 . ' FROM #__jem_special_days WHERE published = 1')->loadObjectList();
             foreach ($rows as $row) {
                 $id = (int) $row->day_type_id;
@@ -62,12 +62,18 @@ final class JemSpecialDayPublication
                 $from = self::date($row->start_date);
                 $to = self::date($row->end_date);
                 if ($from !== '' || $days) {
-                    $rules[] = [$from, $to === '' && !$days ? $from : $to, array_map('intval', $days)];
+                    $rules[] = [$from, $to === '' && !$days ? $from : $to, array_map('intval', $days), (int) $row->id];
                 }
             }
         }
 
         return $this->closures = $rules;
+    }
+
+    /** A calendar without blocking rules does not require a walk through the full series. */
+    public function hasClosures(): bool
+    {
+        return self::enabled() && $this->closures() !== [];
     }
 
     private static function date(?string $value): string
@@ -77,8 +83,9 @@ final class JemSpecialDayPublication
     }
 
     /** Return the first conflict without expanding long date ranges into calendar entries. */
-    public function blockedDate(array $event): string
+    public function blockedDate(array $event, ?array &$conflict = null): string
     {
+        $conflict = null;
         $start = self::date($event['dates'] ?? null);
         if ($start === '' || (isset($event['published']) && (int) $event['published'] !== 1) || !self::enabled()) {
             return '';
@@ -86,7 +93,7 @@ final class JemSpecialDayPublication
 
         $end = max($start, self::date($event['enddates'] ?? null));
         $first = '';
-        foreach ($this->closures() as [$from, $to, $days]) {
+        foreach ($this->closures() as [$from, $to, $days, $id]) {
             $date = max($start, $from);
             $last = $to === '' ? $end : min($end, $to);
             if ($date > $last || ($first !== '' && $date >= $first)) {
@@ -110,6 +117,7 @@ final class JemSpecialDayPublication
 
             if ($first === '' || $date < $first) {
                 $first = $date;
+                $conflict = ['id' => $id, 'date' => $date];
             }
         }
 

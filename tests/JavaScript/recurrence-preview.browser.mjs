@@ -35,6 +35,9 @@ const server = createServer(async (request, response) => {
                 response.setHeader('Content-Type', 'application/json');
                 response.end(JSON.stringify({success: true, data: {
                     summary: 'Expected last session on 14 April',
+                    progressLabel: data['jform[id]'] === '1' ? '5 planned · 4 active · 1 removed or detached' : '',
+                    skippedLabel: 'Dates skipped under the current rules (2)',
+                    skipped: ['7 April — <b>Holiday</b>', '14 April'],
                     required: url.searchParams.get('decision') === '1', count: 1,
                     fingerprint: 'fixture-fingerprint', keepLabel: 'Keep independently',
                     message: 'Recurrence changed', blocked: 'Active bookings', keepAllowed: true, deleteAllowed: false
@@ -166,6 +169,7 @@ try {
         for (const id of ['0', '1']) {
             await navigate(side, 'es-ES');
             await evaluate('document.querySelector("[name=jem_recurrence_event_id]").value = "' + id + '";'
+                + 'document.getElementById("jform_recurrence_type").value = "2";'
                 + 'document.getElementById("jform_recurrence_limit_date").disabled = true;'
                 + 'document.getElementById("jform_recurrence_end_mode").value = "count";'
                 + 'document.getElementById("jform_recurrence_end_mode").dispatchEvent(new Event("change", {bubbles:true}))');
@@ -179,6 +183,23 @@ try {
             assert.equal(estimate['jform[recurrence_exclusions][]'], 'type:101');
             assert.equal(Object.hasOwn(estimate, 'jform[title]'), false);
             assert.equal(Object.hasOwn(estimate, 'jform[recurrence_limit_date]'), false);
+            assert.equal(await evaluate('document.querySelector("[data-jem-session-progress]").textContent'),
+                id === '1' ? '5 planned · 4 active · 1 removed or detached' : '');
+            assert.equal(await evaluate('document.querySelector("[data-jem-skipped]").hidden'), false);
+            assert.equal(await evaluate('document.querySelector("[data-jem-skipped] li").textContent'), '7 April — <b>Holiday</b>');
+            assert.equal(await evaluate('document.querySelector("[data-jem-skipped] b")'), null);
+            await evaluate('document.getElementById("jform_recurrence_limit_date").disabled = false;'
+                + 'document.getElementById("jform_recurrence_occurrences").disabled = true;'
+                + 'document.getElementById("jform_recurrence_end_mode").value = "date";'
+                + 'document.getElementById("jform_recurrence_end_mode").dispatchEvent(new Event("change", {bubbles:true}))');
+            assert.equal(await evaluate('document.querySelector("[data-jem-skipped]").hidden'), true);
+            await waitFor('!document.querySelector("[data-jem-skipped]").hidden');
+            assert.equal(previews.at(-1)['jform[recurrence_limit_date]'], '2031-12-31');
+            assert.equal(Object.hasOwn(previews.at(-1), 'jform[recurrence_occurrences]'), false);
+            await evaluate('document.getElementById("jform_recurrence_type").value = "0";'
+                + 'document.getElementById("jform_recurrence_type").dispatchEvent(new Event("change", {bubbles:true}))');
+            assert.equal(await evaluate('document.querySelector("[data-jem-skipped]").hidden'), true);
+            assert.equal(await evaluate('document.querySelector("[data-jem-session-progress]").textContent'), '');
         }
 
         // Invalid displayed dates never reach the preview; retry is not left pending.
