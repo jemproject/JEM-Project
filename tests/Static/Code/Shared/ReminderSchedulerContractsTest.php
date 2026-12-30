@@ -80,8 +80,10 @@ final class ReminderSchedulerContractsTest extends TestCase
         self::assertStringContainsString("quoteName('event_id')", $eventTable);
         self::assertStringContainsString('JemAutomaticCleanup::run(', $housekeeping);
         $cleanup = $this->read('/site/classes/automaticcleanup.class.php');
-        self::assertStringContainsString("Table::getInstance('Event', 'JemTable'", $cleanup);
-        self::assertStringContainsString('$table->delete($id', $cleanup);
+        self::assertStringNotContainsString('->delete(', $cleanup);
+        self::assertStringNotContainsString('DELETE FROM #__jem_events', $cleanup);
+        self::assertStringContainsString('UPDATE #__jem_events SET published', $cleanup);
+        self::assertStringContainsString('deleteReviewedEvent(', $this->read('/admin/controllers/housekeeping.php'));
     }
 
     private function read(string $path): string

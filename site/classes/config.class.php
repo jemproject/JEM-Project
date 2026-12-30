@@ -125,6 +125,11 @@ class JemConfig
             } catch (Exception $e) {}
         }
 
+        // A restored pre-5.1 configuration may bypass the installer and the Settings form.
+        if ((int) ($data->oldevent ?? 0) === 1) {
+            $data->oldevent = '2';
+        }
+
         // The cashier identity selector is stored as JSON like other multi-value settings.
         $identityFields = $data->desk_identity_fields ?? [];
         if (is_string($identityFields)) {

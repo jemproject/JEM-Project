@@ -24,6 +24,54 @@ require_once JPATH_SITE . '/components/com_jem/classes/log.class.php';
  */
 class JemControllerHousekeeping extends BaseController
 {
+    /** Delete only explicitly checked past events from this user's latest preview. */
+    public function deletePastEvents(): void
+    {
+        JemHelper::requirePostToken();
+        $this->allowHousekeeping();
+        require_once JPATH_COMPONENT_ADMINISTRATOR . '/classes/housekeepingevents.class.php';
+        $app = Factory::getApplication();
+        $post = $app->input->post;
+        $review = $app->getUserState(JemHousekeepingEvents::SESSION, []);
+        $nonce = $post->getString('review_nonce', '');
+        if (!$review || $review['user'] !== (int) $app->getIdentity()->id
+            || !hash_equals($review['nonce'], $nonce)
+            || !JemHelper::consumeActionNonce(JemHousekeepingEvents::ACTION, $nonce)) {
+            throw new RuntimeException(Text::_('JINVALID_TOKEN'), 403);
+        }
+        $app->setUserState(JemHousekeepingEvents::SESSION, null);
+        $url = 'index.php?option=com_jem&view=housekeeping&tool=pastevents';
+        try {
+            if ($post->getInt('confirm') !== 1) {
+                throw new InvalidArgumentException('COM_JEM_PAST_EVENTS_REVIEW');
+            }
+            $selection = JemHousekeepingEvents::selection($review['items'], $post->get('events', [], 'array'));
+        } catch (InvalidArgumentException $error) {
+            $this->setRedirect($url, Text::_('COM_JEM_PAST_EVENTS_REVIEW'), 'warning');
+            return;
+        }
+
+        $model = $this->getModel('Event', 'JemModel', ['ignore_request' => true]);
+        $deleted = 0;
+        $skipped = [];
+        foreach ($selection as $id => $snapshot) {
+            try {
+                if ($model->deleteReviewedEvent($id, $snapshot)) {
+                    ++$deleted;
+                    continue;
+                }
+            } catch (Throwable $error) {
+                JemHelper::addLogEntry('Could not delete reviewed event ' . $id . ' (' . get_class($error) . ')', __METHOD__, Log::ERROR);
+            }
+            $skipped[] = $id;
+        }
+        $message = Text::sprintf('COM_JEM_PAST_EVENTS_DELETED', $deleted);
+        if ($skipped) {
+            $message .= ' ' . Text::sprintf('COM_JEM_PAST_EVENTS_SKIPPED', implode(', ', $skipped));
+        }
+        $this->setRedirect($url, $message, $skipped ? 'warning' : 'message');
+    }
+
     /**
      * Retry only confirmed orphan resources from a recent administrator preview.
      * @return void

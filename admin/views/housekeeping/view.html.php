@@ -39,7 +39,33 @@ class JemViewHousekeeping extends JemAdminView
             $this->tool = 'images';
         }
 
-        if ($this->tool === 'attachmentrecovery') {
+        if ($this->tool === 'pastevents') {
+            require_once JPATH_COMPONENT_ADMINISTRATOR . '/classes/housekeepingevents.class.php';
+            $this->pastEvents = null;
+            $this->pastNonce = '';
+            $app->setUserState(JemHousekeepingEvents::SESSION, null);
+            if ($app->input->getInt('preview')) {
+                try {
+                    $this->pastEvents = JemHousekeepingEvents::preview(
+                        Factory::getContainer()->get('DatabaseDriver'),
+                        $app->input->getString('from', ''),
+                        $app->input->getString('to', ''),
+                        $app->input->getInt('after', 0)
+                    );
+                    if (array_filter(array_column($this->pastEvents['items'], 'snapshot'))) {
+                        $this->pastNonce = JemHelper::issueActionNonce(JemHousekeepingEvents::ACTION);
+                        $app->setUserState(JemHousekeepingEvents::SESSION, [
+                            'user' => (int) $app->getIdentity()->id,
+                            'nonce' => $this->pastNonce,
+                            'items' => $this->pastEvents['items'],
+                        ]);
+                    }
+                } catch (InvalidArgumentException $error) {
+                    $app->enqueueMessage(Text::_('COM_JEM_PAST_EVENTS_RANGE_ERROR'), 'warning');
+                }
+            }
+            $this->setLayout('pastevents');
+        } elseif ($this->tool === 'attachmentrecovery') {
             $this->prepareDeletedResources();
         } elseif ($this->tool === 'diagnostics') {
             $reports = new JemHousekeepingReports();

@@ -3125,7 +3125,7 @@ class JemHelper
     /**
      * Performs daily scheduled cleanups
      *
-     * Currently it archives and removes outdated events
+     * Applies the configured non-destructive state change to past events
      * and takes care of the recurrence of events. A scoped recurrence save
      * generates only that series and propagates failures to the caller.
      *
@@ -3423,13 +3423,13 @@ class JemHelper
                     if ($recurrenceRoot > 0) {
                         return;
                     }
-                    $minusDays    = (int) $jemsettings->minus;
+                    $minusDays = max(0, (int) $jemsettings->minus);
                     // Keep the legacy day-count contract: 1 archives an event on the
                     // calendar day after its end date. The comparison is date-only,
                     // so equality is required to avoid adding an unintended extra day.
 
                     $cleanupSucceeded = JemAutomaticCleanup::run(
-                        $db, (int) $jemsettings->oldevent, self::getJoomlaDate(-$minusDays), true
+                        $db, (int) $jemsettings->oldevent, self::getJoomlaDate(-$minusDays)
                     );
 
                     // Preserve terminal history when cleaning legacy orphan rows.

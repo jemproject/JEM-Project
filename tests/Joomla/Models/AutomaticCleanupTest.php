@@ -60,6 +60,8 @@ final class AutomaticCleanupTest extends TestCase
         require_once JEM_TEST_ROOT . '/tests/Support/automatic_cleanup_environment.php';
         require_once JEM_TEST_ROOT . '/site/classes/config.class.php';
         require_once JEM_TEST_ROOT . '/site/helpers/helper.php';
+        file_put_contents($this->root . '/components/com_jem/classes/eventretention.class.php',
+            '<?php require_once JEM_TEST_ROOT . "/site/classes/eventretention.class.php";');
         require_once JEM_TEST_ROOT . '/admin/tables/event.php';
         $this->hierarchy = is_file(JEM_TEST_ROOT . '/site/classes/registrationidentity.class.php');
         if ($this->hierarchy) {
@@ -163,24 +165,29 @@ final class AutomaticCleanupTest extends TestCase
         file_put_contents($this->root . '/files/event' . $id . '/test.pdf', 'Test');
     }
 
-    /** @return void Permanent cleanup removes Finder and owned resources, preserving future records. */
-    public function testDailyDeleteUsesTablesAndRealFinder(): void
+    public function testFinderFailureIsLoggedAfterCommit(): void
+    {
+        Factory::getApplication()->getDispatcher()->addListener('onFinderChangeState', static function (): void {
+            throw new RuntimeException('Simulated Finder failure');
+        }, -100);
+        JemHelper::cleanup();
+        self::assertSame(2, (int) $this->value('SELECT published FROM #__jem_events WHERE id=1'));
+        self::assertSame([['onFinderChangeState', 0]], $this->notifications);
+        self::assertStringContainsString('rebuild the Smart Search index', implode(' ', JemLog::$messages));
+    }
+
+    /** A pre-upgrade value must never physically delete events, bookings, GPX or files. */
+    public function testLegacyDeleteArchivesAndPreservesResources(): void
     {
         JemHelper::cleanup();
-        self::assertSame([3], array_map('intval', $this->db->setQuery('SELECT id FROM #__jem_event_routes')->loadColumn()));
-        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'), implode('; ', JemLog::$messages));
-        foreach (['finder_links' => 'link_id', 'jem_links' => 'event_id', 'jem_cats_event_relations' => 'itemid', 'jem_register' => 'event'] as $table => $column) {
-            self::assertSame([2], array_map('intval', $this->db->setQuery('SELECT ' . $column . ' FROM #__' . $table)->loadColumn()));
+        self::assertSame(2, (int) $this->value('SELECT published FROM #__jem_events WHERE id=1'));
+        self::assertSame(1, (int) $this->value('SELECT published FROM #__jem_events WHERE id=2'));
+        foreach (['jem_event_routes' => 3, 'jem_register' => 2, 'jem_links' => 2, 'jem_cats_event_relations' => 2,
+            'jem_register_history' => 0] as $table => $expected) {
+            self::assertSame($expected, (int) $this->value('SELECT COUNT(*) FROM #__' . $table));
         }
-        self::assertFileDoesNotExist($this->root . '/files/event1/test.pdf');
-        self::assertFileExists($this->root . '/files/event2/test.pdf');
-        self::assertSame([['onFinderAfterDelete', 0]], $this->notifications);
-        self::assertNotEmpty($this->value("SELECT value FROM #__jem_config WHERE keyname='lastupdate'"));
-        self::assertSame('0', $this->value("SELECT value FROM #__jem_config WHERE keyname='runningupdate'"));
-        self::assertSame([], JemLog::$messages ? array_values(array_filter(JemLog::$messages, static fn ($message) => str_contains($message, 'failed'))) : []);
-        if ($this->hierarchy) {
-            self::assertSame(['actor_user_id' => 0, 'source' => 'system.cleanup', 'reason_code' => 'outdated_event_deleted'], $this->db->setQuery('SELECT actor_user_id,source,reason_code FROM #__jem_register_history')->loadAssoc());
-        }
+        self::assertFileExists($this->root . '/files/event1/test.pdf');
+        self::assertSame([['onFinderChangeState', 0]], $this->notifications);
     }
 
     /** @return array Cleanup modes and established Joomla Finder state. */
@@ -202,54 +209,29 @@ final class AutomaticCleanupTest extends TestCase
         self::assertSame([['onFinderChangeState', 0]], $this->notifications);
     }
 
-    /** @return void A failed relation delete rolls back the event and does not touch Finder or files. */
-    public function testDeleteFailureRollsBackAndLeavesRetryBackoff(): void
+    /** Failure of an explicit manual deletion rolls back relations and history. */
+    public function testManualDeleteFailureRollsBack(): void
     {
         $this->db->failSql = 'DELETE FROM `#__jem_links`';
-        JemHelper::cleanup();
-        self::assertSame(3, (int) $this->value('SELECT COUNT(*) FROM #__jem_event_routes'));
-        self::assertSame(2, (int) $this->value('SELECT COUNT(*) FROM #__jem_events'));
-        self::assertSame(2, (int) $this->value('SELECT COUNT(*) FROM #__jem_cats_event_relations'));
-        self::assertSame(2, (int) $this->value('SELECT COUNT(*) FROM #__jem_register'));
-        self::assertSame(2, (int) $this->value('SELECT COUNT(*) FROM #__finder_links'));
+        $table = new JemTableEvent($this->db);
+        self::assertFalse($table->delete(1));
+        foreach (['jem_event_routes' => 3, 'jem_register' => 2, 'jem_events' => 2, 'jem_register_history' => 0] as $table => $expected) {
+            self::assertSame($expected, (int) $this->value('SELECT COUNT(*) FROM #__' . $table));
+        }
         self::assertFileExists($this->root . '/files/event1/test.pdf');
         self::assertSame([], $this->notifications);
-        self::assertSame('0', $this->value("SELECT value FROM #__jem_config WHERE keyname='lastupdate'"));
-        self::assertNotEmpty($this->value("SELECT value FROM #__jem_config WHERE keyname='runningupdate'"));
-        if ($this->hierarchy) {
-            self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_register_history'));
-        }
-        $this->db->failSql = '';
-        JemHelper::cleanup();
-        self::assertSame([], $this->notifications);
-        $this->sql("UPDATE #__jem_config SET value='0' WHERE keyname='runningupdate'");
-        JemHelper::config()->runningupdate = 0;
-        JemHelper::cleanup();
-        self::assertSame(1, (int) $this->value('SELECT COUNT(*) FROM #__jem_events'));
     }
 
-    /** @return void An index outage cannot undo the already committed event deletion. */
-    public function testFinderFailureIsLoggedAfterCommit(): void
-    {
-        $this->db->failSql = 'DELETE FROM `#__finder_links_terms`';
-        JemHelper::cleanup();
-        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'), implode('; ', JemLog::$messages));
-        self::assertFileDoesNotExist($this->root . '/files/event1/test.pdf');
-        self::assertSame(1, (int) $this->value('SELECT COUNT(*) FROM #__finder_links WHERE link_id=1'));
-        self::assertStringContainsString('rebuild the Smart Search index', implode('\n', JemLog::$messages));
-        self::assertSame([['onFinderAfterDelete', 0]], $this->notifications);
-    }
-
-    /** @return void A disabled Finder plugin does not block deletion or synthesize notifications. */
+    /** A disabled Finder plugin does not prevent archival. */
     public function testDisabledFinderIsOptional(): void
     {
         (new ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, []);
         JemHelper::cleanup();
-        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=1'), implode('; ', JemLog::$messages));
+        self::assertSame(2, (int) $this->value('SELECT published FROM #__jem_events WHERE id=1'));
         self::assertSame([], $this->notifications);
     }
 
-    /** @return void A future child preserves its parent; a wholly expired subtree deletes child first. */
+    /** Expired and future programme items keep their original hierarchy. */
     public function testHierarchyDoesNotCreateOrphans(): void
     {
         if (!$this->hierarchy) { self::assertTrue(true); return; }
@@ -259,9 +241,10 @@ final class AutomaticCleanupTest extends TestCase
         $this->event(11, '2001-01-01', 10);
         $this->event(12, '2001-01-01', 11);
         JemHelper::cleanup();
-        self::assertSame([1,2], array_map('intval', $this->db->setQuery('SELECT id FROM #__jem_events ORDER BY id')->loadColumn()));
+        self::assertSame([1,2,3,10,11,12], array_map('intval', $this->db->setQuery('SELECT id FROM #__jem_events ORDER BY id')->loadColumn()));
         self::assertFileExists($this->root . '/files/event1/test.pdf');
-        self::assertSame([1,2], array_map('intval', $this->db->setQuery('SELECT link_id FROM #__finder_links ORDER BY link_id')->loadColumn()));
+        self::assertSame(1, (int) $this->value('SELECT parent_event_id FROM #__jem_events WHERE id=2'));
+        self::assertSame(1, (int) $this->value('SELECT published FROM #__jem_events WHERE id=2'));
     }
 
     /** @return void Recheck a selected event's date using a committed concurrent reschedule. */
@@ -352,8 +335,9 @@ final class AutomaticCleanupTest extends TestCase
         $this->event(5, '2001-01-01');
         $this->sql('UPDATE #__jem_events SET dates=NULL WHERE id=5');
         JemHelper::cleanup();
-        self::assertSame([1,2,4,5], array_map('intval', $this->db->setQuery('SELECT id FROM #__jem_events ORDER BY id')->loadColumn()));
-        self::assertSame([['onFinderAfterDelete', 0]], $this->notifications);
+        self::assertSame([1,2,4,5], array_map('intval', $this->db->setQuery('SELECT id FROM #__jem_events WHERE published=1 ORDER BY id')->loadColumn()));
+        self::assertSame(2, (int) $this->value('SELECT published FROM #__jem_events WHERE id=3'));
+        self::assertSame([['onFinderChangeState', 0]], $this->notifications);
     }
 
     /** @return void A daily exception before event mutations retains retry bookkeeping. */
@@ -386,8 +370,8 @@ final class AutomaticCleanupTest extends TestCase
         JemHelper::cleanup();
         self::assertSame(1, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=3'));
         JemHelper::cleanup(1);
-        self::assertSame(0, (int) $this->value('SELECT COUNT(*) FROM #__jem_events WHERE id=3'));
-        self::assertSame([['onFinderAfterDelete', 0], ['onFinderAfterDelete', 0]], $this->notifications);
+        self::assertSame(2, (int) $this->value('SELECT published FROM #__jem_events WHERE id=3'));
+        self::assertSame([['onFinderChangeState', 0], ['onFinderChangeState', 0]], $this->notifications);
     }
 
     /** @return iterable Invalid legacy values for each independently stored timestamp. */

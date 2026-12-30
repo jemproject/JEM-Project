@@ -31,8 +31,14 @@ class JemTableEvent extends Table
 
     private array $preservedEditFields = [];
     private bool $seriesCleanup = false;
+    private ?string $deletionSnapshot = null;
 
-    /** A confirmed rebuild or automatic expiry does not exclude dates from the schedule. */
+    public function prepareReviewedDeletion(string $snapshot): void
+    {
+        $this->deletionSnapshot = $snapshot;
+    }
+
+    /** A confirmed rebuild does not exclude dates from the replacement schedule. */
     public function prepareSeriesCleanup(): void
     {
         $this->seriesCleanup = true;
@@ -796,6 +802,10 @@ class JemTableEvent extends Table
         try {
             if ((int) $this->id > 0) {
                 $db->setQuery('SELECT id FROM #__jem_events WHERE id=' . (int) $this->id . ' FOR UPDATE')->loadResult();
+                if (!in_array('published', $this->preservedEditFields, true) && isset($this->published) && (int) $this->published !== 1) {
+                    require_once JPATH_SITE . '/components/com_jem/classes/eventretention.class.php';
+                    JemEventRetention::checkDeactivation($db, [(int) $this->id], (int) $this->published);
+                }
                 $assigned = (int) $db->setQuery('SELECT COALESCE(SUM(reserved_assigned),0) FROM #__jem_register WHERE event='
                     . (int) $this->id)->loadResult();
                 if ((int) $this->reservedplaces < $assigned) {
@@ -975,12 +985,27 @@ class JemTableEvent extends Table
 
         try {
             if (!$this->seriesCleanup && isset($this->getFields()['recurrence_first_id'])) {
-                // Use the persisted date, including when Joomla reuses one table for several IDs.
-                $child = $db->setQuery('SELECT recurrence_first_id, dates FROM #__jem_events WHERE id = ' . $id
-                    . ' AND published = -2 AND recurrence_first_id > 0 FOR UPDATE')->loadAssoc();
-                if ($child) {
+                require_once JPATH_SITE . '/components/com_jem/classes/eventretention.class.php';
+                $stored = $db->setQuery('SELECT * FROM #__jem_events WHERE id = ' . $id . ' FOR UPDATE')->loadAssoc();
+                if (!$stored) {
+                    throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND'));
+                }
+                if ($this->deletionSnapshot !== null) {
+                    require_once __DIR__ . '/../classes/housekeepingevents.class.php';
+                    if (!hash_equals($this->deletionSnapshot, JemHousekeepingEvents::snapshot($stored))
+                        || !JemHousekeepingEvents::allowed((object) $stored)) {
+                        throw new DomainException(Text::_('COM_JEM_PAST_EVENTS_REVIEW'));
+                    }
+                    $reason = JemHousekeepingEvents::blocked($db, $stored, true);
+                } else {
+                    $reason = JemEventRetention::deletionBlock($db, $stored, true);
+                }
+                if ($reason !== '') {
+                    throw new DomainException(Text::_($reason));
+                }
+                if (!empty($stored['recurrence_first_id']) && ($this->deletionSnapshot !== null || (int) $stored['published'] === -2)) {
                     require_once JPATH_SITE . '/components/com_jem/classes/recurrencechange.class.php';
-                    JemRecurrenceChange::rememberRemovedDate($db, $child, true);
+                    JemRecurrenceChange::rememberRemovedDate($db, $stored, true);
                 }
             }
 

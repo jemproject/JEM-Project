@@ -10,7 +10,6 @@ defined('_JEXEC') or die;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Plugin\PluginHelper;
-use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
 
 /** Committed automatic event changes and their Smart Search notifications. */
@@ -117,91 +116,61 @@ final class JemAutomaticCleanup
         self::cache($settings, ['lastupdate' => $claim, 'runningupdate' => 0]);
     }
 
-    /**
-     * Delete or change expired events, notifying Finder only after each commit.
-     * @param DatabaseInterface $db Active database with no surrounding transaction.
-     * @param int $mode Existing old-event setting: 1 delete, 2 archive, 3 trash, 4 unpublish.
-     * @param string $cutoff Last eligible end date, in Joomla's timezone (Y-m-d).
-     * @param bool $hierarchy Whether this JEM version supports parent_event_id.
-     * @return bool False when at least one database operation failed and needs retrying.
-     */
-    public static function run(DatabaseInterface $db, int $mode, string $cutoff, bool $hierarchy): bool
+    /** Change only the state of published events. Even a restored legacy delete setting means archive. */
+    public static function run(DatabaseInterface $db, int $mode, string $cutoff): bool
     {
-        if (!in_array($mode, [1, 2, 3, 4], true)) {
+        $state = [1 => 2, 2 => 2, 3 => -2, 4 => 0][$mode] ?? null;
+        if ($state === null) {
             return true;
         }
         if (self::inTransaction($db)) {
             throw new LogicException('Automatic cleanup must own its transactions.');
         }
-        Table::addIncludePath(JPATH_ADMINISTRATOR . '/components/com_jem/tables');
-        $where = 'dates > 0 AND ' . $db->quote($cutoff)
+
+        $where = 'published = 1 AND dates > 0 AND ' . $db->quote($cutoff)
             . ' >= (IF (enddates IS NOT NULL, enddates, dates))';
-        if ($mode !== 1) {
-            $where .= ' AND published = 1';
-        }
-        $pending = array_map('intval', $db->setQuery('SELECT id FROM #__jem_events WHERE '
-            . $where . ' ORDER BY id ASC')->loadColumn());
+        $ids = $db->setQuery('SELECT id FROM #__jem_events WHERE ' . $where . ' ORDER BY id ASC')->loadColumn();
         $success = true;
-        do {
-            $blocked = [];
-            $progress = false;
-            foreach ($pending as $id) {
-                $active = false;
-                try {
-                    $db->transactionStart();
-                    $active = true;
-                    // Recheck dates/state under lock: a selected event may have been rescheduled.
-                    $row = $db->setQuery('SELECT * FROM #__jem_events WHERE id = ' . $id
-                        . ' AND ' . $where . ' FOR UPDATE')->loadObject();
-                    if (!$row) {
-                        $db->transactionRollback();
-                        continue;
-                    }
-                    if ($mode === 1 && $hierarchy && $db->setQuery(
-                        'SELECT id FROM #__jem_events WHERE parent_event_id = ' . $id . ' FOR UPDATE'
-                    )->loadColumn()) {
-                        $blocked[] = $id;
-                        $db->transactionRollback();
-                        continue;
-                    }
-                    if ($mode === 1) {
-                        $table = Table::getInstance('Event', 'JemTable', ['dbo' => $db]);
-                        if (!$table || !$table->load($id)) {
-                            throw new RuntimeException('Could not load the expired event.');
-                        }
-                        $table->prepareSeriesCleanup();
-                        $deleted = $hierarchy ? $table->delete($id, [
-                            'actorId' => 0, 'source' => 'system.cleanup', 'reasonCode' => 'outdated_event_deleted',
-                        ]) : $table->delete($id);
-                        if (!$deleted) {
-                            throw new RuntimeException('Event table deletion failed.');
-                        }
-                    } else {
-                        $state = [2 => 2, 3 => -2, 4 => 0][$mode];
-                        $db->setQuery('UPDATE #__jem_events SET published = ' . $state . ' WHERE id = ' . $id)->execute();
-                    }
-                    $db->transactionCommit();
-                    $active = false;
-                    $progress = true;
-                } catch (Throwable $error) {
-                    if ($active) {
-                        $db->transactionRollback();
-                    }
-                    $success = false;
-                    self::warning('Automatic cleanup failed for event ID ' . $id . '; ' . get_class($error));
+        foreach (array_map('intval', $ids) as $id) {
+            $active = false;
+            try {
+                $db->transactionStart();
+                $active = true;
+                $row = $db->setQuery('SELECT * FROM #__jem_events WHERE id = ' . $id
+                    . ' AND ' . $where . ' FOR UPDATE')->loadAssoc();
+                if (!$row) {
+                    $db->transactionRollback();
                     continue;
                 }
-                // These effects cannot roll back a committed event change.
-                if ($mode === 1) {
-                    JemDeletedObjectCleanup::flush($db);
-                    self::notify('onFinderAfterDelete', ['com_jem.event', $row], $id);
-                } else {
-                    self::notify('onFinderChangeState', ['com_jem.event', [$id], $state], $id);
+
+                // An entire series in the trash deliberately stops generating. Never let a short
+                // scheduling window do that implicitly while the next session is still pending.
+                $next = $state;
+                if (!empty($row['recurrence_type']) || !empty($row['recurrence_first_id']) || !empty($row['series_id'])) {
+                    require_once __DIR__ . '/eventretention.class.php';
+                    if (JemEventRetention::booked($db, $row, true)) {
+                        $db->transactionRollback();
+                        continue;
+                    }
+                    if ($state === -2 && empty($row['recurrence_first_id'])
+                        && JemEventRetention::pending($row, JemHelper::getJoomlaDate())) {
+                        $next = 2;
+                    }
                 }
+                $db->setQuery('UPDATE #__jem_events SET published = ' . $next . ' WHERE id = ' . $id)->execute();
+                $db->transactionCommit();
+            } catch (Throwable $error) {
+                if ($active) {
+                    $db->transactionRollback();
+                }
+                $success = false;
+                self::warning('Automatic cleanup failed for event ID ' . $id . '; ' . get_class($error));
+                continue;
             }
-            // Children can have any ID; revisit parents after deleting their last expired child.
-            $pending = $blocked;
-        } while ($pending && $progress);
+
+            self::notify('onFinderChangeState', ['com_jem.event', [$id], $next], $id);
+        }
+
         return $success;
     }
 

@@ -216,6 +216,10 @@ class JemModelSettings extends AdminModel
 
             return false;
         }
+        // Older forms and saved settings may still submit the retired automatic delete mode.
+        if (isset($data['oldevent']) && (int) $data['oldevent'] === 1) {
+            $data['oldevent'] = 2;
+        }
         $data['operating_profile_configured'] = 1;
         $policy = new JemFeaturePolicy($data['operating_profile']);
 

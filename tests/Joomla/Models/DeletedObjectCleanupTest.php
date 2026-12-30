@@ -50,6 +50,8 @@ final class DeletedObjectCleanupTest extends TestCase
             file_put_contents($this->root . '/components/com_jem/classes/' . $file . '.class.php', '<?php // Unused table dependencies.');
         }
         copy(JEM_TEST_ROOT . '/site/classes/deletedobjectcleanup.class.php', $this->root . '/components/com_jem/classes/deletedobjectcleanup.class.php');
+        file_put_contents($this->root . '/components/com_jem/classes/eventretention.class.php',
+            '<?php require_once JEM_TEST_ROOT . "/site/classes/eventretention.class.php";');
         require_once JEM_TEST_ROOT . '/admin/tables/event.php';
         require_once JEM_TEST_ROOT . '/admin/tables/venue.php';
         require_once JEM_TEST_ROOT . '/admin/controllers/housekeeping.php';

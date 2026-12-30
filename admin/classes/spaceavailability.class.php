@@ -124,6 +124,8 @@ final class JemSpaceAvailabilityService
             )->loadAssocList('id', 'published');
             $updated = 0;
             if ($rows) {
+                require_once JPATH_SITE . '/components/com_jem/classes/eventretention.class.php';
+                JemEventRetention::checkDeactivation($db, array_keys($rows), $state);
                 $sql = 'UPDATE #__jem_events SET published = ' . $state
                     . ' WHERE id IN (' . implode(',', array_map('intval', array_keys($rows))) . ')' . $guard;
                 if (!$db->setQuery($sql)->execute()) {

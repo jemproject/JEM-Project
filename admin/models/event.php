@@ -83,6 +83,21 @@ class JemModelEvent extends JemModelAdmin
         return parent::publish($pks, $value);
     }
 
+    /** Execute a single, previously reviewed housekeeping deletion through the normal event lifecycle. */
+    private ?string $deletionSnapshot = null;
+
+    public function deleteReviewedEvent(int $id, string $snapshot): bool
+    {
+        require_once __DIR__ . '/../classes/housekeepingevents.class.php';
+        $ids = [$id];
+        $this->deletionSnapshot = $snapshot;
+        try {
+            return $this->delete($ids);
+        } finally {
+            $this->deletionSnapshot = null;
+        }
+    }
+
     /**
      * Method to test whether a record can be deleted.
      *
@@ -93,6 +108,9 @@ class JemModelEvent extends JemModelAdmin
     {
         if ($this->replacingRecurrence) {
             return $this->canReplaceRecurrenceChild('delete', (array) $record);
+        }
+        if ($this->deletionSnapshot !== null) {
+            return JemHousekeepingEvents::allowed($record);
         }
         if (!empty($record->id) && ($record->published == -2)) {
             return JemHelperBackend::can('event', 'delete', $record);
@@ -131,6 +149,20 @@ class JemModelEvent extends JemModelAdmin
                 ->where($db->quoteName('series_id') . ' IS NOT NULL');
             $db->setQuery($query);
             $seriesIds = array_values(array_unique(array_filter(array_map('intval', $db->loadColumn() ?: array()))));
+        }
+
+        // Reject a mixed selection before Joomla starts deleting individual occurrences.
+        // The table repeats the checks under lock at deletion time.
+        if ($pks && !$this->replacingRecurrence) {
+            require_once JPATH_SITE . '/components/com_jem/classes/eventretention.class.php';
+            $rows = $db->setQuery('SELECT * FROM #__jem_events WHERE id IN ('
+                . implode(',', array_map('intval', $pks)) . ')')->loadAssocList();
+            foreach ($rows as $row) {
+                if ($reason = JemEventRetention::deletionBlock($db, $row)) {
+                    $this->setError(Text::_($reason));
+                    return false;
+                }
+            }
         }
 
         if (!parent::delete($pks)) {
@@ -228,6 +260,8 @@ class JemModelEvent extends JemModelAdmin
         $table = Table::getInstance($type, $prefix, $config);
         if ($this->replacingRecurrence && $table instanceof JemTableEvent) {
             $table->prepareSeriesCleanup();
+        } elseif ($this->deletionSnapshot !== null && $table instanceof JemTableEvent) {
+            $table->prepareReviewedDeletion($this->deletionSnapshot);
         }
 
         return $table;

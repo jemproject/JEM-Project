@@ -438,6 +438,9 @@ class com_jemInstallerScript
             $this->repairDefaultDayTypes();
             $this->repairModuleStatusSettings();
             $this->migrateEventContactLink($type === 'install');
+            if ($this->migrateAutomaticDeletion()) {
+                Factory::getApplication()->enqueueMessage(Text::_('COM_JEM_OLD_EVENTS_MIGRATED'), 'notice');
+            }
             $this->repair510HierarchySchemaFallback();
             $this->repair510AgeAccessSchema();
             $this->repair510RegistrationSchema();
@@ -474,6 +477,15 @@ class com_jemInstallerScript
             // Essential catalogues and settings must be usable before optional continuation.
             $this->repair510ResourceAcl();
         }
+    }
+
+    /** Also runs for upgrades from earlier 5.1 betas that already applied the versioned SQL. */
+    private function migrateAutomaticDeletion(): bool
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $db->setQuery("UPDATE #__jem_config SET value = '2' WHERE keyname = 'oldevent' AND value = '1'")->execute();
+
+        return $db->getAffectedRows() > 0;
     }
 
     /**

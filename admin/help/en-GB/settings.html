@@ -86,15 +86,15 @@
         </p>
         <h3>Event Handling</h3>
         <p><strong>Handle Old Events:</strong><br>
-            Select one of the three options. 'Delete old Events' will delete
-            all Events after the number of days entered in in the box below. If
-            you select 'Archive old Events' the Events will get the 'Archived' status after the
-            number of days given in the next settings field.<br> Please note that JEM triggers this cleanup action once a
-            day after midnight server time and only if a JEM view got a visitor in the Frontend. If you want to make sure
-            that the cleanup happens, create a cronjob pointing to a JEM component view.
+            Choose <strong>Do nothing</strong>, <strong>Archive old events</strong> (default) or
+            <strong>Trash old events</strong>. Automatic maintenance never permanently deletes events.
+            Upgrades replace the old automatic deletion setting with archiving and keep the configured delay.
+            A recurring event that is needed to generate later dates is archived instead of automatically trashed.
+            The first visit to JEM on a new day in the Joomla time zone can start maintenance.
         </p>
-        <p><strong>Number of Days:</strong><br>
-            Just to specify when an event is "old".
+        <p><strong>After Number of Days:</strong><br>
+            With a delay of 1, an event ending on 6 January is processed from 7 January.
+            Use Housekeeping to review old events by end date before permanent deletion.
         </p>
         <h3>Image Handling:</h3>
         <p><strong>Allowed Image Files:</strong><br>
