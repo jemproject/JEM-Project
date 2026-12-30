@@ -758,6 +758,7 @@ class JemModelCategory extends AdminModel
         }
 
         if (count($cid) && count($err) == 0) {
+            require_once JPATH_ADMINISTRATOR . '/components/com_jem/helpers/helper.php';
             $cids = implode(',', $cid);
             $query = 'DELETE FROM #__jem_categories'
                    . ' WHERE id IN (' . $cids . ')';
@@ -776,11 +777,10 @@ class JemModelCategory extends AdminModel
 
             return false;
         }
-        else {
-            $total = count($cid);
-            $msg = Text::plural('COM_JEM_CATEGORIES_N_ITEMS_DELETED', $total);
-            return $msg;
-        }
+
+        JemHelperBackend::notifyDeleted('com_jem.category', $rows);
+
+        return Text::plural('COM_JEM_CATEGORIES_N_ITEMS_DELETED', count($cid));
     }
 
     /**
