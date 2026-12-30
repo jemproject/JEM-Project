@@ -124,6 +124,22 @@ final class JemSpecialDayPublication
         return $first;
     }
 
+    /** Explicit dates are a single choice. Reject the whole change on the first new conflict. */
+    public function customSeriesError(array $dates, array $previous = []): string
+    {
+        foreach ($dates as $id => $event) {
+            if (($previous[$id] ?? null) === $event) {
+                continue;
+            }
+            $error = $this->error($event);
+            if ($error !== '') {
+                return $error;
+            }
+        }
+
+        return '';
+    }
+
     public function error(array $event): string
     {
         $date = $this->blockedDate($event);

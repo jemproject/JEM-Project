@@ -120,6 +120,22 @@ final class CustomSeriesAccessTest extends TestCase
         self::assertSame(array_column($before, 'access'), array_column($read(), 'access'));
     }
 
+    public function testAddedDateInheritsTheScheduleEvenIfTheRootDoesNot(): void
+    {
+        $model = (new ReflectionClass(JemModelEditevent::class))->newInstanceWithoutConstructor();
+        $newDate = new ReflectionMethod(JemModelEvent::class, 'newCustomOccurrence');
+        $root = [
+            'id' => 1,
+            'inherit' => 0,
+            'attribs' => '{"series_inheritance":{"overrides":["times"]},"layout":"standard"}',
+        ];
+        $child = $newDate->invoke($model, $root);
+
+        self::assertArrayNotHasKey('id', $child);
+        self::assertSame(['inherit' => true, 'overrides' => []], JemSeriesInheritance::policy($child));
+        self::assertSame('standard', json_decode($child['attribs'], true)['layout']);
+    }
+
     /** @return array{JemModelEditevent, SqliteDriver} */
     private function series(array $levels): array
     {

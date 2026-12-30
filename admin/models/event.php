@@ -1672,6 +1672,18 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         if (!$this->validateSpecialDayEventDates($data)) {
             return false;
         }
+        if ($customSeriesCreate && (int) ($data['published'] ?? 1) === 1 && JemSpecialDayPublication::enabled()) {
+            $dates = array_map(static fn (array $row) => [
+                'dates' => $row['date'],
+                'enddates' => $row['end_date'],
+            ], $customSchedule);
+            $error = (new JemSpecialDayPublication())->customSeriesError($dates);
+            if ($error !== '') {
+                $this->setError($error);
+
+                return false;
+            }
+        }
 
         if (JemEventImagePath::isSubfoldersEnabled()) {
             $data['image_path'] = $hasEventImageUpload
@@ -2394,9 +2406,23 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             if ($saved && $customSeriesCreate) {
                 $saved = $this->createCustomEventSeries($savedId, $completeCustomSchedule, $cats, $backend, false);
             } elseif ($saved && $existingSeriesId > 0 && $customSeriesScope !== 'occurrence') {
+                // Compare the effective published dates inside the transaction. An occurrence
+                // can retain its own dates or publication state when the series is edited.
+                $checkDates = JemSpecialDayPublication::enabled();
+                $beforeDates = $checkDates ? $this->publishedCustomDates($existingSeriesId) : [];
                 $saved = $this->synchroniseCustomSeriesSchedule($existingSeriesId, $savedId, $completeCustomSchedule, $cats, $backend, false, $seriesSourceBefore);
                 if ($saved && $customSeriesScope === 'all') {
                     $saved = $this->propagateCustomSeriesFields($existingSeriesId, $savedId, $data, $cats, $backend, $seriesSourceBefore);
+                }
+                if ($saved && $checkDates) {
+                    $error = (new JemSpecialDayPublication())->customSeriesError(
+                        $this->publishedCustomDates($existingSeriesId),
+                        $beforeDates
+                    );
+                    if ($error !== '') {
+                        $this->setError($error);
+                        $saved = false;
+                    }
                 }
             }
         }
@@ -2664,6 +2690,16 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         }
     }
 
+    /** Key by occurrence so a new date cannot be mistaken for an unchanged sibling. */
+    private function publishedCustomDates(int $seriesId): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+
+        return $db->setQuery('SELECT id, dates, enddates FROM #__jem_events'
+            . ' WHERE series_id = ' . $seriesId . ' AND published = 1 ORDER BY series_order')
+            ->loadAssocList('id');
+    }
+
     protected function applyCustomScheduleRow(array &$event, array $row)
     {
         JemEventSeriesSchedule::apply($event, $row);
@@ -2709,6 +2745,18 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         }
     }
 
+    /** Newly added dates inherit the series even when the root itself does not. */
+    private function newCustomOccurrence(array $source): array
+    {
+        unset($source['id']);
+        $source['inherit'] = 1;
+        $attribs = new Registry($source['attribs'] ?? []);
+        $attribs->set('series_inheritance', ['overrides' => []]);
+        $source['attribs'] = (string) $attribs;
+
+        return $source;
+    }
+
     protected function createCustomEventSeries($rootEventId, array $schedule, $categories, $backend, $manageTransaction = true)
     {
         $rootEventId = (int) $rootEventId;
@@ -2751,8 +2799,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
 
             $source = $root->getProperties(1);
             foreach (array_slice($schedule, 1) as $index => $row) {
-                $copyData = $source;
-                unset($copyData['id']);
+                $copyData = $this->newCustomOccurrence($source);
                 $copyData['alias'] = rtrim((string) $source['alias'], '-') . '-series-' . ($index + 2);
                 $copyData['created'] = Factory::getDate()->toSql();
                 $copyData['modified'] = null;
@@ -2763,10 +2810,6 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 $copyData['checked_out'] = null;
                 $copyData['checked_out_time'] = null;
                 $copyData['series_id'] = $seriesId;
-                $copyData['inherit'] = 1;
-                $copyAttribs = new Registry($copyData['attribs'] ?? []);
-                $copyAttribs->set('series_inheritance', ['overrides' => []]);
-                $copyData['attribs'] = (string) $copyAttribs;
                 $copyData['series_order'] = $index + 2;
                 $this->applyCustomScheduleRow($copyData, $row);
                 JemSeriesPeriod::inherit($copyData, $source);
@@ -2849,8 +2892,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                     }
                     $eventData = $event->getProperties(1);
                 } else {
-                    $eventData = $sourceData;
-                    unset($eventData['id']);
+                    $eventData = $this->newCustomOccurrence($sourceData);
                     $eventData['alias'] = rtrim((string) $sourceData['alias'], '-') . '-series-' . ($index + 1) . '-' . time();
                     $eventData['created'] = Factory::getDate()->toSql();
                     $eventData['modified'] = null;
