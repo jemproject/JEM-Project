@@ -181,10 +181,14 @@ final class JemNotificationTemplateService
             $languages[$languageTag] = $language;
         }
 
-        $originalLanguage = $app->getLanguage();
+        // ConsoleApplication has no loadLanguage(). Joomla date translations still use Factory.
+        $canLoadLanguage = method_exists($app, 'loadLanguage');
+        $originalLanguage = $canLoadLanguage ? $app->getLanguage() : null;
         $originalFactoryLanguage = Factory::$language;
         try {
-            $app->loadLanguage($languages[$languageTag]);
+            if ($canLoadLanguage) {
+                $app->loadLanguage($languages[$languageTag]);
+            }
             Factory::$language = $languages[$languageTag];
 
             return array(
@@ -192,8 +196,10 @@ final class JemNotificationTemplateService
                 'event_time' => (string) JemOutput::formattime($time),
             );
         } finally {
-            $app->loadLanguage($originalLanguage);
             Factory::$language = $originalFactoryLanguage;
+            if ($canLoadLanguage) {
+                $app->loadLanguage($originalLanguage);
+            }
         }
     }
 

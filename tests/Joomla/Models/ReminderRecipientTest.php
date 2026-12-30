@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Joomla\CMS\Application\ConsoleApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -29,13 +30,15 @@ final class ReminderRecipientTest extends JoomlaTestCase
         Factory::$language = Language::getInstance('en-GB');
         Factory::getApplication()->loadLanguage(Factory::$language);
         require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
-        foreach (['notificationservice', 'reminderservice'] as $name) {
+        foreach (['notificationservice', 'reminderservice', 'notificationtemplateservice'] as $name) {
             $file = '/classes/' . $name . '.class.php';
             self::assertFileEquals(JEM_TEST_ROOT . '/site' . $file, JPATH_SITE . '/components/com_jem' . $file);
         }
         $config = JemConfig::getInstance()->toRegistry();
         $config->set('operating_profile', JemFeaturePolicy::PROFILE_ADVANCED);
         $config->set('notification_retention_days', 0);
+        JemHelper::config()->formatdate = 'Y-m-d';
+        JemHelper::config()->formattime = 'H:i';
         $this->db = Factory::getContainer()->get('DatabaseDriver');
         foreach (['users', 'jem_events', 'jem_register', 'jem_notifications', 'jem_notifications_attempts',
             'jem_reminders', 'jem_venues', 'jem_config'] as $table) {
@@ -88,6 +91,42 @@ final class ReminderRecipientTest extends JoomlaTestCase
         self::assertSame(1, $result->sent);
         self::assertSame('cancelled', $this->journal->getById($this->original->id)->state);
         self::assertSame(0, $this->reminders->processDue(fn ($id) => $this->deliver($id))->due);
+    }
+
+    public function testConsoleSchedulerRefreshesTheAddressAndContinuesWithTheNextAttendee(): void
+    {
+        $now = Factory::getDate()->toSql();
+        $this->db->setQuery("INSERT INTO #__users (id,name,username,email,params,registerDate)
+            VALUES (702,'Other','test702','other@example.org','{}','$now')")->execute();
+        $this->db->setQuery("INSERT INTO #__jem_register (id,event,uid,places,uregdate,waiting,status,comment,reference,created,modified,revision)
+            VALUES (8,42,702,1,'$now',0,1,'','R-OTHER','$now','$now',1)")->execute();
+        self::assertSame(1, $this->reminders->syncRegistration(8));
+        $this->db->setQuery("UPDATE #__jem_notifications SET scheduled_at='2025-01-02 00:00:00'
+            WHERE registration_id=8")->execute();
+        $this->changeAddress();
+
+        $original = Factory::getApplication();
+        $language = Factory::$language;
+        $console = Factory::getContainer()->get(ConsoleApplication::class);
+        $consoleLanguage = $console->getLanguage();
+        Factory::$application = $console;
+        try {
+            $result = $this->reminders->processDue(fn ($id) => $this->deliver($id));
+            self::assertSame(2, $result->due);
+            self::assertSame(2, $result->sent);
+            self::assertSame(0, $result->failed);
+            self::assertSame(['new@example.org', 'other@example.org'], $this->deliveries);
+            self::assertSame('cancelled', $this->journal->getById($this->original->id)->state);
+            self::assertSame(0, $this->reminders->processDue(fn ($id) => $this->deliver($id))->due);
+            $values = $this->db->setQuery('SELECT payload_json FROM #__jem_notifications WHERE resend_of='
+                . (int) $this->original->id)->loadResult();
+            self::assertSame('2099-12-01', json_decode($values, true)['values']['event_date']);
+            self::assertSame($consoleLanguage, $console->getLanguage());
+            self::assertSame($language, Factory::$language);
+        } finally {
+            Factory::$application = $original;
+            Factory::$language = $language;
+        }
     }
 
     public function testUnchangedAddressKeepsTheOriginalNotification(): void
