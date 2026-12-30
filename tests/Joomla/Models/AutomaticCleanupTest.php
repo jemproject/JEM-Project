@@ -178,6 +178,59 @@ final class AutomaticCleanupTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{int, string}> */
+    public static function activeRoots(): iterable
+    {
+        foreach ([1, 2, 3, 4] as $mode) {
+            foreach (['scheduled', 'custom', 'pending', 'ongoing'] as $case) {
+                yield "$case mode $mode" => [$mode, $case];
+            }
+        }
+    }
+
+    /** Test the real cleanup transaction, the shared file, and the post-commit Finder state. */
+    #[DataProvider('activeRoots')]
+    public function testActiveSeriesKeepsSharedDocuments(int $mode, string $case): void
+    {
+        $this->sql('ALTER TABLE #__jem_events ADD series_id INT, ADD end_utc DATETIME,'
+            . " ADD event_status VARCHAR(30) DEFAULT 'scheduled', ADD attribs TEXT");
+        $this->sql('CREATE TABLE #__jem_event_series (id INT PRIMARY KEY, root_event_id INT)');
+        $this->sql('DELETE FROM #__jem_register');
+        if ($case === 'custom') {
+            $this->sql('INSERT INTO #__jem_event_series VALUES (7,1)');
+            $this->sql('UPDATE #__jem_events SET series_id=7');
+        } else {
+            // The generator's end date can be past even though a date was moved into the future.
+            $this->sql("UPDATE #__jem_events SET recurrence_type=2,recurrence_number=1,recurrence_limit_date='2001-02-01' WHERE id=1");
+            if ($case === 'pending') {
+                $this->sql('UPDATE #__jem_events SET recurrence_limit_date=NULL WHERE id=1');
+            } else {
+                $this->sql('UPDATE #__jem_events SET recurrence_first_id=1 WHERE id=2');
+                if ($case === 'ongoing') {
+                    $this->sql("UPDATE #__jem_events SET dates='2001-01-02',enddates='2099-12-01' WHERE id=2");
+                }
+            }
+        }
+        $this->runSeriesCleanup($mode);
+        self::assertSame(2, (int) $this->value('SELECT published FROM #__jem_events WHERE id=1'));
+        self::assertSame(1, (int) $this->value('SELECT published FROM #__jem_events WHERE id=2'));
+        self::assertSame(1, (int) $this->value("SELECT COUNT(*) FROM #__jem_attachments WHERE object='event1'"));
+        self::assertFileExists($this->root . '/files/event1/test.pdf');
+        self::assertSame(1, (int) $this->value('SELECT state FROM #__finder_links WHERE link_id=1'));
+        self::assertSame([['onFinderChangeState', 0]], $this->notifications);
+
+        // A second pass must not delete an archived root or notify Finder again.
+        $this->runSeriesCleanup($mode);
+        self::assertSame(2, (int) $this->value('SELECT published FROM #__jem_events WHERE id=1'));
+        self::assertFileExists($this->root . '/files/event1/test.pdf');
+        self::assertCount(1, $this->notifications);
+    }
+
+    private function runSeriesCleanup(int $mode): void
+    {
+        self::assertTrue(JemAutomaticCleanup::run($this->db, $mode, '2001-02-01', false));
+    }
+
     /** @return array Cleanup modes and established Joomla Finder state. */
     public static function stateModes(): array { return [[2,2,1], [3,-2,0], [4,0,0]]; }
 

@@ -157,14 +157,23 @@ final class JemAutomaticCleanup
                         $db->transactionRollback();
                         continue;
                     }
-                    if ($mode === 1 && $hierarchy && $db->setQuery(
+                    $action = $mode;
+                    if ($mode !== 2 && self::keepSeriesRoot($db, $row)) {
+                        // Delete mode also selects archived and manually hidden events. Never republish them.
+                        if ((int) $row->published !== 1) {
+                            $db->transactionRollback();
+                            continue;
+                        }
+                        $action = 2;
+                    }
+                    if ($action === 1 && $hierarchy && $db->setQuery(
                         'SELECT id FROM #__jem_events WHERE parent_event_id = ' . $id . ' FOR UPDATE'
                     )->loadColumn()) {
                         $blocked[] = $id;
                         $db->transactionRollback();
                         continue;
                     }
-                    if ($mode === 1) {
+                    if ($action === 1) {
                         $table = Table::getInstance('Event', 'JemTable', ['dbo' => $db]);
                         if (!$table || !$table->load($id)) {
                             throw new RuntimeException('Could not load the expired event.');
@@ -177,7 +186,7 @@ final class JemAutomaticCleanup
                             throw new RuntimeException('Event table deletion failed.');
                         }
                     } else {
-                        $state = [2 => 2, 3 => -2, 4 => 0][$mode];
+                        $state = [2 => 2, 3 => -2, 4 => 0][$action];
                         $db->setQuery('UPDATE #__jem_events SET published = ' . $state . ' WHERE id = ' . $id)->execute();
                     }
                     $db->transactionCommit();
@@ -192,7 +201,7 @@ final class JemAutomaticCleanup
                     continue;
                 }
                 // These effects cannot roll back a committed event change.
-                if ($mode === 1) {
+                if ($action === 1) {
                     JemDeletedObjectCleanup::flush($db);
                     self::notify('onFinderAfterDelete', ['com_jem.event', $row], $id);
                 } else {
@@ -203,6 +212,38 @@ final class JemAutomaticCleanup
             $pending = $blocked;
         } while ($pending && $progress);
         return $success;
+    }
+
+    /** A series root owns its shared files, even when the generation window has no future rows yet. */
+    private static function keepSeriesRoot(DatabaseInterface $db, object $event): bool
+    {
+        $id = (int) $event->id;
+        $series = (int) ($event->series_id ?? 0);
+        if ($series) {
+            $root = $db->setQuery('SELECT root_event_id FROM #__jem_event_series WHERE id = ' . $series
+                . ' FOR UPDATE')->loadResult();
+            if ((int) $root !== $id) {
+                return false;
+            }
+            $filter = 'series_id = ' . $series;
+        } else {
+            if (!empty($event->recurrence_first_id) || empty($event->recurrence_type)) {
+                return false;
+            }
+            if (!empty($event->recurrence_number) && (empty($event->recurrence_limit_date)
+                || $event->recurrence_limit_date >= JemHelper::getJoomlaDate())) {
+                return true;
+            }
+            $filter = 'recurrence_first_id = ' . $id;
+        }
+
+        // A date may have moved beyond the recurrence limit. Use the actual end of the session.
+        $today = $db->quote(JemHelper::getJoomlaDate());
+        return (bool) $db->setQuery('SELECT id FROM #__jem_events WHERE ' . $filter . ' AND id <> ' . $id
+            . " AND published = 1 AND event_status <> 'cancelled'"
+            . " AND (CASE WHEN end_utc IS NOT NULL AND end_utc <> '0000-00-00 00:00:00' THEN end_utc >= UTC_TIMESTAMP()"
+            . " ELSE dates IS NULL OR dates = '0000-00-00' OR dates >= " . $today . ' OR enddates >= ' . $today . ' END)'
+            . ' LIMIT 1 FOR UPDATE')->loadResult();
     }
 
     /**
