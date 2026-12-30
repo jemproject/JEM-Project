@@ -92,6 +92,11 @@ final class JemFactory
     {
         return [1];
     }
+    /** @return bool Apply normal view levels to the fixture editor. */
+    public function authorise(...$args)
+    {
+        return false;
+    }
     /** @return bool Current parent-record edit permission. */
     public function can(...$args)
     {

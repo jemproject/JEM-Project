@@ -28,6 +28,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/registrationaccesspolicy.
 require_once JPATH_SITE . '/components/com_jem/classes/seriesperiod.class.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_jem/helpers/helper.php';
 require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/seriesattachments.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/categorycustomfields.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/eventimagepath.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/categoryimagepath.class.php';
@@ -394,6 +395,7 @@ class JemModelEvent extends JemModelAdmin
 
             $files = JemAttachment::getAttachments('event' . $item->id, true);
             $item->attachments = $files;
+            $item->seriesAttachments = JemSeriesAttachments::inherited($item, true);
 
             // Load links of events
             if ($item->id) {
@@ -1552,6 +1554,14 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             return false;
         }
 
+        // Apply after the schedule has merged stored attributes so the last exception can be cleared.
+        JemSeriesAttachments::apply(
+            $data['attribs'],
+            $task === 'save2copy' ? null : ($existingEvent ?? null),
+            ($backend || (int) ($jemsettings->attachmentenabled ?? 0) > 0)
+                ? $jinput->post->get('jem_series_attachment', [], 'array') : []
+        );
+
         // Keep this policy in existing event parameters: no schema migration is needed.
         $exclusionsSubmitted = array_key_exists('recurrence_exclusions', $data);
         try {
@@ -2027,7 +2037,11 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $this->applyRecurrenceChange($recurrenceSubmission);
             JemRecurrenceChange::rememberRemovedDate($seriesDb, $seriesSourceBefore);
             // This event is now independent, or the root of a replacement series.
-            unset($data['attribs']['series_inheritance'], $data['attribs']['series_detached_dates']);
+            unset(
+                $data['attribs']['series_inheritance'],
+                $data['attribs']['series_detached_dates'],
+                $data['attribs']['series_attachment_exclusions']
+            );
             $data['inherit'] = 0;
         }
         if($isInitialEvent) {

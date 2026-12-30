@@ -17,6 +17,7 @@ use Joomla\Registry\Registry;
 use Joomla\Utilities\ArrayHelper;
 
 require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/seriesattachments.class.php';
 
 require_once dirname(__DIR__) . '/classes/registrationcancellation.class.php';
 require_once dirname(__DIR__) . '/classes/registrationcomment.class.php';
@@ -158,7 +159,7 @@ class JemModelEvent extends ItemModel
                         'CASE WHEN a.modified = 0 THEN a.created ELSE a.modified END as modified, a.modified_by, ' .
                         'a.checked_out, a.checked_out_time, a.datimage, a.fullimage, a.image_path, a.image_metadata, a.fullimage_layout, a.article_id, a.online_meeting_url, a.online_meeting_label, a.version, a.featured, ' .
                         'a.seriesbooking, a.singlebooking, a.meta_keywords, a.meta_description, a.created_by_alias, a.introtext, a.fulltext, a.maxplaces, a.reservedplaces, a.minbookeduser, a.maxbookeduser, a.waitinglist, a.requestanswer, ' .
-                        'a.hits, a.language, a.event_status, a.ticket_availability, a.timezone_mode, a.timezone, a.start_utc, a.end_utc, a.recurrence_type, a.recurrence_first_id, a.series_id, a.series_order, ' .
+                        'a.hits, a.language, a.event_status, a.ticket_availability, a.timezone_mode, a.timezone, a.start_utc, a.end_utc, a.recurrence_type, a.recurrence_first_id, a.series_id, a.series_order, a.inherit, ' .
                         'a.parent_event_id, a.event_tree_order, a.show_in_calendar, a.type_id, a.age_level_id, a.venue_allocation_mode, a.capacity_mode, a.venue_snapshot, a.pricing_mode, a.pricing_revision, a.currency, a.prices_include_tax'));
                 $query->from('#__jem_events AS a');
 
@@ -385,7 +386,7 @@ class JemModelEvent extends ItemModel
         }
 
         # Get event attachments
-        $this->_item[$pk]->attachments = JemAttachment::getAttachments('event' . $this->_item[$pk]->did);
+        $this->_item[$pk]->attachments = JemSeriesAttachments::forDisplay($this->_item[$pk]);
 
         # Get event links
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -734,7 +735,7 @@ class JemModelEvent extends ItemModel
                     'CASE WHEN a.modified = 0 THEN a.created ELSE a.modified END as modified, a.modified_by, ' .
                     'a.checked_out, a.checked_out_time, a.datimage, a.fullimage, a.image_path, a.image_metadata, a.fullimage_layout, a.online_meeting_url, a.online_meeting_label, a.version, a.featured, ' .
                     'a.seriesbooking, a.singlebooking, a.meta_keywords, a.meta_description, a.created_by_alias, a.introtext, a.fulltext, a.maxplaces, a.reservedplaces, a.minbookeduser, a.maxbookeduser, a.waitinglist, a.requestanswer, ' .
-                    'a.hits, a.language, a.event_status, a.timezone_mode, a.timezone, a.start_utc, a.end_utc, a.recurrence_type, a.recurrence_first_id, a.series_id, a.series_order, a.type_id, a.venue_allocation_mode, a.capacity_mode, a.venue_snapshot, a.pricing_mode, a.pricing_revision, a.currency, a.prices_include_tax' . ($iduser? ', r.waiting, r.places, r.status':'')))    ;
+                    'a.hits, a.language, a.event_status, a.timezone_mode, a.timezone, a.start_utc, a.end_utc, a.recurrence_type, a.recurrence_first_id, a.series_id, a.series_order, a.inherit, a.type_id, a.venue_allocation_mode, a.capacity_mode, a.venue_snapshot, a.pricing_mode, a.pricing_revision, a.currency, a.prices_include_tax' . ($iduser? ', r.waiting, r.places, r.status':'')))    ;
             $query->from('#__jem_events AS a');
 
             # Author
@@ -915,7 +916,7 @@ class JemModelEvent extends ItemModel
         }
 
         # Get event attachments
-        $this->_item[$pk]->attachments = JemAttachment::getAttachments('event' . $this->_item[$pk]->did);
+        $this->_item[$pk]->attachments = JemSeriesAttachments::forDisplay($this->_item[$pk]);
 
         # Get venue attachments
         $this->_item[$pk]->vattachments = JemAttachment::getAttachments('venue' . $this->_item[$pk]->locid);

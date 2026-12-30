@@ -40,6 +40,9 @@ $attachmentsEnabled = (int) $this->jemsettings->attachmentenabled !== 0;
     <?php endif; ?>
 
     <?php if ($attachmentsEnabled) : ?>
+        <?php if (isset($this->item->seriesAttachments)) : ?>
+            <?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/series_attachments.php'; ?>
+        <?php endif; ?>
         <div class="btn-toolbar jem-attachments-toolbar">
             <div class="btn-group">
                 <button type="button" class="btn btn-sm button btn-success attachment-add" aria-label="<?php echo Text::_('JTOOLBAR_NEW'); ?>">

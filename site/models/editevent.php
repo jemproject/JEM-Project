@@ -281,6 +281,7 @@ class JemModelEditevent extends JemModelEvent
         // Get attachments - but not on copied events
         $files = JemAttachment::getAttachments('event' . $value->id, true);
         $value->attachments = $files;
+        $value->seriesAttachments = JemSeriesAttachments::inherited($value, true);
 
         // Preset values on new events
         if (!$itemId) {
