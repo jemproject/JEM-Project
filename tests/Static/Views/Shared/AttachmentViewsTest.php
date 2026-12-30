@@ -68,6 +68,14 @@ final class AttachmentViewsTest extends TestCase
         self::assertStringContainsString('$attachmentsFrameClass', $template);
     }
 
+    /** The model's empty result is authoritative, even when the root still has files. */
+    public function testEventViewKeepsTheFilteredSeriesAttachments(): void
+    {
+        $view = $this->read(JEM_TEST_ROOT . '/site/views/event/view.html.php');
+        self::assertDoesNotMatchRegularExpression('/\$this->item->attachments\s*=(?!=)/', $view);
+        self::assertStringNotContainsString('$this->item_root->attachments', $view);
+    }
+
     public function testBackendAttachmentListShowsDownloadStatistics(): void
     {
         $template = $this->read(JEM_TEST_ROOT . '/admin/views/attachments/tmpl/default.php');
