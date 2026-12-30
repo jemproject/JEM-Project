@@ -3992,6 +3992,19 @@ a.label:focus {
     align-items: center;
 }
 
+/* Sidebars can leave a narrow form even when Joomla uses its desktop breakpoint. */
+.jem-settings-form fieldset.adminform {
+    container: jem-settings-panel / inline-size;
+}
+
+@container jem-settings-panel (max-width: 71.99rem) {
+    .jem-settings-form .adminform > .row.g-0 > .col-xl-6,
+    .jem-settings-form .adminform > .width-50 {
+        float: none;
+        width: 100%;
+    }
+}
+
 /* Settings rows must grow with tall controls such as Contact Fields. */
 .jem-settings-form ul.adminformlist > li {
     display: flow-root;
@@ -3999,6 +4012,7 @@ a.label:focus {
 }
 
 .jem-settings-form .label-form {
+    container: jem-setting / inline-size;
     display: block;
     float: none;
     width: 100%;
@@ -4026,6 +4040,19 @@ a.label:focus {
     line-height: normal;
     text-align: left;
     border-top: 0;
+}
+
+.jem-settings-form .label-form .controls > select.form-select:not([multiple]) {
+    max-width: 26rem;
+}
+
+/* Stack the label before the Joomla button group or select would become too narrow. */
+@container jem-setting (max-width: 30rem) {
+    .jem-settings-form .label-form > .control-group {
+        grid-template-columns: minmax(0, 1fr);
+        gap: .35rem;
+        align-items: start;
+    }
 }
 
 .jem-settings-form .label-form select[multiple] {
