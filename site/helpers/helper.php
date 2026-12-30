@@ -4035,7 +4035,7 @@ class JemHelper
      * Joomla stores only jform on failure. Keep the separate editor controls
      * with that same draft, whether validation or the model rejected it.
      */
-    public static function rememberEventEditorInputs(): void
+    public static function rememberEventEditorInputs(int $recordId = 0): void
     {
         $app = Factory::getApplication();
         $key = 'com_jem.edit.event.data';
@@ -4059,6 +4059,18 @@ class JemHelper
         foreach (['meta_keywords', 'meta_description'] as $name) {
             if ($post->exists($name)) {
                 $draft[$name] = $post->getString($name);
+            }
+        }
+
+        unset($draft['jem_gpx_changes']);
+        $routes = $post->get('jem_gpx_changes', '', 'raw');
+        if ($routes !== '') {
+            require_once JPATH_SITE . '/components/com_jem/classes/eventroutes.class.php';
+            if (JemEventRoutes::enabled()) {
+                $draft['jem_gpx_changes'] = [
+                    'event' => $recordId,
+                    'changes' => JemEventRoutes::retryChanges($routes),
+                ];
             }
         }
 

@@ -20,6 +20,7 @@ if (!JemEventRoutes::enabled()) {
 $app = Factory::getApplication();
 $eventId = (int) ($this->item->id ?? 0);
 $existing = JemEventRoutes::editing($eventId);
+$routeDraft = $app->getUserState('com_jem.edit.event.data', [])['jem_gpx_changes'] ?? [];
 $library = JemEventRoutes::library();
 $defaults = JemEventRoutes::defaults();
 $wa = JemHelper::loadCss('routes');
@@ -31,7 +32,7 @@ $escape = static fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES | E
 $t = static fn ($key) => htmlspecialchars(Text::_('COM_JEM_GPX_' . $key), ENT_QUOTES, 'UTF-8');
 $words = [];
 foreach ([
-    'INVALID', 'POINT', 'QUESTION', 'REPLACE', 'LIMIT', 'LOADING', 'UNSAVED', 'SEGMENT', 'WAYPOINT',
+    'RESELECT', 'TITLE_REQUIRED', 'INVALID', 'POINT', 'QUESTION', 'REPLACE', 'LIMIT', 'LOADING', 'UNSAVED', 'SEGMENT', 'WAYPOINT',
     'KM_DUPLICATE', 'KM_EMPTY', 'KM_FULL', 'KM_PLACE', 'KM_ADDED', 'NO_HEIGHT',
     'MOVE_HELP', 'MODIFY_HELP', 'TRACE_HELP', 'POI_HELP', 'CONFIRM_SEGMENT', 'SELECT', 'PREVIEWS',
     'SAVE_PREVIEW', 'APPLY', 'SHORT', 'MOVED', 'PARTIAL', 'NO_MARKERS', 'PEAK', 'VALLEY', 'LOW', 'HIGH',
@@ -61,6 +62,7 @@ $icons = [
     'SAVEFILE' => 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
 ];
 $config = [
+    'draft' => JemEventRoutes::draftForEvent($routeDraft, $eventId),
     'maxSegments' => JemGpx::MAX_SEGMENTS,
     'libraryStyles' => array_column($library, 'style', 'id'),
     'maxPoints' => JemGpx::MAX_POINTS, 'maxWaypoints' => JemGpx::MAX_WAYPOINTS,
@@ -110,6 +112,7 @@ echo HTMLHelper::_('uitab.addTab', $app->isClient('administrator') ? 'myTab' : '
                 <summary><?= $t('FILE') ?></summary>
                 <input type="file" class="form-control" accept=".gpx" aria-label="<?= $t('FILE') ?>">
                 <small><?= $t('HELP') ?></small>
+                <strong role="status" data-reselect></strong>
             </details>
             <div data-panel hidden>
                 <div class="jr-toolbar-header">
