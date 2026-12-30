@@ -105,6 +105,7 @@ final class CategoryEditPolicyTest extends TestCase
             }
 
             public array $messages = [];
+            public array $deletions = [];
 
             public function enqueueMessage($text, $type = 'message')
             {
@@ -133,6 +134,11 @@ final class CategoryEditPolicyTest extends TestCase
 
             public function triggerEvent($event, $args)
             {
+                if ($event === 'onContentAfterDelete') {
+                    $item = $args['subject'];
+                    $this->deletions[] = [$args['context'], (int) $item->id, $item->catname ?? $item->name];
+                }
+
                 return [];
             }
 
@@ -376,8 +382,41 @@ final class CategoryEditPolicyTest extends TestCase
         foreach ([[4], [2, 3], [4, 6]] as $ids) {
             self::assertFalse($this->model->delete($ids));
             self::assertSame('COM_JEM_EVENT_ASSIGNED_CATEGORY', $this->model->getError());
+            self::assertSame([], Factory::$application->deletions);
             self::assertSame(6, (int) $this->db->setQuery('SELECT COUNT(*) FROM t_jem_categories')->loadResult());
         }
+    }
+
+    public function testDeletionNotifiesOncePerCategoryIncludingImplicitDescendants(): void
+    {
+        $this->db->setQuery('CREATE TABLE t_jem_cats_event_relations (catid INTEGER)')->execute();
+        $this->user->grants['com_jem'][] = 'core.admin';
+        $ids = [3, 2, 4, 3];
+        self::assertNotFalse($this->model->delete($ids));
+        $deleted = Factory::$application->deletions;
+        sort($deleted);
+        self::assertSame([
+            ['com_jem.category', 2, 'Category 2'],
+            ['com_jem.category', 3, 'Category 3'],
+            ['com_jem.category', 4, 'Category 4'],
+            ['com_jem.category', 5, 'Category 5'],
+        ], $deleted);
+        self::assertSame([1, 6], array_map('intval', $this->db->setQuery('SELECT id FROM t_jem_categories ORDER BY id')->loadColumn()));
+    }
+
+    public function testDeletionRetainsNotificationsForCompletedTreesWhenAnotherFails(): void
+    {
+        $this->db->setQuery('CREATE TABLE t_jem_cats_event_relations (catid INTEGER)')->execute();
+        $this->db->setQuery("CREATE TRIGGER refuse_delete BEFORE DELETE ON t_jem_categories
+            WHEN OLD.id = 6 BEGIN SELECT RAISE(ABORT, 'Deletion refused'); END")->execute();
+        $this->user->grants['com_jem'][] = 'core.admin';
+        $ids = [3, 6];
+        self::assertFalse($this->model->delete($ids));
+        self::assertSame([
+            ['com_jem.category', 3, 'Category 3'],
+            ['com_jem.category', 4, 'Category 4'],
+        ], Factory::$application->deletions);
+        self::assertSame('Category 6', $this->row(6)->catname);
     }
 
     public function testBatchCopyUsesJemTreeAndMapsOnlySelectedIds(): void
@@ -422,14 +461,17 @@ final class CategoryEditPolicyTest extends TestCase
         require_once JEM_TEST_ROOT . '/admin/models/groups.php';
         $groups = (new ReflectionClass(JemModelGroups::class))->newInstanceWithoutConstructor();
         $groups->setDatabase($this->db);
-        $this->db->setQuery('CREATE TABLE t_jem_groups (id INTEGER PRIMARY KEY)')->execute();
-        $this->db->setQuery('INSERT INTO t_jem_groups VALUES (2), (3)')->execute();
+        $this->db->setQuery('CREATE TABLE t_jem_groups (id INTEGER PRIMARY KEY, name TEXT)')->execute();
+        $this->db->setQuery("INSERT INTO t_jem_groups VALUES (2, 'Editors'), (3, 'Staff')")->execute();
         self::assertFalse($groups->delete([2]));
+        self::assertSame([], Factory::$application->deletions);
         self::assertSame('COM_JEM_DATABASE_OPERATION_FAILED', $groups->getError());
         self::assertSame(2, (int) $this->db->setQuery('SELECT COUNT(*) FROM t_jem_groups')->loadResult());
         $this->db->setQuery('CREATE TABLE t_jem_groupmembers (group_id INTEGER)')->execute();
         $this->db->setQuery('INSERT INTO t_jem_groupmembers VALUES (2), (3)')->execute();
+        self::assertTrue($groups->delete([2, 2, 999999]));
         self::assertTrue($groups->delete([2]));
+        self::assertSame([['com_jem.group', 2, 'Editors']], Factory::$application->deletions);
         self::assertSame(3, (int) $this->db->setQuery('SELECT id FROM t_jem_groups')->loadResult());
         self::assertSame(3, (int) $this->db->setQuery('SELECT group_id FROM t_jem_groupmembers')->loadResult());
     }

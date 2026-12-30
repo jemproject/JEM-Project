@@ -245,6 +245,8 @@ class JemModelGroups extends ListModel
     public function delete($cid = array())
     {
         if (is_array($cid) && count($cid)) {
+            require_once JPATH_ADMINISTRATOR . '/components/com_jem/helpers/helper.php';
+
             ArrayHelper::toInteger($cid);
             $cids = implode(',', $cid);
 
@@ -252,6 +254,13 @@ class JemModelGroups extends ListModel
             try {
                 $db->transactionStart();
                 try {
+                    // Capture the names before removal and notify only after both deletes commit.
+                    $query = 'SELECT id, name FROM #__jem_groups WHERE id IN (' . $cids . ')';
+                    if ($db->getServerType() === 'mysql') {
+                        $query .= ' FOR UPDATE';
+                    }
+                    $groups = $db->setQuery($query)->loadObjectList();
+
                     $db->setQuery('DELETE FROM #__jem_groups WHERE id IN (' . $cids . ')');
                     if ($db->execute() === false) {
                         throw new RuntimeException('Failed to delete groups.');
@@ -273,6 +282,8 @@ class JemModelGroups extends ListModel
 
                 return false;
             }
+
+            JemHelperBackend::notifyDeleted('com_jem.group', $groups);
         }
         return true;
     }

@@ -13,6 +13,8 @@ use Joomla\CMS\Access\Access;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\HTML\Helpers\Sidebar;
+use Joomla\CMS\Log\Log;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Registry\Registry;
 
@@ -43,6 +45,34 @@ class JemHelperBackend
 {
 
     public static $extension = 'com_jem';
+
+    /**
+     * Notify Joomla after a custom bulk delete that bypasses AdminModel::delete().
+     */
+    public static function notifyDeleted(string $context, array $items): void
+    {
+        if (!$items) {
+            return;
+        }
+
+        try {
+            PluginHelper::importPlugin('actionlog', 'jem');
+            $dispatcher = JemFactory::getDispatcher();
+        } catch (Throwable $e) {
+            Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::WARNING, 'JEM');
+
+            return;
+        }
+
+        foreach ($items as $item) {
+            try {
+                $dispatcher->triggerEvent('onContentAfterDelete', ['context' => $context, 'subject' => $item]);
+            } catch (Throwable $e) {
+                // A listener failure cannot undo the deletion or prevent the remaining notifications.
+                Log::add(__METHOD__ . ': ' . $e->getMessage(), Log::WARNING, 'JEM');
+            }
+        }
+    }
 
     /**
      * Check a dedicated event or venue backend permission.

@@ -939,13 +939,13 @@ class JemModelCategory extends AdminModel
 
         $cids = implode(',', $ids);
 
-        $query = 'SELECT c.id, c.catname, COUNT( e.catid ) AS numcat'
+        $query = 'SELECT c.id, c.catname, c.lft, c.rgt, COUNT( e.catid ) AS numcat'
                . ' FROM #__jem_categories AS c'
                . ' LEFT JOIN #__jem_cats_event_relations AS e ON e.catid = c.id'
                . ' WHERE c.id IN (' . $cids .')' . ' GROUP BY c.id';
         $this->_db->setQuery($query);
 
-        $rows = $this->_db->loadObjectList();
+        $rows = $this->_db->loadObjectList('id');
         if (!$rows || count($rows) !== count($ids)) {
             $this->setError(Text::_('COM_JEM_CATEGORIES_NOT_FOUND'));
 
@@ -982,7 +982,7 @@ class JemModelCategory extends AdminModel
 
                 // A previously selected parent may already have removed this
                 // explicitly selected child and its asset subtree.
-                if (!$table->load($id)) {
+                if (!isset($rows[$id]) || !$table->load($id)) {
                     continue;
                 }
 
@@ -991,6 +991,20 @@ class JemModelCategory extends AdminModel
 
                     return false;
                 }
+
+                // Use the original bounds throughout, since each delete renumbers the tree.
+                $root = $rows[$id];
+                $deleted = [$root];
+                unset($rows[$id]);
+                if ($root->rgt > $root->lft + 1) {
+                    foreach ($rows as $key => $row) {
+                        if ($row->lft > $root->lft && $row->lft < $root->rgt) {
+                            $deleted[] = $row;
+                            unset($rows[$key]);
+                        }
+                    }
+                }
+                JemHelperBackend::notifyDeleted('com_jem.category', $deleted);
             }
         }
 
