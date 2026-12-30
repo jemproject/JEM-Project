@@ -46,6 +46,33 @@ final class RecurringEventLinksContractsTest extends TestCase
         self::assertStringContainsString('v.item_id = \' . $db->quote((string) $sourceEventId)', $method);
     }
 
+    public function testRecurrenceCopiesDoNotLockTheirSourceTables(): void
+    {
+        $helper = file_get_contents(JEM_TEST_ROOT . '/site/helpers/helper.php');
+        $start = strpos($helper, 'static public function copyEventLinks(');
+        $end = strpos($helper, 'static public function cleanup(', $start);
+        $links = substr($helper, $start, $end - $start);
+        self::assertStringContainsString('->loadRowList()', $links);
+        self::assertStringNotContainsString("' SELECT ' . \$targetEventId", $links);
+        self::assertStringContainsString('SELECT catid FROM #__jem_cats_event_relations', $helper);
+        self::assertStringContainsString('INSERT INTO #__jem_cats_event_relations (itemid, catid) VALUES', $helper);
+    }
+
+    public function testNewDateLimitedSeriesUseTheSeriesTransaction(): void
+    {
+        $model = file_get_contents(JEM_TEST_ROOT . '/admin/models/event.php');
+        $guard = strpos($model, 'if ($generatesDates ||');
+        self::assertIsInt($guard);
+        $start = strpos($model, '$seriesDb->transactionStart()', $guard);
+        $save = strpos($model, 'parent::save($data)', $guard);
+        $generate = strpos($model, 'JemHelper::cleanup(2, (int) $pk)', $guard);
+        $commit = strpos($model, '$seriesDb->transactionCommit()', $guard);
+        foreach ([$start, $save, $generate, $commit] as $position) {
+            self::assertIsInt($position);
+        }
+        self::assertTrue($start < $save && $save < $generate && $generate < $commit);
+    }
+
     public function testCustomSeriesCopyAndSynchroniseLinks(): void
     {
         $model = file_get_contents(JEM_TEST_ROOT . '/admin/models/event.php');

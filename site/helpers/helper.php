@@ -3099,27 +3099,45 @@ class JemHelper
             'state', 'created', 'created_by', 'modified', 'modified_by'
         );
         $sourceColumns = array_slice($columns, 1);
-        $query = 'INSERT INTO ' . $db->quoteName('#__jem_links')
-            . ' (' . implode(', ', $db->quoteName($columns)) . ')'
-            . ' SELECT ' . $targetEventId . ', ' . implode(', ', $db->quoteName($sourceColumns))
+        // Plain reads avoid the source range locks taken by INSERT ... SELECT on InnoDB.
+        $links = $db->setQuery('SELECT ' . implode(', ', $db->quoteName($sourceColumns))
             . ' FROM ' . $db->quoteName('#__jem_links')
-            . ' WHERE ' . $db->quoteName('event_id') . ' = ' . $sourceEventId;
-
-        $db->setQuery($query);
-
-        $result = $db->execute();
-        if ($result) {
-            // The three callers create new occurrences. Keep multi-value Joomla fields
-            // together and never copy values from another context with the same item ID.
-            $db->setQuery('INSERT INTO #__fields_values (field_id, item_id, value)'
-                . ' SELECT v.field_id, ' . $db->quote((string) $targetEventId) . ', v.value'
-                . ' FROM #__fields_values AS v INNER JOIN #__fields AS f ON f.id = v.field_id'
-                . ' WHERE f.context = ' . $db->quote('com_jem.event')
-                . ' AND v.item_id = ' . $db->quote((string) $sourceEventId))->execute();
-            require_once JPATH_SITE . '/components/com_jem/classes/invitationservice.class.php';
-            (new JemInvitationService($db))->propagate($sourceEventId, $targetEventId);
+            . ' WHERE ' . $db->quoteName('event_id') . ' = ' . $sourceEventId
+            . ' ORDER BY id')->loadRowList();
+        if ($links) {
+            $values = [];
+            foreach ($links as $row) {
+                $values[] = '(' . $targetEventId . ', ' . implode(', ', array_map(
+                    static fn ($value) => $value === null ? 'NULL' : $db->quote((string) $value),
+                    $row
+                )) . ')';
+            }
+            if (!$db->setQuery('INSERT INTO ' . $db->quoteName('#__jem_links')
+                . ' (' . implode(', ', $db->quoteName($columns)) . ') VALUES ' . implode(', ', $values))->execute()) {
+                return false;
+            }
         }
-        return $result;
+
+        // Preserve multi-value fields without copying values from another Joomla context.
+        $fields = $db->setQuery('SELECT v.field_id, v.value'
+            . ' FROM #__fields_values AS v INNER JOIN #__fields AS f ON f.id = v.field_id'
+            . ' WHERE f.context = ' . $db->quote('com_jem.event')
+            . ' AND v.item_id = ' . $db->quote((string) $sourceEventId))->loadRowList();
+        if ($fields) {
+            $values = [];
+            foreach ($fields as [$fieldId, $value]) {
+                $values[] = '(' . (int) $fieldId . ', ' . $db->quote((string) $targetEventId)
+                    . ', ' . ($value === null ? 'NULL' : $db->quote((string) $value)) . ')';
+            }
+            if (!$db->setQuery('INSERT INTO #__fields_values (field_id, item_id, value) VALUES '
+                . implode(', ', $values))->execute()) {
+                return false;
+            }
+        }
+        require_once JPATH_SITE . '/components/com_jem/classes/invitationservice.class.php';
+        (new JemInvitationService($db))->propagate($sourceEventId, $targetEventId);
+
+        return true;
     }
 
     /**
@@ -3372,25 +3390,17 @@ class JemHelper
                                 if ($storedOccurrence)
                                 {
                                     $recurrence_row['counter']++;
-                                    // Duplicate categories event relationships via INSERT INTO ... SELECT.
-                                    // Both ids are cast to int — no user input is interpolated.
-                                    $insertQuery = 'INSERT INTO #__jem_cats_event_relations (itemid, catid)'
-                                        . ' SELECT ' . (int) $new_event->id . ', catid'
-                                        . ' FROM #__jem_cats_event_relations'
-                                        . ' WHERE itemid = ' . (int) $ref_event->id;
-
-                                    $db->setQuery($insertQuery);
-
-                                    if ($db->execute() === false) {
-                                        if ($recurrenceRoot > 0) {
+                                    // Read separately so concurrent series do not lock one another's category ranges.
+                                    $categories = $db->setQuery('SELECT catid FROM #__jem_cats_event_relations'
+                                        . ' WHERE itemid = ' . (int) $ref_event->id)->loadColumn();
+                                    if ($categories) {
+                                        $values = array_map(
+                                            static fn ($id) => '(' . (int) $new_event->id . ', ' . (int) $id . ')',
+                                            $categories
+                                        );
+                                        if (!$db->setQuery('INSERT INTO #__jem_cats_event_relations (itemid, catid) VALUES '
+                                            . implode(', ', $values))->execute()) {
                                             throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
-                                        }
-                                        // run query always but don't show error message to "normal" users
-                                        $user = JemFactory::getUser();
-                                        if ($user->authorise('core.manage')) {
-                                            // Escape title to prevent XSS in admin error output.
-                                            $safeTitle = htmlspecialchars($ref_event->title, ENT_QUOTES, 'UTF-8');
-                                            echo 'Error saving categories for event "' . $safeTitle . '" new recurrences' . "\n";
                                         }
                                     }
 
@@ -3403,7 +3413,12 @@ class JemHelper
                                 }
                                 $db->transactionCommit(true);
                             } catch (Throwable $error) {
-                                $db->transactionRollback(true);
+                                try {
+                                    $db->transactionRollback(true);
+                                } catch (Throwable $rollbackError) {
+                                    // InnoDB may already have rolled back the entire transaction and its savepoints.
+                                    throw $error;
+                                }
                                 if ($recurrenceRoot > 0) {
                                     throw $error;
                                 }
