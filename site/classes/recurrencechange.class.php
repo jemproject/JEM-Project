@@ -15,6 +15,35 @@ require_once __DIR__ . '/recurrencecount.class.php';
 /** Explicit decisions for replacing an arithmetic recurrence, shared by both editors. */
 final class JemRecurrenceChange
 {
+    /** Keep an exception on the root within the transaction that removes or detaches a child. */
+    public static function rememberRemovedDate($db, array $child, bool $allowMissingRoot = false): void
+    {
+        $rootId = (int) ($child['recurrence_first_id'] ?? 0);
+        $date = (string) ($child['dates'] ?? '');
+        if (!$rootId || !$date || $date === '0000-00-00') {
+            return;
+        }
+
+        $root = $db->setQuery('SELECT attribs FROM #__jem_events WHERE id = ' . $rootId . ' FOR UPDATE')->loadAssoc();
+        if (!$root) {
+            if ($allowMissingRoot) {
+                return; // The same trash operation may already have removed the root.
+            }
+            throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND'));
+        }
+
+        $attribs = new Registry($root['attribs'] ?? '');
+        $dates = (array) $attribs->get('series_detached_dates', []);
+        if (!in_array($date, $dates, true)) {
+            $dates[] = $date;
+            $attribs->set('series_detached_dates', array_values($dates));
+            $update = (object) ['id' => $rootId, 'attribs' => (string) $attribs];
+            if (!$db->updateObject('#__jem_events', $update, 'id')) {
+                throw new RuntimeException(Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
+            }
+        }
+    }
+
     /**
      * Compare effective scheduling settings, ignoring counters and unrelated content.
      *

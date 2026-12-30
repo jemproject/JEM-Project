@@ -72,6 +72,107 @@ final class SpecialDayRecurrenceJoomlaTest extends JoomlaTestCase
         return $this->db->setQuery("SELECT DATE_FORMAT(dates, '%m-%d') FROM #__jem_events ORDER BY dates")->loadColumn();
     }
 
+    /** Exercise the real table operations used when emptying the event trash. */
+    private function trashOccurrence(string $date): object
+    {
+        $id = (int) $this->db->setQuery("SELECT id FROM #__jem_events WHERE dates='$this->year-$date'")->loadResult();
+        $table = Table::getInstance('Event', 'JemTable');
+        self::assertTrue($table->load($id));
+        self::assertTrue($table->publish([$id], -2));
+
+        return $table;
+    }
+
+    private function rootAttributes(): array
+    {
+        $attributes = $this->db->setQuery('SELECT attribs FROM #__jem_events WHERE id=10')->loadResult();
+
+        return json_decode($attributes, true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    public function testPermanentlyDeletedTailStaysAbsentAcrossGenerationRuns(): void
+    {
+        $this->db->setQuery("UPDATE #__jem_events SET attribs='{\"custom\":\"retained\"}' WHERE id=10")->execute();
+        $all = ['03-10', '03-24', '03-31', '04-07'];
+        self::assertSame($all, $this->generate());
+        $last = $this->trashOccurrence('04-07');
+        self::assertSame($all, $this->generate());
+        self::assertArrayNotHasKey('series_detached_dates', $this->rootAttributes());
+        self::assertTrue($last->delete(), (string) $last->getError());
+        $this->db->setQuery("UPDATE #__jem_events SET title='Renamed' WHERE id=10")->execute();
+        self::assertSame(['03-10', '03-24', '03-31'], $this->generate());
+        $previous = $this->trashOccurrence('03-31');
+        self::assertTrue($previous->delete($previous->id), (string) $previous->getError());
+        self::assertSame(['03-10', '03-24'], $this->generate());
+        self::assertSame(['03-10', '03-24'], $this->generate());
+        self::assertSame('retained', $this->rootAttributes()['custom']);
+        self::assertEqualsCanonicalizing([$this->year . '-03-31', $this->year . '-04-07'],
+            $this->rootAttributes()['series_detached_dates']);
+    }
+
+    public function testRemovedOccurrenceDoesNotBlockLaterEligibleDates(): void
+    {
+        self::assertCount(4, $this->generate());
+        $last = $this->trashOccurrence('04-07');
+        self::assertTrue($last->delete(), (string) $last->getError());
+        // Simulate a wider generation window without replacing the rule in the editor.
+        $this->db->setQuery("UPDATE #__jem_events SET recurrence_limit_date='$this->year-04-21'")->execute();
+        $expected = ['03-10', '03-24', '03-31', '04-14', '04-21'];
+        self::assertSame($expected, $this->generate());
+        self::assertSame($expected, $this->generate());
+        $child = $this->db->setQuery('SELECT attribs FROM #__jem_events ORDER BY dates DESC LIMIT 1')->loadResult();
+        self::assertArrayNotHasKey('series_detached_dates', json_decode($child, true, 512, JSON_THROW_ON_ERROR));
+    }
+
+    public function testRestoreAndRollbackLeaveNoDateException(): void
+    {
+        $all = $this->generate();
+        $last = $this->trashOccurrence('04-07');
+        self::assertTrue($last->publish([$last->id], 1));
+        self::assertSame($all, $this->generate());
+        self::assertArrayNotHasKey('series_detached_dates', $this->rootAttributes());
+
+        $this->db->transactionStart(true);
+        $last = $this->trashOccurrence('04-07');
+        self::assertTrue($last->delete(), (string) $last->getError());
+        self::assertSame([$this->year . '-04-07'], $this->rootAttributes()['series_detached_dates']);
+        $this->db->transactionRollback(true);
+        self::assertArrayNotHasKey('series_detached_dates', $this->rootAttributes());
+        self::assertSame($all, $this->generate());
+    }
+
+    public function testRebuildingEvenATrashedOccurrenceDoesNotExcludeIt(): void
+    {
+        require_once JEM_TEST_ROOT . '/admin/models/event.php';
+        $all = $this->generate();
+        $last = $this->trashOccurrence('04-07');
+        $model = new class (['ignore_request' => true]) extends JemModelEvent {
+            public function replacementTable(): object
+            {
+                $this->replacingRecurrence = true;
+                return $this->getTable();
+            }
+        };
+        $table = $model->replacementTable();
+        self::assertTrue($table->load($last->id));
+        self::assertTrue($table->delete($last->id), (string) $table->getError());
+        self::assertArrayNotHasKey('series_detached_dates', $this->rootAttributes());
+        self::assertSame($all, $this->generate());
+    }
+
+    public function testDetachedFinalDateCanMoveWithoutDuplicatingTheOriginal(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/recurrencechange.class.php';
+        self::assertCount(4, $this->generate());
+        $original = $this->db->setQuery('SELECT * FROM #__jem_events ORDER BY dates DESC LIMIT 1')->loadAssoc();
+        JemRecurrenceChange::rememberRemovedDate($this->db, $original);
+        JemRecurrenceChange::rememberRemovedDate($this->db, $original);
+        $this->db->setQuery("UPDATE #__jem_events SET recurrence_first_id=0, recurrence_type=0,
+            dates='$this->year-04-08' WHERE id=" . (int) $original['id'])->execute();
+        self::assertSame([$this->year . '-04-07'], $this->rootAttributes()['series_detached_dates']);
+        self::assertSame(['03-10', '03-24', '03-31', '04-08'], $this->generate());
+    }
+
     public function testWeeklySeriesSkipsOnlyTheClosureAndKeepsItsEnd(): void
     {
         $expected = ['03-10', '03-24', '03-31', '04-07'];

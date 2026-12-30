@@ -225,7 +225,12 @@ class JemModelEvent extends JemModelAdmin
      */
     public function getTable($type = 'Event', $prefix = 'JemTable', $config = array())
     {
-        return Table::getInstance($type, $prefix, $config);
+        $table = Table::getInstance($type, $prefix, $config);
+        if ($this->replacingRecurrence && $table instanceof JemTableEvent) {
+            $table->prepareSeriesCleanup();
+        }
+
+        return $table;
     }
 
     /**
@@ -886,32 +891,6 @@ class JemModelEvent extends JemModelAdmin
             }
         }
         return JemSeriesInheritance::submission($data, $stored, $parent);
-    }
-
-    /**
-     * Remember a removed occurrence in its original root so cleanup cannot recreate it.
-     * The caller owns the save transaction; a failed edit rolls this marker back too.
-     *
-     * @param array $stored Original event before detachment.
-     * @return void
-     */
-    protected function rememberDetachedOccurrence(array $stored): void
-    {
-        $parentId = (int) ($stored['recurrence_first_id'] ?? 0);
-        if (!$parentId) {
-            return; // Custom-date schedules contain explicit IDs; they do not generate missing dates.
-        }
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $parent = $db->setQuery('SELECT attribs FROM #__jem_events WHERE id = ' . $parentId . ' FOR UPDATE')->loadResult();
-        if ($parent === null) {
-            throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND'));
-        }
-        $attribs = new Registry($parent);
-        $dates = array_map('strval', (array) $attribs->get('series_detached_dates', []));
-        $dates[] = (string) $stored['dates'];
-        $attribs->set('series_detached_dates', array_values(array_unique($dates)));
-        $update = (object) ['id' => $parentId, 'attribs' => (string) $attribs];
-        $db->updateObject('#__jem_events', $update, 'id');
     }
 
     /** Read-only estimate for both event editors, using the same exclusions as an actual save. */
@@ -1952,7 +1931,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
 
         if ($recurrencePlan['required']) {
             $this->applyRecurrenceChange($recurrenceSubmission);
-            $this->rememberDetachedOccurrence($seriesSourceBefore);
+            JemRecurrenceChange::rememberRemovedDate($seriesDb, $seriesSourceBefore);
             // This event is now independent, or the root of a replacement series.
             unset($data['attribs']['series_inheritance'], $data['attribs']['series_detached_dates']);
             $data['inherit'] = 0;

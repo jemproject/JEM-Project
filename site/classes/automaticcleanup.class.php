@@ -169,6 +169,7 @@ final class JemAutomaticCleanup
                         if (!$table || !$table->load($id)) {
                             throw new RuntimeException('Could not load the expired event.');
                         }
+                        $table->prepareSeriesCleanup();
                         $deleted = $hierarchy ? $table->delete($id, [
                             'actorId' => 0, 'source' => 'system.cleanup', 'reasonCode' => 'outdated_event_deleted',
                         ]) : $table->delete($id);

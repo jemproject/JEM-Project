@@ -68,7 +68,9 @@ final class DeletedObjectCleanupTest extends TestCase
         (new ReflectionProperty(Factory::class, 'container'))->setValue(null, $container);
         Factory::$application = new DeletedResourceApplication();
         foreach ([
-            'jem_events' => 'id INT PRIMARY KEY, published INT DEFAULT 1, datimage VARCHAR(255), locid INT DEFAULT 1',
+            'jem_events' => 'id INT PRIMARY KEY, published INT DEFAULT 1, datimage VARCHAR(255), locid INT DEFAULT 1,'
+                . ' start_utc DATETIME, end_utc DATETIME, parent_event_id INT DEFAULT 0, event_status VARCHAR(30),'
+                . ' recurrence_first_id INT DEFAULT 0, dates DATE, attribs TEXT',
             'jem_venues' => 'id INT PRIMARY KEY, published INT DEFAULT 1, locimage VARCHAR(255)',
             'jem_attachments' => 'id INT PRIMARY KEY, object VARCHAR(255), file VARCHAR(255)',
             'jem_links' => 'id INT PRIMARY KEY, event_id INT, url VARCHAR(255)',
@@ -77,12 +79,12 @@ final class DeletedObjectCleanupTest extends TestCase
             'jem_reminders' => 'event_id INT',
             'jem_event_prices' => 'event_id INT',
             'jem_capacity_pools' => 'event_id INT',
-            'jem_event_space_layouts' => 'event_id INT',
+            'jem_event_space_layouts' => 'event_id INT, venue_space_id INT',
             'jem_event_routes' => 'id INT PRIMARY KEY, event_id INT NOT NULL',
         ] as $table => $columns) {
             $this->sql('CREATE TABLE #__' . $table . ' (' . $columns . ') ENGINE=InnoDB');
         }
-        $this->sql("INSERT INTO #__jem_events VALUES (1,1,'shared.jpg',1),(2,1,'shared.jpg',1)");
+        $this->sql("INSERT INTO #__jem_events (id,published,datimage,locid) VALUES (1,1,'shared.jpg',1),(2,1,'shared.jpg',1)");
         $this->sql("INSERT INTO #__jem_venues VALUES (1,1,'shared.jpg'),(2,1,'shared.jpg')");
         $this->sql("INSERT INTO #__jem_links VALUES (1,1,'https://example.org/shared'),(2,2,'https://example.org/shared')");
         $this->sql('INSERT INTO #__jem_cats_event_relations VALUES (1,8),(2,8)');
