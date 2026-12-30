@@ -96,6 +96,10 @@ function generateWeeklyDays() {
  * @returns {void}
  */
 function updateRecurrenceEnd(type) {
+    var notice = document.getElementById('jem-series-period-notice');
+    if (notice) {
+        notice.hidden = !/^[1-7]$/.test(String(type));
+    }
     var field = document.getElementById('jform_recurrence_limit_date');
     if (!field) {
         return;

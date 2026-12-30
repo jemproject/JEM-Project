@@ -18,6 +18,9 @@ use Joomla\CMS\Date\Date;
     <dl class="adminformlist jem-dl">
         <dt><?php echo $this->form->getLabel('recurrence_type'); ?></dt>
         <dd><?php echo $this->form->getInput('recurrence_type', null, $this->item->recurrence_type); ?></dd>
+        <dd id="jem-series-period-notice" hidden>
+            <p class="alert alert-info py-2 mb-1"><?php echo Text::_('COM_JEM_SERIES_PERIOD_NOTICE'); ?></p>
+        </dd>
         <dt> </dt>
         <dd id="recurrence_output"></dd>
         <dt> </dt>

@@ -117,3 +117,12 @@ test('interval remains selected when the recurrence UI is rebuilt', () => {
     assert.equal(e.fields.recurrence_number.value, '3');
     assert.equal(e.fields.recurrence_number_saved.value, '3');
 });
+
+test('the common deadline notice is shown for periodic and custom series only', () => {
+    const {fields, context} = editor();
+    const notice = fields['jem-series-period-notice'] = {};
+    for (const type of ['0', '1', '2', '3', '4', '5', '6', '7', '0']) {
+        context.updateRecurrenceEnd(type);
+        assert.equal(notice.hidden, type === '0');
+    }
+});

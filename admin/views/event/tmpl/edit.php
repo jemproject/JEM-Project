@@ -742,6 +742,9 @@ $this->document->addStyleDeclaration('
                         <div class="accordion-body">
                             <ul class="adminformlist">
                                 <li><div class="label-form"><?php echo $this->form->renderfield('recurrence_type', null, $recurr->recurrence_type); ?></div></li>
+                                <li id="jem-series-period-notice" hidden>
+                                    <p class="alert alert-info py-2 mb-1"><?php echo Text::_('COM_JEM_SERIES_PERIOD_NOTICE'); ?></p>
+                                </li>
                                 <li id="recurrence_output" class="m-3">
                                     <?php if ($recurr->recurrence_number){ ?>
                                         <input type="hidden" name="recurrence_number" id="recurrence_number" value="<?php echo $recurr->recurrence_number;?>">
