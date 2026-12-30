@@ -1,0 +1,35 @@
+/* Keep floated legacy wrappers inside the registration accordion, even with one visible field. */
+#accordionEventForm #registra .adminformlist {
+    display: flow-root;
+}
+#accordionEventForm #registra .label-form {
+    float: none;
+    padding: 0;
+    min-width: 0;
+}
+#accordionEventForm #registra .control-group {
+    margin-block: 0 1rem;
+}
+#accordionEventForm #registra .controls {
+    min-width: 0;
+}
+#accordionEventForm #registra:has(#jform_registra option[value="0"]:checked) .control-group:has(#jform_registra) {
+    margin-bottom: 0;
+}
+#accordionEventForm #custom .adminformlist {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+}
+#accordionEventForm #custom .adminformlist > li > label {
+    display: block;
+    margin-bottom: .35rem;
+}
+#accordionEventForm :is(#custom, #registra) select:not([multiple]) {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: calc(1.5em + 1rem + 2px);
+    padding-inline-end: 3.25rem;
+    text-overflow: ellipsis;
+}

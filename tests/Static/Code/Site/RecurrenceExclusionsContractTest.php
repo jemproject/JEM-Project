@@ -18,8 +18,10 @@ final class RecurrenceExclusionsContractTest extends TestCase
         }
         foreach (['admin/views/event/tmpl/edit.php', 'site/views/editevent/tmpl/edit_extended.php',
             'site/views/editevent/tmpl/responsive/edit_extended.php'] as $file) {
-            self::assertStringContainsString("renderField('recurrence_exclusions')", file_get_contents(JEM_TEST_ROOT . '/' . $file));
+            self::assertStringContainsString('/common/views/tmpl/recurrence_rule.php', file_get_contents(JEM_TEST_ROOT . '/' . $file));
         }
+        $editor = file_get_contents(JEM_TEST_ROOT . '/site/common/views/tmpl/recurrence_rule.php');
+        self::assertStringContainsString("renderField('recurrence_exclusions')", $editor);
     }
 
     public function testGenerationChecksExclusionsBeforeCreatingOrCopyingAnything(): void

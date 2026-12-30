@@ -15,15 +15,12 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Layout\LayoutHelper;
-use Joomla\CMS\Uri\Uri;
 
 require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/categorycustomfields.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/eventimagepath.class.php';
 
 JemHelper::loadCss('event-editor-advanced');
-
-$this->document->addScript(Uri::root(true) . '/media/com_jem/js/recurrence.js');
 
 $wa = $this->document->getWebAssetManager();
 $wa->registerAndUseScript('jem.event-registration-capacity', 'com_jem/event-registration-capacity.js', [], [], ['core']);
@@ -776,13 +773,13 @@ $this->document->addStyleDeclaration('
                 </div>
                 <div class="accordion-item">
                     <h2 class="accordion-header" id="registra-header">
-                        <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#registra" aria-expanded="true" aria-controls="registra">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#registra" aria-expanded="false" aria-controls="registra">
                             <?php echo Text::_('COM_JEM_REGISTRATION'); ?>
                         </button>
                     </h2>
                     <div id="registra" class="accordion-collapse collapse" aria-labelledby="registra-header" data-bs-parent="#accordionEventForm">
                         <div class="accordion-body">
-                            <ul class="adminformlist" style="margin-bottom: 60px;">
+                            <ul class="adminformlist">
                                 <li><div class="label-form"><?php echo $this->form->renderfield('registra'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderField('guest_booking', 'attribs'); ?></div></li>
                                 <li><div class="label-form"><?php echo $this->form->renderField('guest_booking_ip_limit', 'attribs'); ?></div></li>
@@ -841,70 +838,18 @@ $this->document->addStyleDeclaration('
                 <?php endif; ?>
                 <div class="accordion-item">
                     <h2 class="accordion-header" id="recurrence-header">
-                        <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#recurrence" aria-expanded="true" aria-controls="recurrence">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#recurrence" aria-expanded="false" aria-controls="recurrence">
                             <?php echo Text::_('COM_JEM_RECURRING_EVENTS'); ?>
                         </button>
                     </h2>
 
                     <div id="recurrence" class="accordion-collapse collapse" aria-labelledby="recurrence-header" data-bs-parent="#accordionEventForm">
                         <div class="accordion-body">
-                            <ul class="adminformlist">
-                                <li><?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/series_inheritance.php'; ?></li>
-                                <li><div class="label-form"><?php echo $this->form->renderfield('recurrence_type', null, $recurr->recurrence_type); ?></div></li>
-                                <?php if (empty($this->item->recurrence_first_id) && empty($this->item->recurr_bak->recurrence_first_id)
-                                    && (empty($this->item->series_id) || !empty($this->item->custom_series_is_root))) : ?>
-                                    <li id="jem-series-period" hidden>
-                                        <?php echo $this->form->getLabel('series_period'); ?>
-                                        <?php echo $this->form->getInput('series_period'); ?>
-                                        <small class="form-text d-block"><?php echo Text::_('COM_JEM_SERIES_PERIOD_DESC'); ?></small>
-                                    </li>
-                                <?php endif; ?>
-                                <li id="recurrence_output" class="m-3">
-                                    <?php if ($recurr->recurrence_number){ ?>
-                                        <input type="hidden" name="recurrence_number" id="recurrence_number" value="<?php echo $recurr->recurrence_number;?>">
-                                    <?php } ?>
-                                    <label></label>
-                                </li>
-                                <?php
-                                switch ($recurr->recurrence_type) {
-                                    case 1:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_day;
-                                        break;
-                                    case 2:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_week;
-                                        break;
-                                    case 3:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_month;
-                                        break;
-                                    case 4:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_week;
-                                        break;
-                                    case 5:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_year;
-                                        break;
-                                    case 6:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_lastday;
-                                        break;
-                                    default:
-                                        $anticipation    = $this->jemsettings->recurrence_anticipation_day;
-                                        break;
-
-                                }
-
-                                $limitdate = new DateTime('now');
-                                $limitdate->modify('+' . $anticipation . ' month');
-                                $limitdate = $limitdate->format('d-m-Y');
-                                ?>
-                                <li id="counter_row" style="display: none;">
-                                    <?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/recurrence_end.php'; ?>
-                                    <br><div><small>
-                                            <?php
-                                            echo Text::sprintf(Text::_('COM_JEM_EVENT_NOTICE_GENSHIELD'),$limitdate);
-                                            ?></small></div>
-                                </li>
-                            </ul>
-
-                            <?php echo $this->form->renderField('recurrence_exclusions'); ?>
+                            <?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/series_inheritance.php'; ?>
+                            <?php
+                            $recurrenceRule = $recurr;
+                            require JPATH_SITE . '/components/com_jem/common/views/tmpl/recurrence_rule.php';
+                            ?>
                             <input type="hidden" name="recurrence_number" id="recurrence_number" value="<?php echo $this->item->recurrence_number;?>" />
                             <input type="hidden" name="recurrence_number_saved" id="recurrence_number_saved" value="<?php echo $this->item->recurrence_number;?>" />
                             <input type="hidden" name="recurrence_byday" id="recurrence_byday" value="<?php echo $this->item->recurrence_byday;?>" />

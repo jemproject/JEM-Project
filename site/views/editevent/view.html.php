@@ -221,9 +221,14 @@ class JemViewEditevent extends JemView
 
         // Load scripts
         $wa->registerScript('jem.attachments', 'com_jem/attachments.js')->useScript('jem.attachments');
-        $wa->registerScript('jem.recurrence', 'com_jem/recurrence.js')->useScript('jem.recurrence');
+        // Keep the editor script and layout in sync across updates, including local builds.
+        $wa->registerAndUseScript('jem.recurrence', 'com_jem/recurrence.js', [
+            'version' => (string) filemtime(JPATH_ROOT . '/media/com_jem/js/recurrence.js'),
+        ]);
         $wa->usePreset('choicesjs')->useScript('webcomponent.field-fancy-select');
-        $wa->registerAndUseStyle('jem.recurrence', 'com_jem/recurrence.css');
+        $wa->registerAndUseStyle('jem.recurrence', 'com_jem/recurrence.css', [
+            'version' => (string) filemtime(JPATH_ROOT . '/media/com_jem/css/recurrence.css'),
+        ]);
         Text::script('COM_JEM_RECURRENCE_WEEKLY_DAYS');
         Text::script('COM_JEM_RECURRENCE_WEEKLY_HELP');
         Text::script('JGLOBAL_SELECT_NO_RESULTS_MATCH');
