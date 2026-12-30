@@ -32,6 +32,7 @@ $attachments = is_array($this->item->attachments ?? null) ? $this->item->attachm
             <?php echo $this->form->renderField('attachments_frame', 'attribs'); ?>
         </div>
     <?php endif; ?>
+<?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/series_attachments.php'; ?>
 <div class="btn-toolbar jem-attachments-toolbar">
     <div class="btn-group">
         <button type="button" class="btn btn-sm button btn-success attachment-add" aria-label="<?php echo Text::_('JTOOLBAR_NEW'); ?>">

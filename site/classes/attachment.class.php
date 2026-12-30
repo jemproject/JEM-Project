@@ -531,7 +531,7 @@ class JemAttachment
      * @param  int $eventId
      * @return boolean
      */
-    static protected function canViewEvent($eventId)
+    public static function canViewEvent($eventId)
     {
         static $results = array();
 
@@ -542,6 +542,8 @@ class JemAttachment
             return $results[$key];
         }
 
+        // A malformed cycle in the recurrence hierarchy must not re-enter this lookup.
+        $results[$key] = false;
         $model = $eventId > 0 ? self::getEventViewModel() : null;
 
         if (!$model) {

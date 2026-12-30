@@ -17,6 +17,7 @@ use Joomla\Registry\Registry;
 use Joomla\Utilities\ArrayHelper;
 
 require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/seriesattachments.class.php';
 require_once dirname(__DIR__) . '/classes/registrationcomment.class.php';
 /**
  * Event-Model
@@ -281,7 +282,7 @@ class JemModelEvent extends ItemModel
         }
 
         # Get event attachments
-        $this->_item[$pk]->attachments = JemAttachment::getAttachments('event' . $this->_item[$pk]->did);
+        $this->_item[$pk]->attachments = JemSeriesAttachments::forDisplay($this->_item[$pk]);
 
         # Get event links
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -612,7 +613,7 @@ class JemModelEvent extends ItemModel
         }
 
         # Get event attachments
-        $this->_item[$pk]->attachments = JemAttachment::getAttachments('event' . $this->_item[$pk]->did);
+        $this->_item[$pk]->attachments = JemSeriesAttachments::forDisplay($this->_item[$pk]);
 
         # Get venue attachments
         $this->_item[$pk]->vattachments = JemAttachment::getAttachments('venue' . $this->_item[$pk]->locid);

@@ -2875,6 +2875,7 @@ class JemHelper
                         $detachedDates = (array) (new Registry($rootAttribs ?? ''))->get('series_detached_dates', []);
                         $childAttribs = new Registry($reference['attribs'] ?? '');
                         $childAttribs->remove('series_detached_dates');
+                        $childAttribs->remove('series_attachment_exclusions');
                         $reference['attribs'] = (string) $childAttribs;
 
                         // if reference event is "unpublished"(0) new event is "unpublished" too

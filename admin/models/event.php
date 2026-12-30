@@ -26,6 +26,7 @@ require_once __DIR__ . '/admin.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_jem/helpers/helper.php';
 require_once JPATH_SITE . '/components/com_jem/classes/registrationaccesspolicy.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/seriesattachments.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/eventseries.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/finderdeferral.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/deletedobjectcleanup.class.php';
@@ -296,6 +297,7 @@ class JemModelEvent extends JemModelAdmin
 
             $files = JemAttachment::getAttachments('event' . $item->id, true);
             $item->attachments = $files;
+            $item->seriesAttachments = JemSeriesAttachments::inherited($item, true);
 
             // Load links of events
             if ($item->id) {
@@ -1032,6 +1034,12 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             }
         }
 
+        JemSeriesAttachments::apply(
+            $data['attribs'],
+            $task === 'save2copy' ? null : ($existingEvent ?? null),
+            ($backend || (int) ($jemsettings->attachmentenabled ?? 0) > 0)
+                ? $jinput->post->get('jem_series_attachment', [], 'array') : []
+        );
         $data['attribs']['registration_intro'] = $registrationIntro;
         $data['attribs']['registration_footer'] = $registrationFooter;
         unset($data['registration_intro'], $data['registration_footer']);
@@ -1340,7 +1348,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $this->applyRecurrenceChange($recurrenceSubmission);
             JemRecurrenceChange::rememberRemovedDate($seriesDb, $storedRecurrence->getProperties());
             // A confirmed new rule starts with a clean set of exceptions.
-            unset($data['attribs']['series_detached_dates']);
+            unset($data['attribs']['series_detached_dates'], $data['attribs']['series_attachment_exclusions']);
         }
         if($isInitialEvent) {
             // event maybe first of recurrence set -> dissolve complete set
@@ -2035,6 +2043,10 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 return false;
             }
             $eventData = array_merge($event->getProperties(1), $shared);
+            if (isset($shared['attribs'])) {
+                $eventData['attribs'] = (new Registry($shared['attribs']))->toArray();
+                JemSeriesAttachments::apply($eventData['attribs'], $event, []);
+            }
             if (!$backend && !$this->protectFrontendFeaturedData($eventData, $categories)) {
                 return false;
             }

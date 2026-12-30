@@ -135,6 +135,51 @@ final class AttachmentDeletionIntegrityTest extends TestCase
         $this->model = new AttachmentIntegrityModel($this->db, $this->dispatcher);
     }
 
+    /** Hiding one inherited document must never invoke deletion of the file owned by the root. */
+    public function testSeriesAttachmentExceptionsAreLocalAndReversible(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/seriesattachments.class.php';
+        $this->db->setQuery('ALTER TABLE #__jem_attachments ADD COLUMN frontend INTEGER DEFAULT 1')->execute();
+        $this->db->setQuery('ALTER TABLE #__jem_attachments ADD COLUMN ordering INTEGER DEFAULT 0')->execute();
+        $this->db->setQuery('CREATE TABLE #__jem_event_series (id INTEGER PRIMARY KEY, root_event_id INTEGER)')->execute();
+        $this->db->setQuery('INSERT INTO #__jem_event_series VALUES (7, 1)')->execute();
+
+        $date = (object) ['id' => 2, 'recurrence_first_id' => 1, 'inherit' => 1, 'attribs' => '{}'];
+        $other = (object) ['id' => 3, 'series_id' => 7, 'inherit' => 1, 'attribs' => '{}'];
+        $hidden = static function (object $event): array {
+            $files = JemSeriesAttachments::inherited($event, true);
+            return array_map('intval', array_column(array_filter($files, static fn ($file) => $file->excluded), 'id'));
+        };
+        $attributes = ['unrelated' => true];
+        JemSeriesAttachments::apply($attributes, $date, [1 => '0', 2 => '1', 42 => '0']);
+        $date->attribs = json_encode($attributes, JSON_THROW_ON_ERROR);
+        self::assertSame([1], $hidden($date));
+        self::assertSame([], $hidden($other));
+        self::assertCount(2, JemSeriesAttachments::inherited($other, true));
+        self::assertSame([], JemSeriesAttachments::inherited((object) ['id' => 1, 'series_id' => 7], true));
+        self::assertSame([], JemSeriesAttachments::inherited((object) ['id' => 4], true));
+
+        $partial = [];
+        JemSeriesAttachments::apply($partial, $date, []);
+        self::assertSame($attributes['series_attachment_exclusions'], $partial['series_attachment_exclusions']);
+        $this->db->setQuery('UPDATE #__jem_attachments SET id = 9 WHERE id = 1')->execute();
+        self::assertSame([9], $hidden($date));
+        JemSeriesAttachments::apply($attributes, $date, [9 => '1']);
+        self::assertSame(['unrelated' => true], $attributes);
+        self::assertFileExists($this->path(1));
+
+        $this->db->setQuery('UPDATE #__jem_attachments SET frontend = 0 WHERE id = 9')->execute();
+        self::assertCount(1, JemSeriesAttachments::inherited($other, true));
+        $this->db->setQuery('UPDATE #__jem_attachments SET access = 99 WHERE id = 2')->execute();
+        self::assertSame([], JemSeriesAttachments::inherited($other, true));
+        $this->db->setQuery('UPDATE #__jem_attachments SET access = 1')->execute();
+        JemHelperBackend::$allowed = false;
+        self::assertSame([], JemSeriesAttachments::inherited($other, true));
+        JemHelperBackend::$allowed = true;
+        JemSeriesAttachments::apply($partial, null, [2 => '0']);
+        self::assertSame([], $partial);
+    }
+
     /** @return void Remove only the unique fixture database and known synthetic files. */
     protected function tearDown(): void
     {
