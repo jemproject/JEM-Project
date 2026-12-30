@@ -410,16 +410,6 @@
             maxlength="10"
             required="false"
         />
-        <field name="storeip" type="radio"
-            label="COM_JEM_STORE_IP"
-            description="COM_JEM_STORE_IP_DESC"
-            class="inputbox btn-group btn-group-yesno"
-            default="0"
-            required="false"
-        >
-            <option value="1">JYES</option>
-            <option value="0">JNO</option>
-        </field>
     </fieldset>
 
     <fieldset name="displaylayout" label="COM_JEM_LAYOUT_STYLE_SETTINGS">
@@ -621,18 +611,6 @@
         >
             <option value="1">JYES</option>
             <option value="0">JNO</option>
-        </field>
-        <field name="storeipmode" type="list"
-            label="COM_JEM_STORE_IP_MODE"
-            description="COM_JEM_STORE_IP_MODE_DESC"
-            class="inputbox form-select"
-            default="full"
-            required="false"
-            showon="storeip:1"
-        >
-            <option value="full">COM_JEM_STORE_IP_MODE_FULL</option>
-            <option value="anonymized">COM_JEM_STORE_IP_MODE_ANONYMIZED</option>
-            <option value="hash">COM_JEM_STORE_IP_MODE_HASH</option>
         </field>
     </fieldset>
 
@@ -2085,6 +2063,78 @@
         >
             <option value="1">JYES</option>
             <option value="0">JNO</option>
+        </field>
+    </fieldset>
+
+    <fieldset name="legal_policy" label="COM_JEM_LEGAL_POLICY">
+        <field name="legal_country" type="sql" class="form-select"
+               query="SELECT iso2, name FROM #__jem_countries ORDER BY name"
+               key_field="iso2" value_field="name" translate="true"
+               default="" filter="string" validate="options"
+               label="COM_JEM_LEGAL_COUNTRY" description="COM_JEM_LEGAL_COUNTRY_DESC">
+            <option value="">COM_JEM_SELECT_COUNTRY</option>
+        </field>
+        <field name="legal_review_action" type="list" class="form-select"
+               default="review" filter="string" validate="options"
+               label="COM_JEM_LEGAL_REVIEW_ACTION" description="COM_JEM_LEGAL_REVIEW_ACTION_DESC">
+            <option value="review">COM_JEM_LEGAL_ACTION_REVIEW</option>
+            <option value="anonymise">COM_JEM_LEGAL_ACTION_ANONYMISE</option>
+            <option value="erase">COM_JEM_LEGAL_ACTION_ERASE</option>
+        </field>
+    </fieldset>
+
+    <fieldset name="legal_ip" label="COM_JEM_LEGAL_IP">
+        <field name="storeip" type="radio"
+            validate="options"
+            label="COM_JEM_STORE_IP"
+            description="COM_JEM_STORE_IP_DESC"
+            class="inputbox btn-group btn-group-yesno"
+            default="0"
+            required="false"
+        >
+            <option value="1">JYES</option>
+            <option value="0">JNO</option>
+        </field>
+        <field name="storeipmode" type="list"
+            validate="options"
+            label="COM_JEM_STORE_IP_MODE"
+            description="COM_JEM_STORE_IP_MODE_DESC"
+            class="inputbox form-select"
+            default="full"
+            required="false"
+            showon="storeip:1"
+        >
+            <option value="full">COM_JEM_STORE_IP_MODE_FULL</option>
+            <option value="anonymized">COM_JEM_STORE_IP_MODE_ANONYMIZED</option>
+            <option value="hash">COM_JEM_STORE_IP_MODE_HASH</option>
+        </field>
+    </fieldset>
+
+    <fieldset name="legal_periods" label="COM_JEM_LEGAL_PERIODS">
+        <field name="legal_ip_days" type="number" default="0" min="0" max="36500" step="1"
+               filter="string" validate="number" class="form-control"
+               label="COM_JEM_LEGAL_IP_DAYS" description="COM_JEM_LEGAL_IP_DAYS_DESC" />
+        <field name="legal_comment_days" type="number" default="0" min="0" max="36500" step="1"
+               filter="string" validate="number" class="form-control"
+               label="COM_JEM_LEGAL_COMMENT_DAYS" description="COM_JEM_LEGAL_COMMENT_DAYS_DESC" />
+        <field name="legal_registration_days" type="number" default="0" min="0" max="36500" step="1"
+               filter="string" validate="number" class="form-control"
+               label="COM_JEM_LEGAL_REGISTRATION_DAYS" description="COM_JEM_LEGAL_REGISTRATION_DAYS_DESC" />
+        <field name="legal_attendee_days" type="number" default="0" min="0" max="36500" step="1"
+               filter="string" validate="number" class="form-control"
+               label="COM_JEM_LEGAL_ATTENDEE_DAYS" description="COM_JEM_LEGAL_ATTENDEE_DAYS_DESC" />
+    </fieldset>
+
+    <fieldset name="legal_financial" label="COM_JEM_LEGAL_FINANCIAL">
+        <field name="legal_financial_years" type="number" default="0" min="0" max="100" step="1"
+               filter="string" validate="number" class="form-control"
+               label="COM_JEM_LEGAL_FINANCIAL_YEARS" description="COM_JEM_LEGAL_FINANCIAL_YEARS_DESC" />
+        <field name="legal_financial_basis" type="list" class="form-select"
+               default="last_entry" filter="string" validate="options"
+               label="COM_JEM_LEGAL_FINANCIAL_BASIS" description="COM_JEM_LEGAL_FINANCIAL_BASIS_DESC">
+            <option value="last_entry">COM_JEM_LEGAL_LAST_ENTRY</option>
+            <option value="year_end">COM_JEM_LEGAL_YEAR_END</option>
+            <option value="document">COM_JEM_LEGAL_DOCUMENT_DATE</option>
         </field>
     </fieldset>
 

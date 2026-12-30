@@ -188,6 +188,13 @@ jQuery(document).ready(function($) {
                     <?php endif; ?>
 
 
+                    <?php echo HTMLHelper::_('uitab.addTab', 'settings-pane', 'legal', Text::_('COM_JEM_SETTINGS_TAB_LEGAL')); ?>
+                        <fieldset class="adminform">
+                            <?php echo $this->loadTemplate('legal'); ?>
+                        </fieldset>
+                    <?php echo HTMLHelper::_('uitab.endTab'); ?>
+                    <div class="clr"></div>
+
                     <?php echo HTMLHelper::_('uitab.addTab', 'settings-pane', 'configinfo', Text::_('COM_JEM_SETTINGS_TAB_CONFIGINFO')); ?>
                         <fieldset class="adminform">
                            <?php echo $this->loadTemplate('configinfo'); ?>

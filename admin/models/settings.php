@@ -18,6 +18,7 @@ use Joomla\Database\DatabaseDriver;
 use Joomla\Registry\Registry;
 use Joomla\String\StringHelper;
 
+require_once __DIR__ . '/../helpers/legalpolicy.php';
 require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/featurepolicy.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/imagefolderpolicy.class.php';
@@ -211,6 +212,8 @@ class JemModelSettings extends AdminModel
             $data['operating_profile'] = JemFeaturePolicy::normaliseSelectableProfile(
                 $data['operating_profile'] ?? JemFeaturePolicy::PROFILE_ESSENTIAL
             );
+            $policy = new JemFeaturePolicy($data['operating_profile']);
+            JemLegalPolicy::normalise($data, $policy->isTicketing() && JemFeaturePolicy::current()->isTicketing());
         } catch (InvalidArgumentException $error) {
             $this->setError(Text::_($error->getMessage()));
 
@@ -221,7 +224,6 @@ class JemModelSettings extends AdminModel
             $data['oldevent'] = 2;
         }
         $data['operating_profile_configured'] = 1;
-        $policy = new JemFeaturePolicy($data['operating_profile']);
 
         // additional data:
         $jinput = Factory::getApplication()->input;

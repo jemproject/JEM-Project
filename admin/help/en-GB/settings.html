@@ -46,6 +46,7 @@
             <li><a href="#params">Global Parameters</a></li>
             <li><a href="#associatedarticles">Associated Articles</a></li>
             <li><a href="#access">User Control</a></li>
+            <li><a href="#legal">Legal</a></li>
             <li><a href="#configinfo">Configinfo</a></li>
         </ul>
         <h2>Basic Settings<a name="basicsettings" id="basicsettings"></a></h2>
@@ -80,9 +81,6 @@
             Use the php time syntax to format the hour, used in Event Edit views. For example
             the following code 'H' shows '16'. More Information <a href=
                 "https://www.php.net/manual/datetime.format.php" target="_blank">php time manual</a>.
-        </p>
-        <p><strong>Store IP:</strong><br>
-            In some countries it isn't permitted to store the IP address of your visitors. You can disable it here.
         </p>
         <h3>Event Handling</h3>
         <p><strong>Handle Old Events:</strong><br>
@@ -694,6 +692,27 @@
             Allow user to edit his submitted venues even if even if (s)he does not have the write permissions
             required for editing venues.
         </p>
+        <h2>Legal<a name="legal" id="legal"></a></h2>
+        <p>Open <strong>Settings &rarr; Legal</strong> and select <strong>Toggle Inline Help</strong>
+            in the toolbar to see an explanation under each field.</p>
+        <ul>
+            <li><strong>Privacy policy</strong> records your organisation's country and the action to consider
+                during a manual review. Choose the periods yourself. Selecting a country does not set them.</li>
+            <li><strong>IP address collection</strong> contains <strong>Store IP</strong> and
+                <strong>IP storage mode</strong>. Enable storage to choose a full, masked or hashed value.
+                Changes apply to new submissions. They leave existing addresses unchanged.</li>
+            <li><strong>Personal data review</strong> counts whole days from collection for IP addresses
+                and from the event end for comments, registrations and attendee details.
+                Enter zero to review a category manually without a calculated date.</li>
+            <li><strong>Financial records</strong> appears in the Ticketing profile. Choose the reference
+                date and a period in years. Changing profiles preserves the saved values.</li>
+        </ul>
+        <p>Save your changes and expand <strong>Example review dates</strong>. For example, with 30 days
+            for IP addresses, an address collected on 1 April is due for review on 1 May.
+            With zero days for registration details, that row shows <strong>Manual review</strong>.</p>
+        <p>The example uses a common starting date for illustration. Saving a policy does not erase
+            or anonymise any records. The tab also reports whether the <strong>User - JEM</strong> plugin
+            is enabled to protect active bookings when an account is deleted.</p>
         <h2>Configinfo<a name="configinfo" id="configinfo"></a></h2>
         <p>The Configinfo schreen displays a summary of all JEM and JEM-related configuration and version information.</p>
     </body>

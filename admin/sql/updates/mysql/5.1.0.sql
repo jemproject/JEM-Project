@@ -74,6 +74,15 @@ INSERT IGNORE INTO `#__jem_config` (`keyname`, `value`) VALUES ('notification_re
 INSERT IGNORE INTO `#__jem_config` (`keyname`, `value`) VALUES ('notification_schema_ready', '1');
 INSERT IGNORE INTO `#__jem_config` (`keyname`, `value`) VALUES ('operating_profile', 'essential');
 INSERT IGNORE INTO `#__jem_config` (`keyname`, `value`) VALUES ('operating_profile_configured', '0');
+INSERT IGNORE INTO `#__jem_config` (`keyname`, `value`) VALUES
+('legal_country', ''),
+('legal_review_action', 'review'),
+('legal_ip_days', '0'),
+('legal_comment_days', '0'),
+('legal_registration_days', '0'),
+('legal_attendee_days', '0'),
+('legal_financial_years', '0'),
+('legal_financial_basis', 'last_entry');
 
 -- JEM 5.1.0 Point 4B: additive pricing and capacity schema only.
 -- Existing events remain classic and legacy registrations receive no monetary values.
