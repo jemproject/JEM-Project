@@ -450,41 +450,15 @@ class JemViewEvent extends JemView
         $this->pageclass_sfx = $pageclass_sfx ? htmlspecialchars($pageclass_sfx) : $pageclass_sfx;
         $this->itemid        = $menuitem ? $menuitem->id : false;
 
-        //Get itemRoot if item is a recurrence event
+        // The model has already filtered shared files. An empty attachment list is intentional.
         $this->item_root = 0;
-
-        // Get event links from the item
-        $this->event_links = $this->item->event_links ?? array();
-
-        // Get itemRoot if item is a recurrence event
-        $this->item_root = 0;
-
-        // Check if this is a recurring event
-        if (!empty($this->item->recurrence_type) && !empty($this->item->recurrence_first_id)) {
-
-            // Only proceed if the current event has no attachments of its own
-            if (empty($this->item->attachments)) {
-
-                // Load the parent (root) event record
-                $this->item_root = $model->getItem($this->item->recurrence_first_id);
-
-                // Ensure root item exists and has attachments to inherit
-                if ($this->item_root && !empty($this->item_root->attachments)) {
-                    $this->item->attachments = $this->item_root->attachments;
-                }
-            }
-
-            // Inherit links if the current instance is empty
-            if (empty($this->event_links)) {
-
-                // Load root item if not already loaded by attachments logic
-                if (!$this->item_root) {
-                    $this->item_root = $model->getItem($this->item->recurrence_first_id);
-                }
-
-                if ($this->item_root && !empty($this->item_root->event_links)) {
-                    $this->event_links = $this->item_root->event_links;
-                }
+        $this->event_links = $this->item->event_links ?? [];
+        if (!empty($this->item->recurrence_type) && !empty($this->item->recurrence_first_id)
+            && (empty($this->event_links) || $this->permissions->canEditEvent)) {
+            // The series edit button also needs the root when the occurrence has its own links.
+            $this->item_root = $model->getItem($this->item->recurrence_first_id);
+            if (empty($this->event_links) && !empty($this->item_root->event_links)) {
+                $this->event_links = $this->item_root->event_links;
             }
         }
 
