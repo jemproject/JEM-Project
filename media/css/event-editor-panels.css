@@ -16,14 +16,37 @@
 #accordionEventForm #registra:has(#jform_registra option[value="0"]:checked) .control-group:has(#jform_registra) {
     margin-bottom: 0;
 }
+/* Adapt to the width of the accordion, including when Joomla shows its sidebar. */
 #accordionEventForm #custom .adminformlist {
+    container: jem-event-fields / inline-size;
+}
+#accordionEventForm #custom .adminformlist > li:not([hidden]) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 1rem;
+    gap: .375rem 1rem;
+    align-items: start;
+}
+#accordionEventForm #custom .adminformlist > li:not([hidden]) ~ li:not([hidden]) {
+    border-block-start: 1px solid var(--bs-border-color, #dfe3e7);
+    margin-block-start: .875rem;
+    padding-block-start: .875rem;
 }
 #accordionEventForm #custom .adminformlist > li > label {
-    display: block;
-    margin-bottom: .35rem;
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+#accordionEventForm #custom .adminformlist > li > :is(input, select, textarea) {
+    min-width: 0;
+    width: 100%;
+}
+@container jem-event-fields (min-width: 30rem) {
+    #accordionEventForm #custom .adminformlist > li:not([hidden]) {
+        grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+    }
+    #accordionEventForm #custom .adminformlist > li > label {
+        padding-block-start: .5rem;
+    }
 }
 #accordionEventForm :is(#custom, #registra) select:not([multiple]) {
     width: 100%;
