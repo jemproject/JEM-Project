@@ -143,8 +143,7 @@ final class JemAutomaticCleanup
                     continue;
                 }
 
-                // An entire series in the trash deliberately stops generating. Never let a short
-                // scheduling window do that implicitly while the next session is still pending.
+                // The root owns the shared documents. Generation may end before the last session does.
                 $next = $state;
                 if (!empty($row['recurrence_type']) || !empty($row['recurrence_first_id']) || !empty($row['series_id'])) {
                     require_once __DIR__ . '/eventretention.class.php';
@@ -152,8 +151,8 @@ final class JemAutomaticCleanup
                         $db->transactionRollback();
                         continue;
                     }
-                    if ($state === -2 && empty($row['recurrence_first_id'])
-                        && JemEventRetention::pending($row, JemHelper::getJoomlaDate())) {
+                    if ($state !== 2 && empty($row['recurrence_first_id'])
+                        && JemEventRetention::deletionBlock($db, $row, true) !== '') {
                         $next = 2;
                     }
                 }
