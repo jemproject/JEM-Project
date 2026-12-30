@@ -200,6 +200,10 @@ class JemModelEditevent extends JemModelEvent
             : array_filter(array((int) $this->getState('event.catid')));
 
         if ($doCopy) {
+            if (!JemFrontendAccess::canEdit(JemFactory::getUser(), 'event', $value)) {
+                throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+            }
+
             $value->id = 0;
             $value->author_ip = '';
             $value->created = '';

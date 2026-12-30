@@ -1145,6 +1145,9 @@ $document->addStyleDeclaration('
             <?php echo HTMLHelper::_('uitab.endTabSet'); ?>
             <?php //echo HTMLHelper::_('tabs.end'); ?>
 
+            <?php if (empty($this->item->id) && (int) $this->state->get('event.from_id') > 0) : ?>
+                <input type="hidden" name="from_id" value="<?php echo (int) $this->state->get('event.from_id'); ?>" />
+            <?php endif; ?>
             <input type="hidden" name="task" value="" />
             <input type="hidden" name="return" value="<?php echo $this->return_page; ?>" />
             <input type="hidden" name="author_ip" value="<?php echo $this->item->author_ip; ?>" />

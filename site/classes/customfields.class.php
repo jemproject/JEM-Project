@@ -434,6 +434,40 @@ class JemCustomFields
         return !empty($config[$scopeKey]);
     }
 
+    /**
+     * Restore enabled JEM fields hidden in this editor, never submitted values for those fields.
+     * Return the field names so only values surviving destination filtering and validation count.
+     *
+     * @return string[]
+     */
+    public static function copyHiddenEventValues(array &$data, object $source, bool $backend): array
+    {
+        $visibility = $backend ? 'show_backend' : 'show_frontend_edit';
+        $copied = [];
+
+        for ($i = 1; $i <= 10; $i++) {
+            $field = 'custom' . $i;
+            $config = self::getFieldConfig('event', $field);
+            if (empty($config['enabled'])) {
+                unset($data[$field]);
+                continue;
+            }
+
+            if (!empty($config[$visibility])) {
+                continue;
+            }
+
+            unset($data[$field]);
+            $value = (string) ($source->$field ?? '');
+            if ($value !== '') {
+                $data[$field] = $value;
+                $copied[] = $field;
+            }
+        }
+
+        return $copied;
+    }
+
     public static function applyFormLabels($form, $context, $scope)
     {
         self::applyFormConfig($form, $context, $scope);
