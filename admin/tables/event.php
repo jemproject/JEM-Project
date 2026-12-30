@@ -26,6 +26,13 @@ class JemTableEvent extends Table
     use JemFrontendPublication;
 
     private array $preservedEditFields = [];
+    private bool $seriesCleanup = false;
+
+    /** A confirmed rebuild or automatic expiry does not exclude dates from the schedule. */
+    public function prepareSeriesCleanup(): void
+    {
+        $this->seriesCleanup = true;
+    }
 
     /** Called only by the backend editor. Imports and direct table operations keep their own policy. */
     public function prepareBackendEdit(bool $canEditState, bool $canEditAuthor): void
@@ -641,6 +648,16 @@ class JemTableEvent extends Table
         $db = $this->getDatabase();
         $db->transactionStart(true);
         try {
+            if (!$this->seriesCleanup && isset($this->getFields()['recurrence_first_id'])) {
+                // Use the persisted date, including when Joomla reuses one table for several IDs.
+                $child = $db->setQuery('SELECT recurrence_first_id, dates FROM #__jem_events WHERE id = ' . $id
+                    . ' AND published = -2 AND recurrence_first_id > 0 FOR UPDATE')->loadAssoc();
+                if ($child) {
+                    require_once JPATH_SITE . '/components/com_jem/classes/recurrencechange.class.php';
+                    JemRecurrenceChange::rememberRemovedDate($db, $child, true);
+                }
+            }
+
             if (!parent::delete($pk)) {
                 throw new RuntimeException($this->getError() ?: 'Could not delete the JEM event.');
             }

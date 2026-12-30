@@ -205,7 +205,12 @@ class JemModelEvent extends JemModelAdmin
      */
     public function getTable($type = 'Event', $prefix = 'JemTable', $config = array())
     {
-        return Table::getInstance($type, $prefix, $config);
+        $table = Table::getInstance($type, $prefix, $config);
+        if ($this->replacingRecurrence && $table instanceof JemTableEvent) {
+            $table->prepareSeriesCleanup();
+        }
+
+        return $table;
     }
 
     /**
@@ -979,6 +984,15 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $data['attribs'] = $registrationAttribs->toArray();
         }
 
+        // Only the stored root controls date exceptions, never a request or a copied event.
+        unset($data['attribs']['series_detached_dates']);
+        if (!$new && $task !== 'save2copy' && empty($existingEvent->recurrence_first_id)) {
+            $dates = (array) (new Registry($existingEvent->attribs ?? ''))->get('series_detached_dates', []);
+            if ($dates) {
+                $data['attribs']['series_detached_dates'] = $dates;
+            }
+        }
+
         $data['attribs']['registration_intro'] = $registrationIntro;
         $data['attribs']['registration_footer'] = $registrationFooter;
         unset($data['registration_intro'], $data['registration_footer']);
@@ -1285,6 +1299,9 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
 
         if ($recurrencePlan['required']) {
             $this->applyRecurrenceChange($recurrenceSubmission);
+            JemRecurrenceChange::rememberRemovedDate($seriesDb, $storedRecurrence->getProperties());
+            // A confirmed new rule starts with a clean set of exceptions.
+            unset($data['attribs']['series_detached_dates']);
         }
         if($isInitialEvent) {
             // event maybe first of recurrence set -> dissolve complete set

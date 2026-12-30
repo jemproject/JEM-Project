@@ -2867,6 +2867,16 @@ class JemHelper
                         $db->setQuery($query);
                         $reference = $db->loadAssoc();
 
+                        // GROUP BY can return a child. Only the original root owns skipped dates.
+                        $rootAttribs = (int) $reference['id'] === (int) $recurrence_row['first_id']
+                            ? $reference['attribs']
+                            : $db->setQuery('SELECT attribs FROM #__jem_events WHERE id = '
+                                . (int) $recurrence_row['first_id'])->loadResult();
+                        $detachedDates = (array) (new Registry($rootAttribs ?? ''))->get('series_detached_dates', []);
+                        $childAttribs = new Registry($reference['attribs'] ?? '');
+                        $childAttribs->remove('series_detached_dates');
+                        $reference['attribs'] = (string) $childAttribs;
+
                         // if reference event is "unpublished"(0) new event is "unpublished" too
                         // but on "archived"(2) and "trashed"(-2) reference events create "published"(1) event
                         if ($reference['published'] != 0) {
@@ -2914,7 +2924,8 @@ class JemHelper
                                 && strtotime($recurrence_row['dates']) <= strtotime($shieldDate))
                         {
                             // A closure skips this date without moving the series end or consuming a counter.
-                            if ((int) $reference['published'] === 1 && $publication->blockedDate($recurrence_row) !== '') {
+                            if (in_array((string) $recurrence_row['dates'], $detachedDates, true)
+                                || ((int) $reference['published'] === 1 && $publication->blockedDate($recurrence_row) !== '')) {
                                 $nextRecurrence = JemHelper::calculate_recurrence($recurrence_row);
                                 if ($nextRecurrence === false) {
                                     break;
