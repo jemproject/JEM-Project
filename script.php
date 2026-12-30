@@ -20,6 +20,7 @@ use Joomla\CMS\Access\Access;
 use Joomla\CMS\Access\Rules;
 use Joomla\CMS\Helper\UserGroupsHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
 use Joomla\Registry\Registry;
 use Joomla\CMS\Version;
@@ -2597,7 +2598,7 @@ SQL
         $db = Factory::getContainer()->get('DatabaseDriver');
         $tables = $db->getTableList();
 
-        foreach (['categories', 'types', 'special_days'] as $suffix) {
+        foreach (['categories', 'types', 'special_days', 'register'] as $suffix) {
             $table = '#__jem_' . $suffix;
 
             if (!in_array($db->replacePrefix($table), $tables, true)) {
@@ -2613,6 +2614,25 @@ SQL
 
             if ($suffix === 'types' && isset($columns['name']) && $columns['name']->Default === null) {
                 $changes[] = "ALTER COLUMN `name` SET DEFAULT ''";
+            }
+
+            if ($suffix === 'register') {
+                // Stored IP hashes use 71 characters. Match author_ip without narrowing custom columns.
+                $ip = $columns['uip'] ?? null;
+                if (
+                    !preg_match('/^varchar\((\d+)\)$/i', $ip->Type ?? '', $width)
+                    || $ip->Null !== 'NO'
+                    || $ip->Default !== ''
+                    || $ip->Extra !== ''
+                ) {
+                    Log::add(
+                        'Check the non-standard or missing jem_register.uip column for IP hash storage.',
+                        Log::WARNING,
+                        'com_jem'
+                    );
+                } elseif ((int) $width[1] < 80) {
+                    $changes[] = "MODIFY `uip` VARCHAR(80) NOT NULL DEFAULT ''";
+                }
             }
 
             if ($suffix === 'special_days') {

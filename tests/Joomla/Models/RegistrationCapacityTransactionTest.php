@@ -36,6 +36,8 @@ final class RegistrationCapacityTransactionTest extends TestCase
             'host' => $config->host, 'user' => $config->user, 'password' => $config->password,
             'database' => $config->db, 'prefix' => $prefix,
         ]);
+        $this->db->setQuery('CREATE TEMPORARY TABLE #__users (id INT PRIMARY KEY, block INT, activation VARCHAR(100))')->execute();
+        $this->db->setQuery("INSERT INTO #__users VALUES (17, 0, ''), (27, 0, '')")->execute();
         $this->history = method_exists(JemRegistrationService::class, 'commercialItems');
         $schema = file_get_contents(JEM_TEST_ROOT . '/admin/sql/install.mysql.utf8.sql');
         // Use this branch's schema, not the installed JEM version. No site records are read.
@@ -73,6 +75,19 @@ final class RegistrationCapacityTransactionTest extends TestCase
         }
     }
 
+    /** The IP storage policy returns a prefix and the full 64-character digest. */
+    public function testRegistrationStoresTheCompleteIpHash(): void
+    {
+        $this->db->setQuery("SET SESSION sql_mode='STRICT_TRANS_TABLES'")->execute();
+        $hash = 'sha256:' . str_repeat('d', 64);
+        $registration = (object) [
+            'event' => 8, 'uid' => 27, 'status' => 1, 'places' => 1, 'uip' => $hash,
+        ];
+        (new JemRegistrationService($this->db))->save($registration);
+        $stored = $this->db->setQuery('SELECT uip FROM #__jem_register WHERE event = 8 AND uid = 27')->loadResult();
+        self::assertSame($hash, $stored);
+    }
+
     /** @return void A stale extra-place request preserves all three attendees and audit revisions. */
     public function testStaleRequestLeavesConfirmedAndWaitingRowsUnchanged(): void
     {
@@ -96,8 +111,6 @@ final class RegistrationCapacityTransactionTest extends TestCase
     public function testSeriesRollbackAlsoRestoresEarlierOccurrence(): void
     {
         // A live queue would block the first increase before the second date is checked.
-        $this->db->setQuery('CREATE TEMPORARY TABLE #__users (id INT PRIMARY KEY, block INT, activation VARCHAR(100))')->execute();
-        $this->db->setQuery("INSERT INTO #__users VALUES (17, 0, '')")->execute();
         $this->db->setQuery('UPDATE #__jem_register SET status=-1, waiting=0 WHERE id=43')->execute();
         $this->db->setQuery('UPDATE #__jem_register SET places=5 WHERE id=52')->execute();
         $before = $this->snapshot();

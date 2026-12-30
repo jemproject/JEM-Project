@@ -109,6 +109,41 @@ final class InstallerSchemaParityTest extends TestCase
         self::assertCount(1, array_filter($keys, static fn($key): bool => $key->Key_name === 'idx_register_reference' && (int) $key->Non_unique === 0));
     }
 
+    /** Verify fresh installs, repeated upgrades and sites that already store longer values. */
+    public function testRegistrationIpUpgradePreservesExistingValuesAndWiderColumns(): void
+    {
+        $install = file_get_contents(JEM_TEST_ROOT . '/admin/sql/install.mysql.utf8.sql');
+        self::assertSame(1, preg_match('/CREATE TABLE IF NOT EXISTS `#__jem_register`.*?;/s', $install, $match));
+        $this->db->setQuery($match[0])->execute();
+        $column = fn() => $this->db->getTableColumns('#__jem_register', false)['uip'];
+        $read = fn() => $this->db->setQuery('SELECT uip FROM #__jem_register WHERE id = 1')->loadResult();
+        $fresh = $column();
+        self::assertSame('varchar(80)', strtolower($fresh->Type));
+
+        $this->db->setQuery("ALTER TABLE #__jem_register MODIFY uip VARCHAR(45) NOT NULL DEFAULT ''")->execute();
+        $row = (object) ['id' => 1, 'event' => 2, 'uid' => 3, 'uip' => '2001:db8::1'];
+        if (isset($this->db->getTableColumns('#__jem_register', false)['reference'])) {
+            $row->reference = 'JEM-000000000001';
+        }
+        $this->db->insertObject('#__jem_register', $row);
+        $installer = new com_jemInstallerScript();
+        $repair = new ReflectionMethod($installer, 'repair502SchemaParity');
+        $repair->invoke($installer);
+        self::assertEquals($fresh, $column());
+        self::assertSame($row->uip, $read());
+
+        $hash = 'sha256:' . str_repeat('a', 64);
+        $this->db->setQuery('UPDATE #__jem_register SET uip = ' . $this->db->quote($hash))->execute();
+        $repair->invoke($installer);
+        self::assertSame($hash, $read());
+
+        $this->db->setQuery("ALTER TABLE #__jem_register MODIFY uip VARCHAR(120) NOT NULL DEFAULT ''")->execute();
+        $this->db->setQuery("UPDATE #__jem_register SET uip = REPEAT('x', 95)")->execute();
+        $repair->invoke($installer);
+        self::assertSame('varchar(120)', strtolower($column()->Type));
+        self::assertSame(str_repeat('x', 95), $read());
+    }
+
     /** Return sorted column and index definitions, ignoring physical column order. */
     private function schema(): array
     {

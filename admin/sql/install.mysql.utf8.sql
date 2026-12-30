@@ -512,7 +512,7 @@ CREATE TABLE IF NOT EXISTS `#__jem_register` (
     `uid` int(11) NULL DEFAULT NULL,
     `places` int(11) NOT NULL DEFAULT '1',
     `uregdate` varchar(50) NOT NULL DEFAULT '',
-    `uip` varchar(45) NOT NULL DEFAULT '',
+    `uip` varchar(80) NOT NULL DEFAULT '',
     `waiting` tinyint(1) NOT NULL DEFAULT '0',
     `status` tinyint(3) NOT NULL DEFAULT '1',
     `comment` varchar(255) DEFAULT '',
