@@ -202,6 +202,9 @@ class JemControllerEvent extends JemControllerForm
             $append .= '&' . $urlVar . '=' . $recordId;
         } elseif (($task === 'copy') && ($fromId = $jinput->getInt('a_id', 0))) {
             $append .= '&from_id=' . $fromId;
+        } elseif (in_array($task, ['save', 'apply'], true) && $jinput->post->getInt('from_id') > 0) {
+            // Preserve the copy source when validation returns to the new-event form.
+            $append .= '&from_id=' . $jinput->post->getInt('from_id');
         }
 
         $itemId = $jinput->getInt('Itemid', 0);

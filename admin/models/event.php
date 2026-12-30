@@ -745,6 +745,28 @@ class JemModelEvent extends JemModelAdmin
     }
 
     /**
+     * Recheck the stored source at save time, including copies opened in the frontend.
+     * The destination categories and the current field rules are applied afterwards.
+     *
+     * @return string[]|null Names of restored fields, or null if the source cannot be copied.
+     */
+    protected function restoreEventCopyFields(array &$data, int $sourceId, bool $backend): ?array
+    {
+        $table = $this->getTable();
+        if (!$table->load($sourceId)) {
+            return null;
+        }
+
+        $source = (object) $table->getProperties();
+        $source->cats = $this->getEventCategoryIds($sourceId);
+        $allowed = $backend
+            ? JemHelperBackend::can('event', 'edit', $source)
+            : JemFrontendAccess::canEdit(JemFactory::getUser(), 'event', $source);
+
+        return $allowed ? JemCustomFields::copyHiddenEventValues($data, $source, $backend) : null;
+    }
+
+    /**
      * Authorise changes to each stored child, never from submitted ownership.
      *
      * @param string $operation edit or delete.
@@ -916,6 +938,23 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         if (!$backend && !$this->protectFrontendFeaturedData($data, $cats, $task)) {
             return false;
         }
+
+        $copiedFields = [];
+        if ($new) {
+            // Joomla resets the row ID for Save as Copy. The frontend copy form creates a new row.
+            $sourceId = $task === 'save2copy'
+                ? $jinput->getInt($backend ? 'id' : 'a_id', 0)
+                : ($backend ? 0 : $jinput->post->getInt('from_id', 0));
+            if ($sourceId > 0) {
+                $copiedFields = $this->restoreEventCopyFields($data, $sourceId, $backend);
+                if ($copiedFields === null) {
+                    $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
+
+                    return false;
+                }
+            }
+        }
+
         $invitedusers         = $data['invited'] ?? '';
         $recurrencenumber     = $jinput->get('recurrence_number', '', 'int');
         $recurrencebyday      = $jinput->get('recurrence_byday', '', 'string');
@@ -1671,6 +1710,16 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             if (!$new && $task !== 'save2copy'
                 && JemRegistrationAccessPolicy::postponedScheduleChanged($existingEvent ?? null, $data)) {
                 $app->enqueueMessage(Text::_('COM_JEM_EVENT_POSTPONED_DATE_CHANGED'), 'warning');
+            }
+
+            if ($copiedFields) {
+                $count = count(array_filter(
+                    $copiedFields,
+                    static fn (string $field): bool => (string) ($data[$field] ?? '') !== ''
+                ));
+                if ($count > 0) {
+                    $app->enqueueMessage(Text::plural('COM_JEM_EVENT_HIDDEN_FIELDS_COPIED', $count), 'info');
+                }
             }
 
             $this->setState('event.new', $new);
