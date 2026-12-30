@@ -56,6 +56,14 @@ final class JemRecurrenceCount
         $attributes->remove('recurrence_end_mode');
         $attributes->remove('recurrence_cursor');
 
+        // Keep the original schedule of last-day series created before the first-month rule.
+        // Derive the policy from the saved root, including when a form omits its attributes.
+        $attributes->remove('recurrence_include_start_month');
+        $saved = new Registry($stored['attribs'] ?? []);
+        if ($type === 6 && ((int) ($stored['recurrence_type'] ?? 0) !== 6 || $saved->get('recurrence_include_start_month'))) {
+            $attributes->set('recurrence_include_start_month', true);
+        }
+
         if ($type >= 1 && $type <= 6 && $mode === 'count') {
             $count = $data['recurrence_occurrences'] ?? (isset($data['recurrence_end_mode']) ? '' : $previous);
             if (!self::valid($count)) {
@@ -63,7 +71,7 @@ final class JemRecurrenceCount
             }
 
             $attributes->set('recurrence_end_mode', 'count');
-            $cursor = (new Registry($stored['attribs'] ?? []))->get('recurrence_cursor');
+            $cursor = $saved->get('recurrence_cursor');
             if ($previous && $cursor) {
                 $attributes->set('recurrence_cursor', $cursor);
             }
@@ -124,6 +132,7 @@ final class JemRecurrenceCount
         $event['weekstart'] = JemHelper::config()->weekdaystart;
         $event['recurrence_byday'] ??= '';
         $event['recurrence_bylastday'] ??= '';
+        $event['recurrence_include_start_month'] = (new Registry($event['attribs'] ?? []))->get('recurrence_include_start_month', false);
         $publication = new JemSpecialDayPublication();
         $published = (int) ($event['published'] ?? 1) !== 0;
         $event['published'] = (int) $published;

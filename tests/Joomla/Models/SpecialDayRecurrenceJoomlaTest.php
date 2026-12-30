@@ -330,6 +330,88 @@ final class SpecialDayRecurrenceJoomlaTest extends JoomlaTestCase
         self::assertSame(['03-10', '03-17', '03-24', '03-31', '04-14'], $this->generate());
     }
 
+    /** Set up the last-day rule using the same marker as both event editors. */
+    private function lastDayRule(array $changes = [], array $stored = []): array
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/recurrencecount.class.php';
+        $rule = $changes + [
+            'dates' => '2027-01-01', 'recurrence_type' => 6, 'recurrence_number' => 1,
+            'recurrence_bylastday' => 'L1', 'recurrence_end_mode' => 'count',
+            'recurrence_occurrences' => 4, 'published' => 0,
+        ];
+        JemRecurrenceCount::prepare($rule, $stored);
+
+        return $rule;
+    }
+
+    public function testLastDayStartsAfterTheFirstSessionAndPreservesSavedSchedules(): void
+    {
+        $new = $this->lastDayRule();
+        self::assertSame('2027-03-31', JemRecurrenceCount::project($new, []));
+        $edited = $this->lastDayRule(['attribs' => []], $new);
+        self::assertSame('2027-03-31', JemRecurrenceCount::project($edited, []));
+        $legacy = $this->lastDayRule(['attribs' => $new['attribs']], ['recurrence_type' => 6, 'attribs' => '{}']);
+        self::assertSame('2027-04-30', JemRecurrenceCount::project($legacy, []));
+        foreach ([
+            ['2027-01-31', 'L1', 1, '2027-04-30'],
+            ['2027-01-31', 'L2', 1, '2027-04-29'],
+            ['2027-01-01', 'L1,L2', 1, '2027-02-27'],
+            ['2027-01-01', 'L1', 2, '2027-05-31'],
+            ['2028-01-01', 'L1', 1, '2028-03-31'],
+        ] as [$date, $day, $interval, $expected]) {
+            $rule = $this->lastDayRule(['dates' => $date, 'recurrence_bylastday' => $day, 'recurrence_number' => $interval]);
+            self::assertSame($expected, JemRecurrenceCount::project($rule, []));
+        }
+    }
+
+    public function testBothEditorsAndScheduledGenerationIncludeTheFirstMonthOnce(): void
+    {
+        $year = (int) date('Y') + 1;
+        $february = date('m-d', mktime(12, 0, 0, 3, 0, $year));
+        $changes = ['id' => 0, 'dates' => "$year-01-01", 'recurrence_type' => '6',
+            'recurrence_occurrences' => '4', 'recurrence_exclusions' => []];
+        Factory::getApplication()->input->post->set('recurrence_bylastday', 'L1');
+        foreach ([JemModelEvent::class, JemModelEditevent::class] as $class) {
+            self::assertSame("$year-03-31", $this->estimate($changes, $class)['date']);
+        }
+        JemHelper::config()->recurrence_anticipation_lastday = 30;
+        $rule = $this->lastDayRule($changes);
+        $attribs = $this->db->quote(json_encode($rule['attribs'], JSON_THROW_ON_ERROR));
+        $this->db->setQuery("UPDATE #__jem_events SET dates='$year-01-01',recurrence_type=6,recurrence_limit=4,
+            recurrence_limit_date=NULL,recurrence_bylastday='L1',attribs=$attribs WHERE id=10")->execute();
+        $expected = ['01-01', '01-31', $february, '03-31'];
+        self::assertSame($expected, $this->generate());
+        self::assertSame($expected, $this->generate());
+    }
+
+    public function testMonthEndOnTheInclusiveDeadlineAppliesOnlyToNewSchedules(): void
+    {
+        $year = (int) date('Y') + 1;
+        JemHelper::config()->recurrence_anticipation_lastday = 30;
+        $this->db->setQuery("UPDATE #__jem_events SET dates='$year-01-01',recurrence_type=6,
+            recurrence_limit_date='$year-01-31',recurrence_bylastday='L1' WHERE id=10")->execute();
+        self::assertSame(['01-01'], $this->generate(), 'Existing series keeps the legacy interval.');
+        $rule = $this->lastDayRule(['recurrence_end_mode' => 'date']);
+        $attribs = $this->db->quote(json_encode($rule['attribs'], JSON_THROW_ON_ERROR));
+        $this->db->setQuery("UPDATE #__jem_events SET attribs=$attribs WHERE id=10")->execute();
+        self::assertSame(['01-01', '01-31'], $this->generate());
+    }
+
+    public function testMonthEndClosureExtendsCountButNeverAnInclusiveDeadline(): void
+    {
+        $year = (int) date('Y') + 1;
+        $february = date('m-d', mktime(12, 0, 0, 3, 0, $year));
+        JemHelper::config()->recurrence_anticipation_lastday = 30;
+        $this->db->setQuery("UPDATE #__jem_special_days SET start_date='$year-01-31',end_date='$year-01-31'")->execute();
+        $rule = $this->lastDayRule(['dates' => "$year-01-01", 'published' => 1]);
+        self::assertSame("$year-04-30", JemRecurrenceCount::project($rule, []));
+        $byDate = $this->lastDayRule(['recurrence_end_mode' => 'date']);
+        $attribs = $this->db->quote(json_encode($byDate['attribs'], JSON_THROW_ON_ERROR));
+        $this->db->setQuery("UPDATE #__jem_events SET dates='$year-01-01',recurrence_type=6,
+            recurrence_limit_date='$year-03-31',recurrence_bylastday='L1',attribs=$attribs WHERE id=10")->execute();
+        self::assertSame(['01-01', $february, '03-31'], $this->generate());
+    }
+
     public function testIntervalsAndCountAreIndependentForEveryPeriodicRule(): void
     {
         require_once JEM_TEST_ROOT . '/site/classes/recurrencecount.class.php';

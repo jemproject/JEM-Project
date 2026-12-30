@@ -3252,6 +3252,7 @@ class JemHelper
                         }
 
                         $generationAttribs = new Registry($reference['attribs'] ?? '');
+                        $recurrence_row['recurrence_include_start_month'] = $generationAttribs->get('recurrence_include_start_month', false);
                         $generationAttribs->remove('recurrence_cursor');
                         $detachedDates = (array) $generationAttribs->get('series_detached_dates', []);
                         $generationAttribs->set('series_inheritance', ['overrides' => []]);
@@ -3612,10 +3613,11 @@ class JemHelper
             case "6": // last day recurrence
                 $selected = array_map('trim', explode(',', (string) $recurrence_row['recurrence_bylastday']));
                 $offsets = array_keys(array_intersect(['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7'], $selected));
-                // Keep the legacy single-day interval. Multiple dates share the same active month.
+                // The organizer's start is session one. Only later dates can match in this month.
+                // Existing single-day rules without the marker keep their original first interval.
                 $month = (int) $date_array['month'];
                 $year = (int) $date_array['year'];
-                if (count($offsets) > 1) {
+                if (count($offsets) > 1 || !empty($recurrence_row['recurrence_include_start_month'])) {
                     $lastDay = (int) date('t', $date_array['unixtime']);
                     foreach (array_reverse($offsets) as $offset) {
                         if ($lastDay - $offset > (int) $date_array['day']) {
