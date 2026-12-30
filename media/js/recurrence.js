@@ -90,12 +90,51 @@ function generateWeeklyDays() {
     return container;
 }
 
+// A user's explicit choice (including a stored legacy period) wins over suggested defaults.
+function updateSeriesPeriod(type) {
+    var panel = document.getElementById('jem-series-period');
+    var select = document.getElementById('jform_series_period');
+    if (!panel || !select) {
+        return;
+    }
+    var limited = ['jform_registra', 'jform_unregistra'].some(function (id) {
+        return document.getElementById(id)?.value === '2';
+    });
+    panel.hidden = !limited || !/^[1-7]$/.test(String(type));
+    select.disabled = panel.hidden;
+    select.required = !panel.hidden;
+    select.classList.toggle('required', select.required);
+    select.setAttribute('aria-required', String(select.required));
+    if (select.dataset.suggest === 'yes') {
+        var series = document.getElementById('jform_seriesbooking')?.checked;
+        var single = document.getElementById('jform_singlebooking')?.checked;
+        select.value = series ? (single ? '' : 'shared') : 'relative';
+    }
+}
+
+function initSeriesPeriod() {
+    var select = document.getElementById('jform_series_period');
+    if (!select) {
+        return;
+    }
+    select.dataset.suggest = select.value ? 'no' : 'yes';
+    select.addEventListener('change', function () { select.dataset.suggest = 'no'; });
+    var refresh = function () {
+        updateSeriesPeriod(document.getElementById('jform_recurrence_type')?.value);
+    };
+    ['jform_registra', 'jform_unregistra', 'jform_seriesbooking', 'jform_singlebooking'].forEach(function (id) {
+        document.getElementById(id)?.addEventListener('change', refresh);
+    });
+    refresh();
+}
+
 /**
  * Keep the cutoff required only while a periodic rule is selected.
  * @param {string} type Selected recurrence type.
  * @returns {void}
  */
 function updateRecurrenceEnd(type) {
+    updateSeriesPeriod(type);
     var field = document.getElementById('jform_recurrence_limit_date');
     if (!field) {
         return;
@@ -141,6 +180,11 @@ function start_recurrencescript(el) {
     $content = document.getElementById('recurrence_output');  // get the object (position) of the output
     // $select_element = $("#"+el);
     $select_element = document.getElementById(el);
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initSeriesPeriod, {once: true});
+    } else {
+        initSeriesPeriod();
+    }
     var recurrenceEnd = document.getElementById('jform_recurrence_limit_date');
     var mode = document.getElementById('jform_recurrence_end_mode');
     if (mode) {

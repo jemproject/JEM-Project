@@ -194,8 +194,22 @@ namespace {
             ]) === '';
         }
 
+        public static function getEventTimeZoneName($event): string
+        {
+            return $event['timezone'] ?? 'UTC';
+        }
+
         public static function isEventRegistrationOpen($event): bool
         {
+            if (isset($event->testNow)) {
+                return JemRegistrationAccessPolicy::registrationWindowState(
+                    (int) $event->registra,
+                    strtotime($event->dates . ' 17:00:00 UTC'),
+                    strtotime($event->registra_from . ' UTC'),
+                    strtotime($event->registra_until . ' UTC'),
+                    $event->testNow
+                ) === 'open';
+            }
             return !empty($event->registration_open);
         }
 

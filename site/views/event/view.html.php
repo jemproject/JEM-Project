@@ -342,6 +342,29 @@ class JemViewEvent extends JemView
         $this->registrationStatusMessage = JemRegistrationAccessPolicy::eventStatusMessage($item);
         $this->registrationWindowState   = JemHelper::getEventRegistrationWindowState($item, $timeNow);
         $this->unregistrationWindowState = JemHelper::getEventUnregistrationWindowState($item, $timeNow);
+        $anchor = JemSeriesPeriod::anchor(Factory::getContainer()->get('DatabaseDriver'), $item);
+        if ($anchor && ($item->pricing_mode ?? 'classic') === 'classic') {
+            $seriesOpen = JemSeriesPeriod::acceptsSeries($item, $anchor, $timeNow);
+            $this->seriesRegistrationClosed = !$seriesOpen;
+            $this->seriesCancellationClosed = (int) $anchor->unregistra !== 1
+                && !JemHelper::isEventUnregistrationOpen($anchor, $timeNow);
+            $this->seriesOnlyNow = $seriesOpen && $this->registrationWindowState === 'not_started';
+            if ($this->seriesOnlyNow || (empty($item->singlebooking) && (int) $anchor->registra === 2)) {
+                $this->registrationWindowState = $seriesOpen ? 'open' : 'closed';
+                $this->dateRegistationFrom = JemHelper::getUtcTimestamp($anchor->registra_from ?? '');
+                $this->dateRegistationUntil = JemHelper::getUtcTimestamp($anchor->registra_until ?? '');
+                $start = JemHelper::getEventStartTimestamp($anchor);
+                if ($start && (!$this->dateRegistationUntil || $this->dateRegistationUntil > $start)) {
+                    $this->dateRegistationUntil = $start;
+                }
+            }
+            if (empty($item->singlebooking) && (int) $anchor->unregistra === 2) {
+                $this->dateUnregistationUntil = JemHelper::getEventUnregistrationDeadline($anchor);
+            }
+            if (empty($item->singlebooking) && $this->seriesCancellationClosed) {
+                $this->unregistrationWindowState = 'closed';
+            }
+        }
         $ageAccessState = (string) ($item->age_access_state ?? JemAgeAccess::UNRESTRICTED);
         $this->ageRegistrationMessage = '';
         if ($userId > 0 && $ageAccessState === JemAgeAccess::UNKNOWN) {
@@ -436,7 +459,7 @@ class JemViewEvent extends JemView
             Text::script($key);
         }
 
-        if ($formhandler === 2 && $this->showRegForm && !$this->print && $item->params->get('guest_booking', 0)) {
+        if ($formhandler === 2 && $this->showRegForm && !$this->print && empty($this->seriesOnlyNow) && $item->params->get('guest_booking', 0)) {
             require_once JPATH_COMPONENT_SITE . '/classes/guestbooking.class.php';
             $service = new JemGuestBooking(Factory::getContainer()->get('DatabaseDriver'));
             try {

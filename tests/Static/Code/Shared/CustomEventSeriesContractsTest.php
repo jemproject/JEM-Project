@@ -80,7 +80,7 @@ final class CustomEventSeriesContractsTest extends TestCase
         self::assertStringContainsString('createCustomEventSeries($savedId, $completeCustomSchedule, $cats, $backend, false)', $model);
         self::assertStringContainsString('if ($saved && $customSeriesCreate)', $model);
         self::assertStringNotContainsString('if ($saved && $new)', $model);
-        self::assertStringContainsString('synchroniseCustomSeriesSchedule($existingSeriesId, $savedId, $completeCustomSchedule, $cats, $backend, false)', $model);
+        self::assertStringContainsString('synchroniseCustomSeriesSchedule($existingSeriesId, $savedId, $completeCustomSchedule, $cats, $backend, false, $seriesSourceBefore)', $model);
         self::assertStringContainsString('getCustomSeriesSchedule((int) $item->series_id, (int) $item->id)', $model);
         self::assertStringContainsString('$seriesDb->transactionCommit();', $model);
         self::assertStringContainsString('$seriesDb->transactionRollback();', $model);

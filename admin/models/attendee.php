@@ -711,6 +711,7 @@ class JemModelAttendee extends BaseDatabaseModel
             // Get event
             $query = $db->getQuery(true);
             $query->select(array('id','published','publish_up','publish_down','event_status','maxplaces','waitinglist','recurrence_first_id','recurrence_type','series_id','series_order','seriesbooking','singlebooking'));
+            $query->select(['dates', 'times', 'start_utc', 'timezone_mode', 'timezone', 'locid', 'registra', 'registra_from', 'registra_until', 'attribs']);
             $query->from('#__jem_events');
             $query->where('id= '.$db->quote($eventid));
 
@@ -721,6 +722,17 @@ class JemModelAttendee extends BaseDatabaseModel
             if ($booking && ($message = JemRegistrationAccessPolicy::reservationEventMessage($event)) !== '') {
                 $this->setError(Text::_($message));
                 return false;
+            }
+
+            require_once JPATH_SITE . '/components/com_jem/classes/seriesperiod.class.php';
+            $anchor = null;
+            if ($booking && (int) $event->registra === 2 && JemSeriesPeriod::mode((array) $event) === 'relative') {
+                $whole = !empty($event->seriesbooking) && !empty($data['seriesbooking']) && empty($data['singlebooking']);
+                $anchor = $whole ? JemSeriesPeriod::anchor($db, $event) : null;
+                if (!JemHelper::isEventRegistrationOpen($anchor ?? $event)) {
+                    $this->setError(Text::_('COM_JEM_EVENT_REGISTRATION_CLOSED'));
+                    return false;
+                }
             }
 
             // If recurrence event, save series event
@@ -741,6 +753,7 @@ class JemModelAttendee extends BaseDatabaseModel
                     // Get the all recurrence events of serie from now
                     $query = $db->getQuery(true);
                     $query->select(array('id','published','publish_up','publish_down','event_status','recurrence_first_id','series_id','series_order','maxplaces','waitinglist','recurrence_type','seriesbooking','singlebooking'));
+                    $query->select(['dates', 'times', 'start_utc', 'timezone_mode', 'timezone', 'locid', 'registra', 'registra_from', 'registra_until', 'attribs']);
                     $query->from('#__jem_events as a');
                     if (!empty($event->series_id)) {
                         $query->where('a.series_id = ' . (int) $event->series_id);
@@ -766,6 +779,11 @@ class JemModelAttendee extends BaseDatabaseModel
 
                 if ($booking && JemRegistrationAccessPolicy::reservationEventMessage($e) !== '') {
                     continue;
+                }
+
+                if ($anchor && !JemSeriesPeriod::acceptsSeries($e, $anchor, $nowTimestamp)) {
+                    $this->setError(Text::_('COM_JEM_EVENT_REGISTRATION_CLOSED'));
+                    return false;
                 }
 
                 // Check if user is registered to each series event

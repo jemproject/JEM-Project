@@ -28,6 +28,8 @@ namespace {
     /** Render either real event registration layout for a first-time participant. */
     final class SeriesBookingTemplateView
     {
+        public bool $seriesOnlyNow = false;
+        public bool $seriesRegistrationClosed = false;
         public bool $showRegForm = true;
         public bool $print = false;
         public bool $allowRegistration = true;

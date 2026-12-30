@@ -52,5 +52,22 @@ final class SeriesBookingTemplateTest extends TestCase
         self::assertSame($series && $single === 1, str_contains($html, 'id="jem_registration_series_1"'));
         self::assertSame($series && $single === 0, str_contains($html, 'COM_JEM_I_WILL_GO_SERIES_3'));
         self::assertStringContainsString('value="event.userregister"', $html);
+
+        if ($series && $single && !$full) {
+            $view->seriesOnlyNow = true;
+            $early = $view->render($layout);
+            self::assertStringContainsString('COM_JEM_SERIES_PERIOD_ONLY', $early);
+            self::assertStringContainsString('name="reg_check_series" value="1"', $early);
+            self::assertStringContainsString('name="series_revision" value="preview"', $early);
+            self::assertStringNotContainsString('id="jem_registration_series_1"', $early);
+
+            $view->seriesOnlyNow = false;
+            $view->seriesRegistrationClosed = true;
+            $late = $view->render($layout);
+            self::assertStringContainsString('COM_JEM_SERIES_PERIOD_CLOSED', $late);
+            self::assertStringNotContainsString('name="reg_check_series"', $late);
+            self::assertStringNotContainsString('name="series_revision"', $late);
+            self::assertStringContainsString('value="event.userregister"', $late);
+        }
     }
 }

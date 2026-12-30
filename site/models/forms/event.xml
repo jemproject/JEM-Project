@@ -668,6 +668,12 @@
         <field name="recurrence_exclusions" type="recurrenceexclusions" multiple="true" filter="array"
             label="COM_JEM_RECURRENCE_EXCLUDE_LABEL" description="COM_JEM_RECURRENCE_EXCLUDE_DESC"
             class="form-select" showon="recurrence_type:1,2,3,4,5,6" />
+        <field name="series_period" type="list" label="COM_JEM_SERIES_PERIOD"
+            class="form-select" default="" filter="string" validate="options">
+            <option value="">COM_JEM_SERIES_PERIOD_CHOOSE</option>
+            <option value="shared">COM_JEM_SERIES_PERIOD_SHARED</option>
+            <option value="relative">COM_JEM_SERIES_PERIOD_RELATIVE</option>
+        </field>
         <field name="recurrence_end_mode" type="list" label="COM_JEM_RECURRENCE_END_MODE"
             class="form-select" default="date" filter="string" validate="options">
             <option value="date">COM_JEM_RECURRENCE_END_DATE</option>

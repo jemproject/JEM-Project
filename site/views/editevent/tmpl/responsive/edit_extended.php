@@ -23,6 +23,14 @@ use Joomla\CMS\Date\Date;
         <dd><?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/series_inheritance.php'; ?></dd>
         <dt><?php echo $this->form->getLabel('recurrence_type'); ?></dt>
         <dd><?php echo $this->form->getInput('recurrence_type', null, $this->item->recurrence_type); ?></dd>
+        <?php if (empty($this->item->recurrence_first_id) && empty($this->item->recurr_bak->recurrence_first_id)
+            && (empty($this->item->series_id) || !empty($this->item->custom_series_is_root))) : ?>
+            <dd id="jem-series-period" hidden>
+                <?php echo $this->form->getLabel('series_period'); ?>
+                <?php echo $this->form->getInput('series_period'); ?>
+                <small class="form-text d-block"><?php echo Text::_('COM_JEM_SERIES_PERIOD_DESC'); ?></small>
+            </dd>
+        <?php endif; ?>
         <dt> </dt>
         <dd id="recurrence_output"></dd>
         <dt> </dt>

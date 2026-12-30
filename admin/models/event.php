@@ -25,6 +25,7 @@ use Joomla\CMS\Language\LanguageFactoryInterface;
 
 require_once __DIR__ . '/admin.php';
 require_once JPATH_SITE . '/components/com_jem/classes/registrationaccesspolicy.class.php';
+require_once JPATH_SITE . '/components/com_jem/classes/seriesperiod.class.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_jem/helpers/helper.php';
 require_once JPATH_SITE . '/components/com_jem/classes/customfields.class.php';
 require_once JPATH_SITE . '/components/com_jem/classes/categorycustomfields.class.php';
@@ -358,6 +359,7 @@ class JemModelEvent extends JemModelAdmin
             $item->registration_intro = $item->attribs['registration_intro'] ?? '';
             $item->recurrence_exclusions = JemRecurrenceExclusions::fromAttribs($item->attribs);
             JemRecurrenceCount::bindEditor($item);
+            $item->series_period = JemSeriesPeriod::editorValue($item);
             $item->registration_footer = $item->attribs['registration_footer'] ?? '';
             try {
                 require_once JPATH_SITE . '/components/com_jem/factory.php';
@@ -1854,6 +1856,13 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             return false;
         }
 
+        // A reduced editor may omit the period fields. It must not clear existing deadlines.
+        foreach (JemSeriesPeriod::FIELDS as $boundary) {
+            if (!array_key_exists($boundary, $data) && isset($seriesSourceBefore[$boundary])) {
+                $data[$boundary] = $seriesSourceBefore[$boundary];
+            }
+        }
+
         // set to null if registration is empty
         if (empty($data['registra_from'])) {
             $data['registra_from'] = null;
@@ -1893,6 +1902,18 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 $isInitialEvent = false;
                 $data['recurrence_first_id'] = $storedRecurrence->recurrence_first_id;
             }
+        }
+
+        try {
+            JemSeriesPeriod::prepare(
+                $data,
+                $task === 'save2copy' ? [] : $seriesSourceBefore,
+                $customSeriesRequested,
+                $usesOccurrenceTimes && !$recurrencePlan['required']
+            );
+        } catch (InvalidArgumentException $exception) {
+            $this->setError($exception->getMessage());
+            return false;
         }
 
         if (!$backend && (int) $jemsettings->regallowinvitation === 1
@@ -2195,6 +2216,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                             $event['recurrence_limit'] = $data['recurrence_limit'];
                         }
                         $event = JemSeriesInheritance::mergePresentation($event, $presentation);
+                        JemSeriesPeriod::inherit($event, $data + $rootBefore, $rootBefore, $occurrence->getProperties());
                         if (isset($data['event_links'])) {
                             $event['event_links'] = $data['event_links'];
                         }
@@ -2317,7 +2339,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             if ($saved && $customSeriesCreate) {
                 $saved = $this->createCustomEventSeries($savedId, $completeCustomSchedule, $cats, $backend, false);
             } elseif ($saved && $existingSeriesId > 0 && $customSeriesScope !== 'occurrence') {
-                $saved = $this->synchroniseCustomSeriesSchedule($existingSeriesId, $savedId, $completeCustomSchedule, $cats, $backend, false);
+                $saved = $this->synchroniseCustomSeriesSchedule($existingSeriesId, $savedId, $completeCustomSchedule, $cats, $backend, false, $seriesSourceBefore);
                 if ($saved && $customSeriesScope === 'all') {
                     $saved = $this->propagateCustomSeriesFields($existingSeriesId, $savedId, $data, $cats, $backend, $seriesSourceBefore);
                 }
@@ -2682,6 +2704,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 $copyData['attribs'] = (string) $copyAttribs;
                 $copyData['series_order'] = $index + 2;
                 $this->applyCustomScheduleRow($copyData, $row);
+                JemSeriesPeriod::inherit($copyData, $source);
                 if (!$this->normaliseEventDates($copyData)) {
                     throw new RuntimeException($this->getError());
                 }
@@ -2714,7 +2737,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         }
     }
 
-    protected function synchroniseCustomSeriesSchedule($seriesId, $sourceEventId, array $schedule, $categories, $backend, $manageTransaction = true)
+    protected function synchroniseCustomSeriesSchedule($seriesId, $sourceEventId, array $schedule, $categories, $backend, $manageTransaction = true, array $previousRoot = [])
     {
         $seriesId = (int) $seriesId;
         $sourceEventId = (int) $sourceEventId;
@@ -2778,6 +2801,9 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
                 if ($eventId === $sourceEventId || $policy['inherit']) {
                     $ownTimes = array_intersect_key($eventData, array_flip(['times', 'endtimes']));
                     $this->applyCustomScheduleRow($eventData, $row);
+                    if ($eventId !== $sourceEventId) {
+                        JemSeriesPeriod::inherit($eventData, $sourceData, $previousRoot, $eventId ? $event->getProperties() : []);
+                    }
                     if ($eventId !== $sourceEventId && in_array('times', $policy['overrides'], true)) {
                         $eventData = array_replace($eventData, $ownTimes);
                     }
@@ -2823,7 +2849,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             'custom1', 'custom2', 'custom3', 'custom4', 'custom5', 'custom6', 'custom7',
             'custom8', 'custom9', 'custom10'
         );
-        $shared = array_intersect_key($data, array_flip($allowed));
+        // The schedule step already resolved the three deadlines for each individual date.
+        $shared = array_intersect_key($data, array_flip(array_diff($allowed, JemSeriesPeriod::FIELDS)));
         $db = Factory::getContainer()->get('DatabaseDriver');
         $query = $db->getQuery(true)
             ->select($db->quoteName('id'))

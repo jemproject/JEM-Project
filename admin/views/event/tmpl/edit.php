@@ -851,6 +851,14 @@ $this->document->addStyleDeclaration('
                             <ul class="adminformlist">
                                 <li><?php require JPATH_SITE . '/components/com_jem/common/views/tmpl/series_inheritance.php'; ?></li>
                                 <li><div class="label-form"><?php echo $this->form->renderfield('recurrence_type', null, $recurr->recurrence_type); ?></div></li>
+                                <?php if (empty($this->item->recurrence_first_id) && empty($this->item->recurr_bak->recurrence_first_id)
+                                    && (empty($this->item->series_id) || !empty($this->item->custom_series_is_root))) : ?>
+                                    <li id="jem-series-period" hidden>
+                                        <?php echo $this->form->getLabel('series_period'); ?>
+                                        <?php echo $this->form->getInput('series_period'); ?>
+                                        <small class="form-text d-block"><?php echo Text::_('COM_JEM_SERIES_PERIOD_DESC'); ?></small>
+                                    </li>
+                                <?php endif; ?>
                                 <li id="recurrence_output" class="m-3">
                                     <?php if ($recurr->recurrence_number){ ?>
                                         <input type="hidden" name="recurrence_number" id="recurrence_number" value="<?php echo $recurr->recurrence_number;?>">

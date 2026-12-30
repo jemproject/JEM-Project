@@ -20,6 +20,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/filterinput.class.php';
 
 require_once dirname(__DIR__) . '/classes/registrationcancellation.class.php';
 require_once dirname(__DIR__) . '/classes/registrationcomment.class.php';
+require_once dirname(__DIR__) . '/classes/seriesperiod.class.php';
 /**
  * Event-Model
  */
@@ -1408,6 +1409,10 @@ class JemModelEvent extends ItemModel
     public function getSeriesBookingPreview($event, array $owned): array
     {
         try {
+            $anchor = JemSeriesPeriod::anchor($this->_db, $event);
+            if ($anchor && !JemSeriesPeriod::acceptsSeries($event, $anchor, time())) {
+                return $this->seriesBookingSummary([]);
+            }
             $events = $this->seriesBookingCandidates($event);
             if (count($events) > 1) {
                 $age = $suspended = 0;
@@ -1501,7 +1506,7 @@ class JemModelEvent extends ItemModel
                     'e.timezone_mode', 'e.timezone', 'e.start_utc', 'e.end_utc',
                     'e.registra', 'e.registra_from', 'e.registra_until',
                     'e.unregistra', 'e.unregistra_until', 'e.reginvitedonly',
-                    'e.recurrence_type', 'e.recurrence_first_id', 'e.series_id',
+                    'e.recurrence_type', 'e.recurrence_first_id', 'e.series_id', 'e.attribs',
                     'e.seriesbooking', 'e.singlebooking', 'e.minbookeduser', 'e.maxbookeduser',
                     'e.maxplaces', 'e.reservedplaces', 'e.waitinglist',
                     'e.capacity_mode', 'e.pricing_mode', 'e.venue_snapshot', 'v.timezone AS venue_timezone',
@@ -1812,7 +1817,7 @@ class JemModelEvent extends ItemModel
         // If event has 'seriesbooking' active and $checkseries is true then get all recurrence events of series from now (register or unregister)
         if($event->recurrence_type || !empty($event->series_id)){
 
-            if(($event->seriesbooking && !$event->singlebooking) || ($event->singlebooking && $checkseries)) {
+            if ($event->seriesbooking && (!$event->singlebooking || $checkseries)) {
                 $isSeriesBooking = true;
                 try {
                     if ($status === JemRegistrationTransition::ATTENDING) {
@@ -1880,6 +1885,14 @@ class JemModelEvent extends ItemModel
             return false;
         }
 
+        $now = time();
+        $anchor = $isSeriesBooking ? JemSeriesPeriod::anchor($this->_db, $event) : null;
+        if ($anchor && $isCancellation && (int) $anchor->unregistra !== 1
+            && !JemHelper::isEventUnregistrationOpen($anchor, $now)) {
+            $this->setError(Text::_('COM_JEM_ERROR_ANNULATION_NOT_ALLOWED'));
+            return false;
+        }
+
         // Validate every selected event before writing any series registration.
         // Cancellation skips absent rows so a partial series can be released
         // without creating forged "not attending" registrations.
@@ -1935,7 +1948,9 @@ class JemModelEvent extends ItemModel
                 $reg,
                 $status,
                 JemHelper::isEventPublishedNow($e),
-                JemHelper::isEventRegistrationOpen($e),
+                $anchor && $status === JemRegistrationTransition::ATTENDING
+                    ? JemSeriesPeriod::acceptsSeries($e, $anchor, $now)
+                    : JemHelper::isEventRegistrationOpen($e),
                 JemHelper::isEventUnregistrationOpen($e),
                 (string) ($e->age_access_state ?? JemAgeAccess::UNRESTRICTED)
             );

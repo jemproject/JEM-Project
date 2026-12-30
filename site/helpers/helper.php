@@ -3213,6 +3213,7 @@ class JemHelper
                     $recurrence_array = $db->loadAssocList();
 
                     require_once __DIR__ . '/../classes/recurrencecount.class.php';
+                    require_once __DIR__ . '/../classes/seriesperiod.class.php';
                     $publication = new JemSpecialDayPublication();
 
                     // If there are results we will be doing something with it
@@ -3357,6 +3358,9 @@ class JemHelper
                             $new_event->recurrence_counter = $recurrence_row['counter'] + 1;
                             $new_event->dates = $recurrence_row['dates'];
                             $new_event->enddates = $recurrence_row['enddates'];
+                            foreach (JemSeriesPeriod::periods($reference, $new_event->dates) as $field => $value) {
+                                $new_event->$field = $value;
+                            }
                             $new_event->_autocreate = true; // to tell table class this has to be stored AS IS (the underscore is important!)
 
                             $db->transactionStart(true);

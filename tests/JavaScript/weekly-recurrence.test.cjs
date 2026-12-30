@@ -117,3 +117,42 @@ test('interval remains selected when the recurrence UI is rebuilt', () => {
     assert.equal(e.fields.recurrence_number.value, '3');
     assert.equal(e.fields.recurrence_number_saved.value, '3');
 });
+
+test('period defaults depend on booking options and respect a saved or deliberate choice', () => {
+    const {fields, context} = editor();
+    const select = fields.jform_series_period = {
+        value: '', dataset: {}, classList: {toggle() {}}, setAttribute() {},
+        addEventListener(name, fn) { this.change = fn; }
+    };
+    fields['jem-series-period'] = {};
+    fields.jform_registra = {value: '2', addEventListener() {}};
+    fields.jform_singlebooking = {checked: false, addEventListener() {}};
+    fields.jform_seriesbooking = {checked: false, addEventListener() {}};
+    context.initSeriesPeriod();
+    assert.equal(select.value, 'relative');
+    fields.jform_seriesbooking.checked = true;
+    context.updateSeriesPeriod('2');
+    assert.equal(select.value, 'shared');
+    fields.jform_singlebooking.checked = true;
+    context.updateSeriesPeriod('7');
+    assert.equal(select.value, '');
+    assert.equal(select.required, true);
+    select.value = 'relative';
+    select.change();
+    fields.jform_singlebooking.checked = false;
+    context.updateSeriesPeriod('1');
+    assert.equal(select.value, 'relative');
+    context.updateSeriesPeriod('0');
+    assert.equal(select.disabled, true);
+    assert.equal(select.required, false);
+    select.value = 'shared';
+    fields.jform_seriesbooking.checked = false;
+    context.initSeriesPeriod();
+    assert.equal(select.value, 'shared');
+    fields.jform_registra.value = '1';
+    context.updateSeriesPeriod('2');
+    assert.equal(select.disabled, true);
+    fields.jform_unregistra = {value: '2'};
+    context.updateSeriesPeriod('2');
+    assert.equal(select.disabled, false);
+});
