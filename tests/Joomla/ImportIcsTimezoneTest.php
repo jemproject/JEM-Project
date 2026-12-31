@@ -14,6 +14,7 @@ final class ImportIcsTimezoneTest extends JoomlaTestCase
     protected function setUp(): void
     {
         self::bootJoomlaSite();
+        require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
         $app = Factory::getApplication();
         $app->loadIdentity(new \Joomla\CMS\User\User(0));
         $this->originalLogPath = (string) $app->get('log_path');
@@ -152,7 +153,6 @@ final class ImportIcsTimezoneTest extends JoomlaTestCase
 
     public function testOrdinaryEventRejectsNonexistentLocalTimeBeforeUtcConversion(): void
     {
-        require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
         require_once JPATH_ADMINISTRATOR . '/components/com_jem/tables/event.php';
         $db = Factory::getContainer()->get('DatabaseDriver');
         $event = new JemTableEvent($db);
