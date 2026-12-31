@@ -419,6 +419,10 @@ final class JemPricedRegistrationService
                 $conditions = json_decode((string) ($item->condition_snapshot ?? ''), true);
                 if (is_array($conditions)) {
                     $line['conditions'] = $conditions['conditions'] ?? $conditions;
+                    if ($logicalStatus === JemRegistrationTransition::ATTENDING && !empty($conditions['seat_ids'])) {
+                        // Only the final seating decision can turn these prior assignments into new ticket bindings.
+                        $line['previous_seat_ids'] = $conditions['seat_ids'];
+                    }
                 }
             }
 
@@ -496,6 +500,7 @@ final class JemPricedRegistrationService
             return (object) array(
                 'line_kind' => 'admission',
                 'event_price_id' => (int) $line['event_price_id'],
+                'previous_seat_ids' => $line['previous_seat_ids'] ?? [],
                 'capacity_pool_id' => $line['capacity_pool_id'] === null
                     ? null
                     : (int) $line['capacity_pool_id'],

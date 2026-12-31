@@ -287,6 +287,13 @@ final class JemRegistrationRelocation
                     throw new DomainException('COM_JEM_SEATING_INVALID_SELECTION');
                 }
                 $seatOptions['seatSelection'] = $selection;
+            } elseif ($quote !== null) {
+                // When an area shrinks, keep seats belonging to the requested tariffs first.
+                foreach ($quote['lines'] as $line) {
+                    foreach (array_slice($line['previous_seat_ids'] ?? [], 0, (int) $line['quantity']) as $id) {
+                        $seatOptions['preferredOwned'][$id] = true;
+                    }
+                }
             }
             $seatAreas = [];
             foreach ($allocations as $key => $quantity) {

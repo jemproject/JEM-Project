@@ -172,7 +172,7 @@ final class JemEventSeating
         }
         try {
             $chosen = JemSeatAllocation::choose($inventory, $quantities, $registrationId, $reserved,
-                $selection, !empty($options['seatRelocation']));
+                $selection, !empty($options['seatRelocation']), $options['preferredOwned'] ?? []);
         } catch (DomainException $error) {
             if ($error instanceof JemManualSeatSelectionRequired) {
                 throw new JemManualSeatSelectionRequired($error->area, $eventId);

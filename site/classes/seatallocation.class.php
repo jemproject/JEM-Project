@@ -67,6 +67,7 @@ final class JemSeatAllocation
      * @param bool $reserved Whether this reservation uses the organiser's reserved pool.
      * @param array|null $selection Explicit final seat IDs, or null for automatic assignment.
      * @param bool $allowMove Allow authorised explicit movement of retained places.
+     * @param array<int,bool> $preferredOwned Existing seat IDs to prioritise when reducing an area.
      * @return array Sorted IDs to assign; an exception leaves the caller's transaction unchanged.
      */
     public static function choose(
@@ -75,7 +76,8 @@ final class JemSeatAllocation
         int $registrationId,
         bool $reserved = false,
         ?array $selection = null,
-        bool $allowMove = false
+        bool $allowMove = false,
+        array $preferredOwned = []
     ): array {
         $wanted = [];
         foreach ($quantities as $area => $quantity) {
@@ -95,7 +97,7 @@ final class JemSeatAllocation
             }
             $positions[$id] = $position;
             if ($registrationId > 0 && (int) ($position['owner'] ?? 0) === $registrationId) {
-                $owned[$position['area']][] = $id;
+                $owned[$position['area']][$id] = $id;
             }
         }
         uasort($positions, static function (array $a, array $b): int {
@@ -122,7 +124,11 @@ final class JemSeatAllocation
             $manualArea = null;
             foreach ($wanted as $area => $quantity) {
                 // Stable identities survive plan labels and registration revisions.
-                foreach ($owned[$area] ?? [] as $id) {
+                $existing = $owned[$area] ?? [];
+                if ($preferredOwned && count($existing) > $quantity) {
+                    $existing = array_intersect_key($existing, $preferredOwned) + $existing;
+                }
+                foreach ($existing as $id) {
                     if ($quantity === 0) {
                         break;
                     }

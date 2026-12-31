@@ -5,6 +5,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Database\DatabaseFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
@@ -194,6 +195,153 @@ final class FrontendOrderTransactionTest extends TestCase
         self::assertSame([3 => 1, 2 => 3], JemSeatTariffs::mapping($items));
         self::assertSame([2 => 1], JemSeatTariffs::cancellation($items, [2]));
         self::assertSame('5.00', $items[1]->unit_gross);
+    }
+
+    /** A numbered order with an intentionally non-sequential price assignment. */
+    private function mixedSeatOrder(int $reduced = 1): array
+    {
+        $this->db->setQuery("UPDATE #__jem_config SET value='advanced' WHERE keyname='operating_profile'")->execute();
+        $event = $this->feeEvent(true);
+        $this->db->setQuery("UPDATE #__jem_event_prices SET name='Standard', amount=25 WHERE id=1")->execute();
+        $this->db->setQuery("UPDATE #__jem_event_prices SET name='Reduced', amount=18 WHERE id=3")->execute();
+        $this->db->setQuery('CREATE TEMPORARY TABLE #__jem_cats_event_relations (itemid INT, catid INT)')->execute();
+        $this->db->setQuery("ALTER TABLE #__users ADD name VARCHAR(120) DEFAULT 'Customer'")->execute();
+        $order = new JemFrontendOrder($this->db);
+        $prices = [1 => 1, 2 => 1, 3 => 1];
+        $prices[$reduced] = 3;
+        $review = $order->preview($event, $this->owner, [
+            'prices' => [1 => 2, 3 => 1], 'seats' => '[1,2,3]',
+            'seat_prices' => json_encode($prices, JSON_THROW_ON_ERROR),
+        ]);
+        $booking = $order->confirm($event, $this->owner, $review)->after;
+        self::assertSame('74.00', $booking->grand_total);
+        return [$event, $booking];
+    }
+
+    public static function attendeeEdits(): iterable
+    {
+        yield 'backend save' => [false, '', false];
+        yield 'backend notes only' => [false, 'Updated notes', false];
+        yield 'frontend organiser' => [true, 'Updated notes', false];
+        yield 'paid order' => [false, 'Paid at the desk', true];
+    }
+
+    /** Run the attendee models against isolated rows, with the same operator and buyer as the order. */
+    #[DataProvider('attendeeEdits')]
+    public function testAttendeeSaveKeepsSeatPricesAndCancellationValue(bool $frontend, string $comment, bool $paid): void
+    {
+        [$event, $booking] = $this->mixedSeatOrder();
+        require_once JEM_TEST_ROOT . '/tests/Support/recurrence_source_stream.php';
+        stream_wrapper_register('jemrecurrence', RecurrenceSourceStream::class);
+        define('JPATH_SITE', 'jemrecurrence://site');
+        define('JPATH_ADMINISTRATOR', JPATH_SITE . '/administrator');
+        require_once JEM_TEST_ROOT . '/site/models/editattendee.php';
+        $identity = new class {
+            public static function getUser(?int $id = null): object
+            {
+                return $id ? Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($id)
+                    : Factory::getApplication()->getIdentity();
+            }
+        };
+        class_alias($identity::class, 'JemFactory');
+        Factory::$application = new class ($this->actor) {
+            public function __construct(private object $actor)
+            {
+            }
+
+            public function getConfig(): Joomla\Registry\Registry
+            {
+                return Factory::$config;
+            }
+
+            public function getIdentity(): object
+            {
+                return $this->actor;
+            }
+
+            public function enqueueMessage($message, $type): void
+            {
+                throw new RuntimeException($message);
+            }
+        };
+        $desk = new JemTicketService($this->db);
+        $before = $desk->lookup($booking->reference, 7, $this->actor);
+        $references = array_column($before['seats'], 'reference', 'id');
+        self::assertCount(3, array_unique(array_filter($references)));
+        self::assertSame(['Reduced', 'Standard', 'Standard'], array_column($before['seats'], 'ticket_type'));
+        if ($paid) {
+            $desk->execute('payment', [
+                'reference' => $booking->reference, 'event_id' => 7, 'version' => $before['version'],
+                'operation' => JemRegistrationIdentity::generateOperationReference(),
+                'amount' => '74.00', 'currency' => 'EUR', 'method' => 'cash',
+            ], $this->actor);
+        }
+        $model = (new ReflectionClass($frontend ? JemModelEditattendee::class : JemModelAttendee::class))
+            ->newInstanceWithoutConstructor();
+        $model->setDatabase($this->db);
+        $model->setId((int) $booking->id);
+        $saved = $model->store([
+            'id' => $booking->id, 'event' => 7, 'uid' => 15, 'revision' => $booking->revision,
+            'status' => 1, 'places' => 3, 'comment' => $comment, 'admissions' => [1 => 2, 3 => 1],
+        ]);
+        self::assertIsObject($saved);
+        $ticket = $desk->lookup($booking->reference, 7, $this->actor);
+        self::assertSame('74.00', $ticket['total']);
+        self::assertSame($references, array_column($ticket['seats'], 'reference', 'id'));
+        $items = (new JemRegistrationService($this->db))->commercialItems((int) $saved->id, (int) $saved->revision);
+        $removed = JemSeatTariffs::cancellation($items, [1]);
+        $after = $this->reduceOrder($event, $saved, $removed, [2, 3])->after;
+        self::assertSame('54.00', $after->grand_total);
+        $remaining = $desk->lookup($booking->reference, 7, $this->actor);
+        unset($references[1]);
+        self::assertSame($references, array_column($remaining['seats'], 'reference', 'id'));
+        $balance = $remaining['payment'];
+        self::assertSame($paid ? 2000 : 0, $balance['refund']);
+        self::assertSame($paid ? 0 : 5400, $balance['due']);
+        self::assertSame(['Reduced', 'Standard', 'Standard'], array_column($ticket['seats'], 'ticket_type'));
+        self::assertSame(['18.00', '25.00', '25.00'], array_column($ticket['seats'], 'price'));
+        self::assertSame([2 => 1], $removed);
+        self::assertSame([2 => 1, 3 => 1], (new JemFrontendOrder($this->db))->existingOrder($event, $after)['seats']);
+    }
+
+    public static function seatChanges(): iterable
+    {
+        yield 'move a standard seat' => [1, [1 => 2, 3 => 1], '[1,2,4]', [1 => 3, 2 => 1, 4 => 1]];
+        yield 'move the reduced seat' => [1, [1 => 2, 3 => 1], '[2,3,4]', [2 => 1, 3 => 1, 4 => 3]];
+        yield 'remove one standard' => [1, [1 => 1, 3 => 1], '[1,2]', [1 => 3, 2 => 1]];
+        yield 'change counts on the same seats' => [1, [1 => 1, 3 => 2], '[1,2,3]', [1 => 3, 2 => 1, 3 => 3]];
+        yield 'automatic reduction with the last seat reduced' => [3, [1 => 1, 3 => 1], null, [1 => 1, 3 => 3]];
+        yield 'remove the reduced tariff' => [1, [1 => 2], null, [2 => 1, 3 => 1]];
+        yield 'move a standard to another area' => [1, [1 => 1, 2 => 1, 3 => 1], '[1,3,12]', [1 => 3, 3 => 1, 12 => 2]];
+        yield 'remove the first standard' => [2, [1 => 1, 3 => 1], '[2,3]', [2 => 3, 3 => 1]];
+    }
+
+    #[DataProvider('seatChanges')]
+    public function testRelocationKeepsRetainedSeatPrices(int $reduced, array $prices, ?string $seats, array $expected): void
+    {
+        [$event, $booking] = $this->mixedSeatOrder($reduced);
+        require_once JEM_TEST_ROOT . '/site/classes/registrationrelocation.class.php';
+        $service = new JemRegistrationRelocation($this->db);
+        $input = ['admissions' => $prices, 'seats' => $seats, 'reason' => 'Organiser review'];
+        $review = $service->preview((int) $booking->id, $input, $this->actor);
+        $result = $service->confirm((int) $booking->id, $input, $this->actor, $review['fingerprint'],
+            JemRegistrationIdentity::generateOperationReference());
+        $actual = (new JemFrontendOrder($this->db))->existingOrder($event, $result->after)['seats'];
+        ksort($actual);
+        self::assertSame($expected, $actual);
+        self::assertSame(array_keys($expected), $review['seating']['ids']);
+    }
+
+    public function testBuyerExtensionKeepsSeatPricesWithoutAReplacementMap(): void
+    {
+        [$event, $booking] = $this->mixedSeatOrder();
+        $order = new JemFrontendOrder($this->db);
+        $review = $order->preview($event, $this->owner, ['prices' => [1 => 3, 3 => 1], 'seats' => '[1,2,3,4]']);
+        $after = $order->confirm($event, $this->owner, $review)->after;
+        self::assertSame('101.00', $after->grand_total);
+        $seats = $order->existingOrder($event, $after)['seats'];
+        ksort($seats);
+        self::assertSame([1 => 3, 2 => 1, 3 => 1, 4 => 1], $seats);
     }
 
     /** @return void A forged tariff from a different area cannot be bound to the selected seat. */

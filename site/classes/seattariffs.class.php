@@ -73,10 +73,16 @@ final class JemSeatTariffs
         } else {
             foreach ($assigned as $offset => $_) {
                 $conditions = json_decode((string) ($lines[$offset]->condition_snapshot ?? ''), true) ?: [];
-                foreach ($conditions['seat_ids'] ?? [] as $id) {
+                // A revised quote may reduce a tariff. Filter out moved seats before limiting
+                // old assignments. A stored cancellation snapshot still requires an exact match.
+                $previous = $lines[$offset]->previous_seat_ids ?? [];
+                foreach ($conditions['seat_ids'] ?? $previous as $id) {
                     if (!isset($positions[$id])) { continue; }
                     if (isset($used[$id]) || $positions[$id]['area'] !== $areas[(int) $lines[$offset]->capacity_pool_id]) {
                         throw new InvalidArgumentException('COM_JEM_ORDER_SEAT_TARIFF_INVALID');
+                    }
+                    if (!isset($conditions['seat_ids']) && count($assigned[$offset]) >= (int) $lines[$offset]->quantity) {
+                        break;
                     }
                     $assigned[$offset][] = (int) $id; $used[(int) $id] = true;
                 }
@@ -106,6 +112,7 @@ final class JemSeatTariffs
                 }
             }
             $conditions['seat_ids'] = $ids;
+            unset($lines[$offset]->previous_seat_ids);
             $lines[$offset]->condition_snapshot = json_encode($conditions, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         }
         if (count($used) !== count($positions)) { throw new InvalidArgumentException('COM_JEM_ORDER_SEAT_TARIFF_INVALID'); }
