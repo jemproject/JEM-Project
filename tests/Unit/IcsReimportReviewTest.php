@@ -77,6 +77,95 @@ final class IcsReimportReviewTest extends TestCase
         self::assertFalse(JemImportIcsReview::preview($revised, $index)['records'][0]['_jem_ics_review']['eligible']);
     }
 
+    /** Values emitted by the ICS reader and the browser after saving without edits. */
+    public static function editorDescriptions(): iterable
+    {
+        yield 'paragraph' => ['Lunch', '<p>Lunch</p>'];
+        yield 'plain textarea' => ['Lunch\nWater', "Lunch<br />\r\nWater"];
+        yield 'TinyMCE breaks' => ['Lunch\n\nWater', '<p>Lunch<br><br>Water</p>'];
+        yield 'emphasis' => ['<b>Lunch</b><br><i>Water</i>', '<p><strong>Lunch</strong><br><em>Water</em></p>'];
+        yield 'two paragraphs' => ['<p>Lunch</p><p>Water</p>', "<p>Lunch</p>\r\n<p>Water</p>"];
+        yield 'list' => ['<ul><li>Lunch</li></ul>', "<ul>\r\n<li>Lunch</li>\r\n</ul>"];
+    }
+
+    /** Compare editor output without rewriting the description or weakening the preview lock. */
+    #[DataProvider('editorDescriptions')]
+    public function testEditorFormattingDoesNotBlockCalendarChanges(string $description, string $saved): void
+    {
+        $first = $this->preview($this->event("DTSTART:20270301T100000Z\nDESCRIPTION:$description"));
+        $stored = $this->stored($first)[0];
+        $before = JemImportIcsReview::fingerprint($stored);
+        $stored['introtext'] = $saved;
+        self::assertNotSame($before, JemImportIcsReview::fingerprint($stored));
+        $index = JemImportIcsReview::index([$stored]);
+        $same = JemImportIcsReview::preview($first, $index);
+        self::assertSame('unchanged', $same['records'][0]['_jem_ics_review']['action']);
+
+        $moved = $this->preview($this->event("DTSTART:20270301T130000Z\nSEQUENCE:1\nDESCRIPTION:$description"));
+        self::assertFalse(JemImportIcsReview::preview($moved, $index)['records'][0]['_jem_ics_review']['eligible']);
+        $move = JemImportIcsReview::preview($moved, $index, true)['records'][0]['_jem_ics_review'];
+        self::assertTrue($move['eligible']);
+        self::assertSame(['times' => ['10:00:00', '13:00:00']], $move['changes']);
+
+        $cancel = $this->preview($this->event("STATUS:CANCELLED\nSEQUENCE:2"));
+        $review = JemImportIcsReview::preview($cancel, $index, true)['records'][0]['_jem_ics_review'];
+        self::assertTrue($review['eligible']);
+        self::assertSame(['event_status' => ['scheduled', 'cancelled']], $review['changes']);
+    }
+
+    /** Changes to actual content, layout or attributes must still require manual review. */
+    public static function localDescriptions(): iterable
+    {
+        yield 'added word' => ['Lunch', '<p>Late lunch</p>'];
+        yield 'new emphasis' => ['Lunch', '<p><i>Lunch</i></p>'];
+        yield 'removed break' => ['Lunch\nWater', '<p>Lunch Water</p>'];
+        yield 'paragraph split' => ['Lunch Water', '<p>Lunch</p><p>Water</p>'];
+        yield 'non-breaking space' => ['Lunch Water', "<p>Lunch\u{a0}Water</p>"];
+        yield 'preformatted' => ['<pre>A  B</pre>', '<pre>A B</pre>'];
+        yield 'attribute' => ['<a title="A  B">Lunch</a>', '<a title="A B">Lunch</a>'];
+        yield 'inline style' => ['<p style="white-space:pre">A  B</p>', '<p style="white-space:pre">A B</p>'];
+    }
+
+    #[DataProvider('localDescriptions')]
+    public function testMeaningfulDescriptionChangesAreStillLocal(string $original, string $edited): void
+    {
+        $first = $this->preview($this->event('DTSTART:20270301T100000Z'));
+        $cancel = $this->preview($this->event("STATUS:CANCELLED\nSEQUENCE:1"))['records'][0];
+        foreach (['introtext', 'fulltext'] as $field) {
+            $stored = $this->stored($first)[0];
+            $stored[$field] = $original;
+            $metadata = JemImportIcsReview::metadata($stored['metadata']);
+            $metadata['jem_ics_import']['baseline'] = JemImportIcsReview::baseline($stored);
+            $stored['metadata'] = json_encode($metadata, JSON_THROW_ON_ERROR);
+            $stored[$field] = $edited;
+            $review = JemImportIcsReview::review($cancel, $stored);
+            self::assertSame('LOCAL', $review['reason'], $field);
+            self::assertFalse($review['eligible']);
+        }
+    }
+
+    /** Verify a pre-upgrade baseline exactly, even when a cancellation omits the description. */
+    public function testLegacyDescriptionRequiresProofOfOriginalValues(): void
+    {
+        $cancel = $this->preview($this->event("STATUS:CANCELLED\nSEQUENCE:1"))['records'][0];
+        foreach (['Lunch\nWater' => '<p>Lunch<br>Water</p>', 'Lunch   Water' => '<p>Lunch Water</p>'] as $source => $saved) {
+            $first = $this->preview($this->event("DTSTART:20270301T100000Z\nDESCRIPTION:$source"));
+            $stored = $this->stored($first)[0];
+            $metadata = JemImportIcsReview::metadata($stored['metadata']);
+            $metadata['jem_ics_import']['baseline'] = hash(
+                'sha256',
+                json_encode(JemImportIcsReview::values($stored), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
+            );
+            $stored['metadata'] = json_encode($metadata, JSON_THROW_ON_ERROR);
+            self::assertTrue(JemImportIcsReview::review($cancel, $stored)['eligible']);
+            $stored['introtext'] = $saved;
+            $moved = $this->preview($this->event("DTSTART:20270301T130000Z\nSEQUENCE:1\nDESCRIPTION:$source"));
+            self::assertTrue(JemImportIcsReview::review($moved['records'][0], $stored)['eligible']);
+            $review = JemImportIcsReview::review($cancel, $stored);
+            self::assertSame($source === 'Lunch\nWater' ? 'CANCELLATION' : 'LOCAL', $review['reason']);
+        }
+    }
+
     /** @return void UID-only cancellation is visible, never created, and matched only to known imports. */
     public function testCancellationWithoutDatesAndUnknownUid(): void
     {

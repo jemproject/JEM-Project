@@ -14,6 +14,7 @@ final class ImportIcsTimezoneTest extends JoomlaTestCase
     protected function setUp(): void
     {
         self::bootJoomlaSite();
+        require_once JPATH_SITE . '/components/com_jem/helpers/helper.php';
 
         $app = Factory::getApplication();
         $app->loadIdentity(new \Joomla\CMS\User\User(0));

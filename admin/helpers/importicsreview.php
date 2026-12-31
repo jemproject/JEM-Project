@@ -80,7 +80,110 @@ final class JemImportIcsReview
     /** @param array $event Managed field values. @return string Compact baseline, without duplicating descriptions in metadata. */
     public static function baseline(array $event): string
     {
-        return hash('sha256', json_encode(self::values($event), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        return self::hashValues(self::comparisonValues(self::values($event)));
+    }
+
+    private static function hashValues(array $values): string
+    {
+        return hash('sha256', json_encode($values, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
+
+    /** Keep the original HTML for storage, the review diff and the exact fingerprint used under the row lock. */
+    private static function comparisonValues(array $values): array
+    {
+        foreach (['introtext', 'fulltext'] as $field) {
+            $values[$field] = self::descriptionForComparison($values[$field]);
+        }
+
+        return $values;
+    }
+
+    /** Only normalise known editor transformations. Leave attributes and whitespace-sensitive markup alone. */
+    private static function descriptionForComparison(string $html): string
+    {
+        $html = str_replace(["\r\n", "\r"], "\n", $html);
+        $parts = preg_split('~(<[^<>]*>)~', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($parts === false) {
+            return $html;
+        }
+
+        $paragraphs = 0;
+        foreach ($parts as $i => $part) {
+            if ($i % 2 === 1) {
+                if (
+                    !preg_match('~^</?(?:p|br|b|i|em|strong|a|span|ol|ul|li|u|s)(?:\s+[^<>]*)?/?>$~iD', $part)
+                    || preg_match('~\sstyle\s*=~i', $part)
+                ) {
+                    return $html;
+                }
+                $parts[$i] = match (strtolower($part)) {
+                    '<strong>' => '<b>',
+                    '</strong>' => '</b>',
+                    '<em>' => '<i>',
+                    '</em>' => '</i>',
+                    '<br>', '<br/>', '<br />' => '<br />',
+                    default => $part,
+                };
+                if (preg_match('~^</?p(?:\s|>)~i', $part)) {
+                    $paragraphs++;
+                }
+                continue;
+            }
+
+            if (strpbrk($part, '<>') !== false) {
+                return $html;
+            }
+            $previous = $parts[$i - 1] ?? '';
+            if ($previous === '<br />' && str_starts_with($part, "\n")) {
+                // nl2br() retains the line ending that TinyMCE drops.
+                $part = substr($part, 1);
+            } elseif (
+                $part === "\n"
+                && preg_match('~^</?(?:ol|ul|li|p)>$~iD', $previous)
+                && preg_match('~^</?(?:ol|ul|li|p)(?:\s|>)~i', $parts[$i + 1] ?? '')
+            ) {
+                $part = '';
+            }
+            $parts[$i] = preg_replace('/[ \t]{2,}/', ' ', $part);
+        }
+
+        $text = implode('', $parts);
+        if ($paragraphs === 2 && str_starts_with($text, '<p>') && str_ends_with($text, '</p>')) {
+            return substr($text, 3, -4);
+        }
+
+        return $text;
+    }
+
+    /** Older imports hashed the exact HTML. Accept only a representation that verifies the entire stored baseline. */
+    private static function matchesBaseline(
+        string $baseline,
+        array $current,
+        array $comparable,
+        array $incoming,
+        array $changes
+    ): bool {
+        if (hash_equals($baseline, self::hashValues($comparable)) || hash_equals($baseline, self::hashValues($current))) {
+            return true;
+        }
+
+        // A cancellation can omit the description. Recover the old nl2br() spelling for plain text only.
+        $intro = $comparable['introtext'];
+        if (str_contains($intro, '<br />') && !str_contains(str_replace('<br />', '', $intro), '<')) {
+            $comparable['introtext'] = str_replace('<br />', "<br />\n", $intro);
+            if (hash_equals($baseline, self::hashValues($comparable))) {
+                return true;
+            }
+        }
+
+        // An equivalent feed description may retain the original spacing lost on save.
+        if (!isset($changes['introtext']) && !isset($changes['fulltext'])) {
+            $current['introtext'] = $incoming['introtext'];
+            $current['fulltext'] = $incoming['fulltext'];
+            return hash_equals($baseline, self::hashValues($current));
+        }
+
+        return false;
     }
 
     /**
@@ -163,8 +266,12 @@ final class JemImportIcsReview
         $previous = (array) ($oldMeta['jem_ics_import'] ?? []);
         $current = self::values($stored);
         $incoming = $cancelled ? array_replace($current, ['event_status' => 'cancelled']) : self::values(self::incoming($record));
+        $comparable = self::comparisonValues($current);
+        $proposed = $cancelled
+            ? array_replace($comparable, ['event_status' => 'cancelled'])
+            : self::comparisonValues($incoming);
         foreach ($incoming as $field => $value) {
-            if ($value !== $current[$field]) {
+            if ($proposed[$field] !== $comparable[$field]) {
                 $result['changes'][$field] = [$current[$field], $value];
             }
         }
@@ -178,7 +285,7 @@ final class JemImportIcsReview
             $result['reason'] = 'LEGACY';
         } elseif (!hash_equals($previous['source'], $next['source'])) {
             $result['reason'] = 'SOURCE';
-        } elseif (!hash_equals((string) $previous['baseline'], self::baseline($current))) {
+        } elseif (!self::matchesBaseline((string) $previous['baseline'], $current, $comparable, $incoming, $result['changes'])) {
             $result['reason'] = 'LOCAL';
         } elseif ([(int) ($next['sequence'] ?? 0), (string) ($next['stamp'] ?? '')]
             < [(int) ($previous['sequence'] ?? 0), (string) ($previous['stamp'] ?? '')]) {
