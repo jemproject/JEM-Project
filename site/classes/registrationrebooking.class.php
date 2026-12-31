@@ -47,12 +47,18 @@ final class JemRegistrationRebooking
         self::assertNoTicketActivity($db, $row);
     }
 
-    /** Reactivation cannot reuse a payment, pending refund or admission. */
+    /** A staff extension can leave a balance due even after a payment was recorded. */
+    public static function hasTicketActivity(object $db, object $row): bool
+    {
+        return in_array((string) ($row->payment_state ?? ''), ['paid', 'refund_pending'], true)
+            || (bool) $db->setQuery('SELECT id FROM #__jem_ticket_operations WHERE registration_reference='
+                . $db->quote((string) ($row->reference ?? '')) . ' LIMIT 1')->loadResult();
+    }
+
+    /** Rebooking and self-service extensions cannot reuse a payment, pending refund or admission. */
     public static function assertNoTicketActivity(object $db, ?object $row): void
     {
-        if ($row && (in_array((string) $row->payment_state, ['paid', 'refund_pending'], true)
-            || $db->setQuery('SELECT id FROM #__jem_ticket_operations WHERE registration_reference='
-                . $db->quote($row->reference) . ' LIMIT 1')->loadResult())) {
+        if ($row && self::hasTicketActivity($db, $row)) {
             throw new DomainException('COM_JEM_TK_SETTLEMENT_REVIEW');
         }
     }

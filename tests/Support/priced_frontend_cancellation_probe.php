@@ -209,17 +209,30 @@ try {
     class Analysis2489Route { public static function _($url): string { return (string) $url; } }
     class_alias(Analysis2489Route::class, 'Joomla\\CMS\\Router\\Route');
     Joomla\CMS\HTML\HTMLHelper::register('form.token', static fn(): string => '');
+    // A paid booking can have an outstanding balance again after a staff member adds a ticket.
+    $paidReference = JemRegistrationIdentity::generateRegistrationReference();
+    $payment = (object) [
+        'operation_reference' => JemRegistrationIdentity::generateOperationReference(),
+        'fingerprint' => str_repeat('0', 64), 'registration_id' => 101, 'registration_reference' => $paidReference,
+        'registration_revision' => 1, 'event_id' => 11, 'action' => 'payment', 'amount' => '36.00',
+        'currency' => 'EUR', 'allocations' => '{}', 'actor_user_id' => 99, 'occurred' => '2026-01-01 10:00:00',
+    ];
+    $db->insertObject('#__jem_ticket_operations', $payment);
     $ui = $htmlPages = [];
     foreach (['default_regform.php', 'responsive/default_regform.php'] as $layout) {
-        foreach (['priced_new', 'priced_existing', 'priced_waiting', 'priced_invited', 'priced_cancelled',
+        foreach (['priced_new', 'priced_existing', 'priced_paid', 'priced_refund_pending', 'priced_with_payment',
+            'priced_waiting', 'priced_invited', 'priced_cancelled', 'priced_cancelled_paid',
             'priced_closed', 'priced_areas', 'priced_series', 'priced_classic_event', 'unpriced_priced_event',
             'requested_no_answer', 'requested_no_answer_closed', 'classic_new', 'classic_existing'] as $case) {
             $view = new class {
                 public $showRegForm = true, $print = false, $item, $registereduser = null, $registers = [],
                     $registration = null, $isregistered = false, $allowRegistration = true, $allowAnnulation = true,
-                    $user, $jemsettings, $capacityRegistration, $root, $layout;
+                    $user, $jemsettings, $capacityRegistration, $root, $layout, $orderLoaded = false;
                 public function getModel($name): object { return new class { public function getListRecurrenceEventsbyId(...$args): array { return []; } }; }
                 public function loadTemplate($name): string {
+                    if ($name === 'order') {
+                        $this->orderLoaded = true;
+                    }
                     $base = $this->root . '/site/views/event/tmpl/';
                     $path = $base . (str_starts_with($this->layout, 'responsive/') ? 'responsive/' : '') . 'default_' . $name . '.php';
                     return $this->render(is_file($path) ? $path : $base . 'default_' . $name . '.php');
@@ -238,10 +251,23 @@ try {
             $view->jemsettings = (object) ['regallowcomments' => 1];
             $view->capacityRegistration = (object) ['enabled' => false, 'options' => []];
             if (!in_array($case, ['priced_new', 'classic_new', 'requested_no_answer', 'requested_no_answer_closed'], true)) {
-                $status = match ($case) { 'priced_waiting' => 2, 'priced_invited' => 0, 'priced_cancelled' => -1, default => 1 };
+                $status = match ($case) {
+                    'priced_waiting' => 2,
+                    'priced_invited' => 0,
+                    'priced_cancelled', 'priced_cancelled_paid' => -1,
+                    default => 1,
+                };
                 $view->registration = (object) ['id' => 101, 'status' => $status, 'places' => 4,
                     'pricing_mode' => in_array($case, ['unpriced_priced_event', 'classic_existing'], true) ? 'classic' : 'multiple',
                     'uid' => 0, 'comment' => '<script>bad()</script>'];
+                $view->registration->payment_state = match ($case) {
+                    'priced_paid' => 'paid',
+                    'priced_refund_pending', 'priced_cancelled_paid' => 'refund_pending',
+                    'priced_with_payment', 'priced_existing' => 'unpaid',
+                    default => null,
+                };
+                $view->registration->reference = $case === 'priced_with_payment'
+                    ? $paidReference : JemRegistrationIdentity::generateRegistrationReference();
                 $view->isregistered = $status;
                 $view->registers = [$view->registration];
                 $view->registereduser = 0;
@@ -270,6 +296,7 @@ try {
                 'script' => $count('//script'),
                 'series' => $count('//input[@name="reg_check_series"]'),
                 'notice' => str_contains($html, Text('COM_JEM_ORDER_EXISTING')),
+                'order' => $view->orderLoaded,
             ];
             $htmlPages[$key] = $html;
         }

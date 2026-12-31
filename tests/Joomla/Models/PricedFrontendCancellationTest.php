@@ -61,7 +61,8 @@ final class PricedFrontendCancellationTest extends TestCase
     public static function forms(): iterable
     {
         foreach (['default_regform.php', 'responsive/default_regform.php'] as $layout) {
-            foreach (['priced_new', 'priced_existing', 'priced_waiting', 'priced_invited', 'priced_cancelled',
+            foreach (['priced_new', 'priced_existing', 'priced_paid', 'priced_refund_pending', 'priced_with_payment',
+                'priced_waiting', 'priced_invited', 'priced_cancelled', 'priced_cancelled_paid',
                 'priced_closed', 'priced_areas', 'priced_series', 'priced_classic_event', 'unpriced_priced_event',
                 'requested_no_answer', 'requested_no_answer_closed', 'classic_new', 'classic_existing'] as $case) {
                 yield $layout . '/' . $case => [$layout, $case];
@@ -75,10 +76,12 @@ final class PricedFrontendCancellationTest extends TestCase
     {
         $form = self::report()['ui'][$layout . '/' . $case];
         $classic = str_starts_with($case, 'classic_');
-        $inactive = in_array($case, ['priced_new', 'priced_cancelled', 'priced_closed', 'requested_no_answer_closed'], true);
+        $inactive = in_array($case, ['priced_new', 'priced_cancelled', 'priced_cancelled_paid', 'priced_closed', 'requested_no_answer_closed'], true);
         self::assertSame($classic, $form['attend_enabled']);
-        // Existing bookings may now be extended; the obsolete blanket read-only notice is absent.
-        self::assertSame(in_array($case, ['priced_waiting', 'priced_invited'], true), $form['notice']);
+        $restricted = ['priced_waiting', 'priced_invited', 'priced_paid', 'priced_refund_pending', 'priced_with_payment'];
+        self::assertSame(in_array($case, $restricted, true), $form['notice']);
+        $noOrder = array_merge($restricted, ['priced_cancelled_paid', 'requested_no_answer_closed']);
+        self::assertSame(!$classic && !in_array($case, $noOrder, true), $form['order']);
         self::assertSame(!$inactive, $form['submit']);
         self::assertSame(!$inactive, $form['dialog']);
         self::assertSame(0, $form['script']);

@@ -244,11 +244,7 @@ final class JemFrontendOrder
         if (!$row || (int) $row->status === -1) {
             JemRegistrationRebooking::assertAllowed($this->db, (int) $event->id, $uid);
         }
-        if ($row && (in_array((string) ($row->payment_state ?? ''), ['paid', 'refund_pending'], true)
-            || $this->db->setQuery('SELECT id FROM #__jem_ticket_operations WHERE registration_reference='
-                . $this->db->quote($row->reference) . ' LIMIT 1')->loadResult())) {
-            throw new DomainException('COM_JEM_TK_SETTLEMENT_REVIEW');
-        }
+        JemRegistrationRebooking::assertNoTicketActivity($this->db, $row ?: null);
         return $row ?: null;
     }
 }

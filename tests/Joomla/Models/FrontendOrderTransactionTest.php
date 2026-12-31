@@ -934,8 +934,15 @@ final class FrontendOrderTransactionTest extends TestCase
                 'operation' => JemRegistrationIdentity::generateOperationReference(),
                 'amount' => '36.00', 'currency' => 'EUR', 'method' => 'cash',
             ], $this->actor);
-            $row = $this->db->setQuery("SELECT * FROM #__jem_register WHERE event=7")->loadObject();
         }
+
+        // Exercise the same projection as the buyer's cancellation review, including the payment state.
+        require_once JEM_TEST_ROOT . '/tests/Support/recurrence_source_stream.php';
+        stream_wrapper_register('jemrecurrence', RecurrenceSourceStream::class);
+        define('JPATH_SITE', 'jemrecurrence://site');
+        require_once JEM_TEST_ROOT . '/site/models/event.php';
+        $model = new JemModelEvent(['dbo' => $this->db], $this->createStub(Joomla\CMS\MVC\Factory\MVCFactoryInterface::class));
+        $row = $model->getUserRegistration(7, 15, true);
         $this->db->setQuery("UPDATE #__jem_events SET management_fee_refundable=1-management_fee_refundable")->execute();
         $partial = $this->reduceOrder($event, $row, [2 => 1], [])->after;
         $retain = $paid && !$refundable;

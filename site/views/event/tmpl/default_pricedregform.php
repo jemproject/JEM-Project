@@ -6,6 +6,7 @@
  */
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -24,11 +25,16 @@ $canRebook = !$registration || ($status === -1 && empty($registration->invitatio
 $maximum = (int) $this->item->maxbookeduser;
 $atMaximum = $hasReservation && $maximum > 0 && $places >= $maximum;
 $canExtend = empty($this->waitingListPriority) && $status === 1 && empty($registration->waiting) && empty($registration->invitation_key)
-    && !$atMaximum && !in_array((string) ($registration->payment_state ?? ''), ['paid', 'refund_pending'], true);
+    && !$atMaximum;
+$showOrder = ($canRebook || $canExtend) && $this->allowRegistration;
+if ($showOrder && $registration) {
+    require_once JPATH_SITE . '/components/com_jem/classes/registrationrebooking.class.php';
+    $showOrder = !JemRegistrationRebooking::hasTicketActivity(Factory::getContainer()->get('DatabaseDriver'), $registration);
+}
 
 $canDecline = !$registration && !empty($this->item->requestanswer) && $this->allowRegistration;
 ?>
-<?php if (($canRebook || $canExtend) && $this->allowRegistration) : ?>
+<?php if ($showOrder) : ?>
     <?php if (!empty($this->item->seriesbooking) && empty($this->item->singlebooking)) : ?>
         <p class="alert alert-info"><?php echo Text::_('COM_JEM_ORDER_SERIES_REQUIRED'); ?></p>
     <?php else : ?>
