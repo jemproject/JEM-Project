@@ -3314,28 +3314,17 @@ class JemHelper
                         }
                         $recurrence_row = $nextRecurrence;
 
-                        switch ($recurrence_row["recurrence_type"]) {
-                            case 1:
-                                $anticipation    = $jemsettings->recurrence_anticipation_day;
-                                break;
-                            case 2:
-                                $anticipation    = $jemsettings->recurrence_anticipation_week;
-                                break;
-                            case 3:
-                                $anticipation    = $jemsettings->recurrence_anticipation_month;
-                                break;
-                            case 4:
-                                $anticipation    = $jemsettings->recurrence_anticipation_week;
-                                break;
-                            case 5:
-                                $anticipation    = $jemsettings->recurrence_anticipation_year;
-                                break;
-                            case 6:
-                                $anticipation    = $jemsettings->recurrence_anticipation_lastday;
-                                break;
-                            default:
-                                $anticipation    = $jemsettings->recurrence_anticipation_day;
-                                break;
+                        $anticipation = JemRecurrenceCount::anticipation((int) $recurrence_row['recurrence_type'], $jemsettings);
+                        $roomContext = null;
+                        if ($recurrenceRoot === 0 && !empty($reference['locid'])) {
+                            require_once JPATH_ADMINISTRATOR . '/components/com_jem/classes/eventpricingcapacity.class.php';
+                            require_once JPATH_ADMINISTRATOR . '/components/com_jem/classes/spaceavailability.class.php';
+                            try {
+                                $roomContext = JemEventPricingCapacityService::storedRoomContext($reference);
+                            } catch (Throwable $error) {
+                                self::addLogEntry('Cannot load rooms for series ' . (int) $ref_event->id, __METHOD__, Log::ERROR);
+                                continue;
+                            }
                         }
 
                         // add events as long as we are under the interval and under the limit, if specified.
@@ -3383,6 +3372,12 @@ class JemHelper
 
                             $db->transactionStart(true);
                             try {
+                                $availability = null;
+                                if ($recurrenceRoot === 0 && !empty($reference['locid'])) {
+                                    // Scheduled maintenance has no editor save to validate or copy the rooms.
+                                    $availability = JemVenueOccupancy::review([$new_event->getProperties()], $roomContext, true);
+                                    JemVenueOccupancy::enforce($availability);
+                                }
                                 $storedOccurrence = $new_event->store();
                                 if (!$storedOccurrence && $recurrenceRoot > 0) {
                                     throw new RuntimeException($new_event->getError() ?: Text::_('COM_JEM_RECURRENCE_CHANGE_FAILED'));
@@ -3407,6 +3402,13 @@ class JemHelper
                                     if (!self::copyEventLinks((int) $ref_event->id, (int) $new_event->id)) {
                                         throw new RuntimeException('Error saving links for new recurrence');
                                     }
+                                    if ($availability !== null) {
+                                        if ($roomContext['physical_active']) {
+                                            JemEventPricingCapacityService::saveChildren((int) $new_event->id, $roomContext, false);
+                                        }
+                                        JemEventPricingCapacityService::assertProgrammeAllocation((int) $new_event->id);
+                                        JemSpaceAvailabilityService::saveOverrides((int) $new_event->id, $availability['audit']);
+                                    }
                                     if ($target) {
                                         JemRecurrenceCount::advance($db, $rootRecord, $recurrence_row);
                                     }
@@ -3422,11 +3424,18 @@ class JemHelper
                                 if ($recurrenceRoot > 0) {
                                     throw $error;
                                 }
+                                if ($error instanceof JemOccupancyConflict) {
+                                    self::reportRoomConflict((int) $ref_event->id, $recurrence_row['dates'], $error->getMessage(), $forced);
+                                    break;
+                                }
                                 self::addLogEntry('Could not create occurrence for event ' . (int) $ref_event->id
                                     . ': ' . get_class($error), __METHOD__, Log::ERROR);
                                 break;
                             }
 
+                            if ($storedOccurrence && ($availability['status'] ?? '') === 'warn') {
+                                self::reportRoomConflict((int) $ref_event->id, $recurrence_row['dates'], $availability['message'], $forced);
+                            }
                             if ($target && (!$storedOccurrence || (int) $recurrence_row['counter'] + 1 >= $target)) {
                                 break;
                             }
@@ -3478,6 +3487,15 @@ class JemHelper
             }
 
             JemHelper::addLogEntry('finished.', __METHOD__);
+        }
+    }
+
+    /** Do not show the maintenance report to a frontend visitor triggering daily cleanup. */
+    private static function reportRoomConflict(int $id, string $date, string $message, int $forced): void
+    {
+        self::addLogEntry('Series #' . $id . ' on ' . $date . ': ' . $message, __METHOD__, Log::WARNING);
+        if ($forced && Factory::getApplication()->isClient('administrator')) {
+            Factory::getApplication()->enqueueMessage('#' . $id . ' — ' . $message, 'warning');
         }
     }
 

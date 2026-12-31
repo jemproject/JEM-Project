@@ -130,6 +130,9 @@ class JemConfig
             $data->oldevent = '2';
         }
 
+        // Existing installations do not have this key until Settings is saved.
+        $data->allow_event_overlap = (int) (($data->allow_event_overlap ?? '0') === '1');
+
         // The cashier identity selector is stored as JSON like other multi-value settings.
         $identityFields = $data->desk_identity_fields ?? [];
         if (is_string($identityFields)) {

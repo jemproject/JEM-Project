@@ -14,6 +14,7 @@ use Joomla\CMS\Language\Text;
     <fieldset class="options-form">
         <legend><?php echo Text::_( 'COM_JEM_EVENT_HANDLING' ); ?></legend>
         <ul class="adminformlist">
+            <li><div class="label-form"><?php echo $this->form->renderField('allow_event_overlap'); ?></div></li>
             <li><div class="label-form"><?php echo $this->form->renderfield('oldevent'); ?></div></li>
             <li><div class="label-form"><?php echo $this->form->renderfield('minus'); ?></div></li>
         </ul>

@@ -116,7 +116,48 @@ final class JemRecurrenceCount
         return self::walk($event, $rules, 0, $through, $onSkip) !== '';
     }
 
-    private static function walk(array $event, array $rules, int $target, ?string $through, ?callable $onSkip): string
+    /** Project accepted sessions, including those beyond the current generation window. */
+    public static function sessions(array $event, array $rules): array
+    {
+        $type = (int) ($event['recurrence_type'] ?? 0);
+        if ($type < 1 || $type > 6 || !empty($event['recurrence_first_id'])) {
+            return [$event];
+        }
+        $target = self::target($event);
+        $through = null;
+        if (!$target) {
+            $through = $event['recurrence_limit_date'] ?? '';
+            if (!$through || $through === '0000-00-00') {
+                $months = self::anticipation($type, JemHelper::config());
+                $through = (new DateTimeImmutable('now +' . $months . ' month'))->format('Y-m-d');
+            }
+        }
+        $rows = [$event];
+        $last = self::walk($event, $rules, $target, $through, null, static function (array $next) use (&$rows): void {
+            $next['id'] = 0;
+            $rows[] = $next;
+        });
+        if ($last === '') {
+            throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_COUNT_RULE'));
+        }
+
+        return $rows;
+    }
+
+    public static function anticipation(int $type, object $settings): int
+    {
+        $field = [1 => 'day', 2 => 'week', 3 => 'month', 4 => 'week', 5 => 'year', 6 => 'lastday'][$type] ?? 'day';
+        return max(0, (int) ($settings->{'recurrence_anticipation_' . $field} ?? 0));
+    }
+
+    private static function walk(
+        array $event,
+        array $rules,
+        int $target,
+        ?string $through,
+        ?callable $onSkip,
+        ?callable $onSession = null
+    ): string
     {
         $start = (string) ($event['dates'] ?? '');
         $interval = (int) ($event['recurrence_number'] ?? 0);
@@ -136,13 +177,14 @@ final class JemRecurrenceCount
         $publication = new JemSpecialDayPublication();
         $published = (int) ($event['published'] ?? 1) !== 0;
         $event['published'] = (int) $published;
-        if ($through !== null && !$rules && (!$published || !$publication->hasClosures())) {
+        if ($onSession === null && $through !== null && !$rules && (!$published || !$publication->hasClosures())) {
             return $start;
         }
         $event['counter'] = 0;
         if ($target) {
             self::resume($event, $event);
         }
+        $detached = (array) (new Registry($event['attribs'] ?? []))->get('series_detached_dates', []);
         $total = 1 + $event['counter'];
         for ($attempt = 0; $attempt < self::MAX_CANDIDATES && (!$target || $total < $target); ++$attempt) {
             $next = JemHelper::calculate_recurrence($event);
@@ -153,8 +195,14 @@ final class JemRecurrenceCount
                 return $event['dates'];
             }
             $event = $next;
+            if (in_array($event['dates'], $detached, true)) {
+                continue;
+            }
             if (!self::excluded($event, $rules, $published, $publication, $conflict)) {
                 ++$total;
+                if ($onSession !== null) {
+                    $onSession($event);
+                }
             } elseif ($onSkip !== null) {
                 $onSkip($event['dates'], $conflict);
             }

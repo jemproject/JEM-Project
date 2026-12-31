@@ -271,6 +271,42 @@ final class SpecialDayRecurrenceJoomlaTest extends JoomlaTestCase
         self::assertSame(array_slice($expected, 0, 4), $this->generate());
     }
 
+    public function testBothEditorsCheckOccupancyBeforeSavingAndRespectRealClosures(): void
+    {
+        require_once JEM_TEST_ROOT . '/site/models/editevent.php';
+        $settings = JemHelper::config();
+        $settings->showfroregistra = 2;
+        $settings->allow_event_overlap = 0;
+        $this->db->setQuery('CREATE TEMPORARY TABLE #__jem_event_space_layouts (event_id INT, venue_space_id INT)')->execute();
+        $this->db->setQuery("UPDATE #__jem_events SET locid=8, registra=0, reservedplaces=0, dates='$this->year-03-17',
+            start_utc='$this->year-03-16 00:00:00', end_utc='$this->year-03-19 00:00:00' WHERE id=10")->execute();
+        $post = Factory::getApplication()->input->post;
+        $post->set('recurrence_number', 1);
+        $data = ['locid' => 8, 'dates' => $this->year . '-03-10', 'recurrence_type' => 2, 'published' => 1,
+            'registra' => 0, 'recurrence_end_mode' => 'count', 'recurrence_occurrences' => 3];
+        foreach ([JemModelEvent::class, JemModelEditevent::class] as $class) {
+            $model = new $class(['ignore_request' => true]);
+            // The first conflict is on a closure. Move it to the next accepted date.
+            $this->db->setQuery("UPDATE #__jem_events SET dates='$this->year-03-17', start_utc='$this->year-03-16',
+                end_utc='$this->year-03-19' WHERE id=10")->execute();
+            self::assertSame('free', $model->previewVenueOccupancy($data)['status']);
+            $this->db->setQuery("UPDATE #__jem_events SET dates='$this->year-03-24', start_utc='$this->year-03-23',
+                end_utc='$this->year-03-26' WHERE id=10")->execute();
+            $blocked = $model->previewVenueOccupancy($data);
+            self::assertSame('block', $blocked['status']);
+            self::assertSame(['status', 'message'], array_keys($blocked));
+            self::assertStringNotContainsString('Course', $blocked['message']);
+            $settings->allow_event_overlap = 1;
+            self::assertSame('warn', $model->previewVenueOccupancy($data)['status']);
+            self::assertSame('block', $model->previewVenueOccupancy(['registra' => 2] + $data)['status']);
+            $this->db->setQuery('UPDATE #__jem_events SET registra=1 WHERE id=10')->execute();
+            self::assertSame('block', $model->previewVenueOccupancy($data)['status']);
+            $this->db->setQuery('UPDATE #__jem_events SET registra=0 WHERE id=10')->execute();
+            $settings->allow_event_overlap = 0;
+        }
+        self::assertSame(1, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_events')->loadResult());
+    }
+
     public function testCountOfOneNeverCreatesAChild(): void
     {
         $this->countSeries(1);

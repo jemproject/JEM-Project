@@ -11,6 +11,8 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 
+require_once __DIR__ . '/venueoccupancy.class.php';
+
 /**
  * Authoritative UTC availability checks for physical Venue Spaces.
  */
@@ -38,65 +40,28 @@ final class JemSpaceAvailabilityService
         string $reason,
         bool $overrideAuthorised
     ): array {
-        if (empty($capacityContext['physical_active'])) {
-            return array();
-        }
-        $spaceIds = array_values(array_unique(array_filter(array_map(
-            static fn (array $row): int => (int) ($row['venue_space_id'] ?? 0),
-            (array) ($capacityContext['assignments'] ?? array())
-        ))));
-        if (!$spaceIds) {
-            return array();
-        }
-
-        $event = (object) $eventData;
-        JemHelper::setEventUtcDates($event);
-        $startUtc = (string) ($event->start_utc ?? '');
-        $endUtc = (string) ($event->end_utc ?? '');
-        if ($startUtc === '' || $endUtc === '' || $startUtc >= $endUtc) {
+        $eventData['id'] = $eventData['id'] ?? $eventId;
+        if (!empty($capacityContext['physical_active']) && (empty($eventData['locid']) || empty($eventData['dates']))) {
             throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_SPACE_CONFLICT_INVALID_INTERVAL'));
         }
-
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        self::lockSpaces($db, $spaceIds);
-        $conflicts = self::findConflicts($db, $event, $spaceIds, $eventId);
-        if (!$conflicts) {
-            return array();
+        $result = JemVenueOccupancy::review([$eventData], $capacityContext, true);
+        JemVenueOccupancy::enforce($result);
+        // An administrator can document an allowed exception, never bypass a block.
+        if ($override && $result['audit']) {
+            if (!$overrideAuthorised) {
+                throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'));
+            }
+            $reason = trim(strip_tags($reason));
+            if ($reason === '') {
+                throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_SPACE_CONFLICT_REASON_REQUIRED'));
+            }
+            foreach ($result['audit'] as &$row) {
+                $row['reason'] = $reason;
+            }
+            unset($row);
         }
 
-        $reason = trim(strip_tags($reason));
-        if (!$override) {
-            $labels = array_map(static function (array $conflict): string {
-                return sprintf(
-                    '%s (#%d) - %s / %s [%s - %s UTC]',
-                    (string) $conflict['event_title'],
-                    (int) $conflict['event_id'],
-                    (string) $conflict['venue_name'],
-                    (string) $conflict['space_name'],
-                    (string) $conflict['start_utc'],
-                    (string) $conflict['end_utc']
-                );
-            }, $conflicts);
-            throw new RuntimeException(Text::sprintf('COM_JEM_EVENT_SPACE_CONFLICT_FOUND', implode('; ', $labels)));
-        }
-        if (!$overrideAuthorised) {
-            throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'));
-        }
-        if ($reason === '') {
-            throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_SPACE_CONFLICT_REASON_REQUIRED'));
-        }
-
-        return array_map(static function (array $conflict) use ($startUtc, $endUtc, $reason): array {
-            return array(
-                'conflicting_event_id' => (int) $conflict['event_id'],
-                'venue_space_id' => (int) $conflict['venue_space_id'],
-                'requested_start_utc' => $startUtc,
-                'requested_end_utc' => $endUtc,
-                'conflicting_start_utc' => (string) $conflict['start_utc'],
-                'conflicting_end_utc' => (string) $conflict['end_utc'],
-                'reason' => $reason,
-            );
-        }, $conflicts);
+        return $result['audit'];
     }
 
     /**
@@ -148,94 +113,45 @@ final class JemSpaceAvailabilityService
         }
     }
 
-    /** Use the stored UTC interval, just as when another event checks this booking. */
+    /** Check the provisional batch against itself and other bookings in venue order. */
     private static function checkRestoredSpaces(DatabaseInterface $db, array $ids): void
     {
         $rows = $db->setQuery(
-            'SELECT e.id, e.start_utc, e.end_utc, e.parent_event_id, l.venue_space_id'
-            . ' FROM #__jem_events AS e INNER JOIN #__jem_event_space_layouts AS l ON l.event_id = e.id'
+            'SELECT e.id,e.locid,e.dates,e.times,e.enddates,e.endtimes,e.start_utc,e.end_utc,e.parent_event_id,'
+            . 'e.timezone_mode,e.timezone,e.attribs,e.registra,e.reservedplaces,e.venue_snapshot,l.venue_space_id'
+            . ' FROM #__jem_events AS e LEFT JOIN #__jem_event_space_layouts AS l ON l.event_id = e.id'
             . ' WHERE e.id IN (' . implode(',', array_map('intval', $ids)) . ') AND e.published <> -2'
             . " AND (e.event_status IS NULL OR e.event_status <> 'cancelled')"
-            . ' ORDER BY e.id, l.venue_space_id FOR UPDATE'
-        )->loadObjectList();
-
-        if (!$rows) {
-            return;
-        }
-
+            . ' ORDER BY e.locid,e.id,l.venue_space_id FOR UPDATE'
+        )->loadAssocList();
         $events = [];
-        $spaces = [];
-        $allSpaces = [];
         foreach ($rows as $row) {
-            $events[$row->id] = $row;
-            $spaces[$row->id][] = (int) $row->venue_space_id;
-            $allSpaces[(int) $row->venue_space_id] = true;
+            $id = (int) $row['id'];
+            $events[$id] ??= $row;
+            if ($row['venue_space_id']) {
+                $events[$id]['rooms'][] = (int) $row['venue_space_id'];
+            }
         }
-
-        // Lock all rooms in one consistent order across the entire batch.
-        self::lockSpaces($db, array_keys($allSpaces));
-        foreach ($events as $id => $event) {
-            if (!$event->start_utc || !$event->end_utc || $event->start_utc >= $event->end_utc) {
+        foreach ($events as $event) {
+            if (empty($event['locid']) || empty($event['dates'])) {
+                if (JemVenueOccupancy::rooms($event)) {
+                    throw new DomainException(Text::_('COM_JEM_EVENT_SPACE_CONFLICT_INVALID_INTERVAL'));
+                }
+                continue;
+            }
+            if (!$event['start_utc'] || !$event['end_utc'] || $event['start_utc'] >= $event['end_utc']) {
                 throw new DomainException(Text::_('COM_JEM_EVENT_SPACE_CONFLICT_INVALID_INTERVAL'));
             }
 
-            if (self::findConflicts($db, $event, $spaces[$id], (int) $id)) {
+            $result = JemVenueOccupancy::review([$event], null, true);
+            if ($result['status'] === 'block') {
                 // My Events must not disclose a conflicting event's title or dates.
                 throw new DomainException(Text::_('COM_JEM_EVENT_SPACE_RESTORE_CONFLICT'));
             }
+            if ($result['status'] === 'warn') {
+                Factory::getApplication()->enqueueMessage($result['message'], 'warning');
+            }
         }
-    }
-
-    private static function lockSpaces(DatabaseInterface $db, array $spaceIds): void
-    {
-        sort($spaceIds, SORT_NUMERIC);
-        $db->setQuery(
-            'SELECT ' . $db->quoteName('id')
-            . ' FROM ' . $db->quoteName('#__jem_venue_spaces')
-            . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(',', $spaceIds) . ')'
-            . ' ORDER BY ' . $db->quoteName('id') . ' FOR UPDATE'
-        );
-        $lockedIds = array_map('intval', (array) $db->loadColumn());
-        if ($lockedIds !== $spaceIds) {
-            throw new InvalidArgumentException(Text::_('COM_JEM_EVENT_PRICING_ERROR_CONFIGURATION_SELECTION'));
-        }
-    }
-
-    private static function findConflicts(DatabaseInterface $db, object $event, array $spaceIds, int $eventId): array
-    {
-        $startUtc = $event->start_utc;
-        $endUtc = $event->end_utc;
-        $query = $db->getQuery(true)
-            ->select(array(
-                'e.id AS event_id', 'e.title AS event_title', 'e.start_utc', 'e.end_utc',
-                's.id AS venue_space_id', 's.name AS space_name', 'v.venue AS venue_name',
-            ))
-            ->from($db->quoteName('#__jem_event_space_layouts', 'esl'))
-            ->join('INNER', $db->quoteName('#__jem_events', 'e') . ' ON e.id = esl.event_id')
-            ->join('INNER', $db->quoteName('#__jem_venue_spaces', 's') . ' ON s.id = esl.venue_space_id')
-            ->join('INNER', $db->quoteName('#__jem_venues', 'v') . ' ON v.id = s.venue_id')
-            ->where('esl.venue_space_id IN (' . implode(',', $spaceIds) . ')')
-            ->where('e.start_utc IS NOT NULL')
-            ->where('e.end_utc IS NOT NULL')
-            ->where('e.start_utc < ' . $db->quote($endUtc))
-            ->where('e.end_utc > ' . $db->quote($startUtc))
-            ->where('e.published <> -2')
-            ->where('(e.event_status IS NULL OR e.event_status <> ' . $db->quote('cancelled') . ')')
-            ->order('e.start_utc ASC, e.id ASC, s.id ASC');
-        $parentEventId = (int) ($event->parent_event_id ?? 0);
-        if ($eventId > 0) {
-            $query->where('e.id <> ' . $eventId);
-            // A programme container and its direct items may intentionally use
-            // the same physical Space during the containing interval. Sibling
-            // programme items are still checked against each other.
-            $query->where('(e.parent_event_id IS NULL OR e.parent_event_id <> ' . $eventId . ')');
-        }
-        if ($parentEventId > 0) {
-            $query->where('e.id <> ' . $parentEventId);
-        }
-
-        // A locking read sees the last booking committed while waiting for the room lock.
-        return (array) $db->setQuery((string) $query . ' FOR UPDATE')->loadAssocList();
     }
 
     /**

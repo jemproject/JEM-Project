@@ -1717,6 +1717,12 @@
     <fieldset name="eveventhandling"
               label="COM_JEM_EVENT_HANDLING"
     >
+        <field name="allow_event_overlap" type="radio" validate="options"
+            label="COM_JEM_ALLOW_EVENT_OVERLAP" description="COM_JEM_ALLOW_EVENT_OVERLAP_DESC"
+            class="inputbox btn-group btn-group-yesno" default="0" filter="integer">
+            <option value="1">JYES</option>
+            <option value="0">JNO</option>
+        </field>
         <field name="oldevent" type="list"
             label="COM_JEM_OLD_EVENTS"
             description="COM_JEM_OLD_EVENTS_DESC"

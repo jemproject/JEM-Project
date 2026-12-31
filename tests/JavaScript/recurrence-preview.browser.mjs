@@ -32,6 +32,12 @@ const server = createServer(async (request, response) => {
                 : Object.fromEntries(new URLSearchParams(raw.toString()));
             if (data.task === 'event.recurrencePreview') {
                 previews.push(data);
+                if (data.jem_venue_preview) {
+                    const status = {'8': 'block', '9': 'warn', '10': 'free'}[data['jform[locid]']];
+                    response.setHeader('Content-Type', 'application/json');
+                    response.end(JSON.stringify({success: true, data: {status, message: 'Busy <b>room</b>'}}));
+                    return;
+                }
                 response.setHeader('Content-Type', 'application/json');
                 response.end(JSON.stringify({success: true, data: {
                     summary: 'Expected last session on 14 April',
@@ -260,6 +266,23 @@ try {
         await waitFor('!!document.getElementById("submitted")');
         assert.equal(Object.hasOwn(previews.at(-1), 'jem_recurrence_date_format'), false);
         assert.equal(previews.at(-1)['jform[dates]'], '08.11.2031');
+    }
+    for (const side of ['admin', 'site']) {
+        await navigate(side, 'es-ES');
+        await evaluate('const venue = document.querySelector("[name=\x27jform[locid]\x27]");'
+            + 'venue.value = "8"; venue.dispatchEvent(new Event("change", {bubbles:true}))');
+        await waitFor('!!document.querySelector(".alert-danger[role=status]")');
+        assert.equal(previews.at(-1)['jform[locid]'], '8');
+        assert.equal(previews.at(-1)['jform[dates]'], '2031-11-08');
+        assert.equal(previews.at(-1).jem_venue_preview, '1');
+        assert.equal(Object.hasOwn(previews.at(-1), 'jform[title]'), false);
+        assert.equal(await evaluate('document.querySelector("[role=status]").textContent'), 'Busy <b>room</b>');
+        await evaluate('venue.value = "9"; venue.dispatchEvent(new Event("change", {bubbles:true}))');
+        await waitFor('!!document.querySelector(".alert-warning[role=status]")');
+        await evaluate('venue.value = "10"; venue.dispatchEvent(new Event("change", {bubbles:true}))');
+        await waitFor('!!document.querySelector(".alert-success[role=status]")');
+        await evaluate('venue.value = ""; venue.dispatchEvent(new Event("change", {bubbles:true}))');
+        assert.equal(await evaluate('document.querySelector("[role=status]").hidden'), true);
     }
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({forms: 2, locales: 4, timezones: 2, unchanged, changed,

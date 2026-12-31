@@ -1434,6 +1434,21 @@ class JemEventPricingCapacityService
         return $rows;
     }
 
+    /** Inherit the saved room selection, not the current default layout of the venue. */
+    public static function storedRoomContext(array $event): array
+    {
+        $active = ($event['venue_allocation_mode'] ?? 'none') !== 'none';
+        $rows = $active ? self::loadEventAssignments((int) $event['id']) : [];
+        if ($active && !$rows) {
+            $rows = self::assignmentRowsFromSnapshot(self::decodeSnapshot($event['venue_snapshot'] ?? null));
+            if (!$rows) {
+                throw new RuntimeException(Text::_('COM_JEM_EVENT_PRICING_ERROR_CAPACITY_CONFIGURATION'));
+            }
+        }
+
+        return ['active' => $active, 'physical_active' => $active, 'pricing_active' => false, 'assignments' => $rows];
+    }
+
     private static function loadEventAssignments(int $eventId): array
     {
         if ($eventId < 1) {

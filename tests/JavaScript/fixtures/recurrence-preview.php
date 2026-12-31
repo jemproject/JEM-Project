@@ -52,6 +52,7 @@ $formId = $side === 'admin' ? 'event-form' : 'adminForm';
 <?php endforeach; ?>
 </head><body><div id="messages"></div>
 <form id="<?php echo $formId; ?>" class="form-validate" action="/submit" method="post">
+<div class="control-group"><input type="hidden" name="jform[locid]" value=""></div>
 <input type="hidden" name="task" value="">
 <input type="hidden" name="jem_recurrence_event_id" value="1">
 <input type="hidden" name="jem_recurrence_choice" value="">

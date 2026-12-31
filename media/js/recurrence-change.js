@@ -74,6 +74,66 @@
             dates.forEach(([key, value]) => body.set(key, value));
             body.set('jem_recurrence_date_format', 'iso');
         };
+        // Advisory only. The save action repeats this check inside its transaction.
+        const venue = form.elements.namedItem('jform[locid]');
+        if (venue) {
+            const notice = document.createElement('div');
+            notice.setAttribute('role', 'status');
+            notice.setAttribute('aria-live', 'polite');
+            notice.hidden = true;
+            (venue.closest('.control-group, li, .js-modal-content-select-field') || venue.parentElement).after(notice);
+            const show = (type, message) => {
+                notice.className = 'alert mt-2 py-2 alert-' + type;
+                notice.textContent = message;
+                notice.hidden = !message;
+            };
+            let timer, pendingCheck;
+            const update = () => {
+                clearTimeout(timer);
+                pendingCheck?.abort();
+                show('info', '');
+                if (!(Number(venue.value) > 0) || !form.elements.namedItem('jform[dates]')?.value) return;
+                timer = setTimeout(async () => {
+                    const {signal} = pendingCheck = new AbortController();
+                    show('info', Joomla.Text._('COM_JEM_OCCUPANCY_CHECKING'));
+                    try {
+                        const body = new FormData();
+                        for (const [key, value] of new FormData(form)) {
+                            if (typeof value !== 'string') continue;
+                            if (/^jform\[(dates|enddates|times|endtimes|locid|parent_event_id|registra|reservedplaces|published|event_status|event_schedule|timezone|timezone_mode|venue_allocation_mode|venue_configuration_key|venue_assignment_ids|recurrence_type|recurrence_end_mode|recurrence_occurrences|recurrence_limit_date|recurrence_exclusions|cats)\](\[\])?$/.test(key)
+                                || /^(start|end)(hours|minutes)$/.test(key)
+                                || /^(recurrence_(number|byday|bylastday|weekly_days)|custom_schedule_json|custom_series_scope)$/.test(key)
+                                || /^[a-f0-9]{32}$/i.test(key)) body.append(key, value);
+                        }
+                        normalisePreviewDates(body);
+                        body.set('jform[id]', form.elements.namedItem('jem_recurrence_event_id').value);
+                        body.set('jem_venue_preview', '1');
+                        body.set('task', 'event.recurrencePreview');
+                        body.set('format', 'html');
+                        const url = new URL(form.action, window.location.href);
+                        url.searchParams.set('task', 'event.recurrencePreview');
+                        url.searchParams.set('format', 'html');
+                        const response = await fetch(url, {
+                            method: 'POST', body, signal, credentials: 'same-origin', headers: {'Accept': 'application/json'}
+                        });
+                        const result = await response.json();
+                        if (signal.aborted) return;
+                        const data = result.data;
+                        if (!response.ok || !result.success || !data || data.status === 'unknown') throw new Error();
+                        if (data.status === 'free') show('success', Joomla.Text._('COM_JEM_OCCUPANCY_FREE'));
+                        else show(data.status === 'block' ? 'danger' : 'warning', data.message);
+                    } catch (error) {
+                        if (!signal.aborted) show('warning', Joomla.Text._('COM_JEM_OCCUPANCY_UNKNOWN'));
+                    }
+                }, 450);
+            };
+            form.addEventListener('change', update);
+            form.addEventListener('jem:venue-configuration-change', update);
+            form.addEventListener('input', event => {
+                if (/^(start|end|recurrence_|custom_schedule|jform\[(dates|enddates|recurrence_|event_schedule))/.test(event.target.name || '')) update();
+            });
+            update();
+        }
         // Use the server's recurrence calculator, including the site's actual Special Days.
         const summary = form.querySelector('[data-jem-count-summary]');
         if (summary) {

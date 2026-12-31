@@ -34,7 +34,8 @@ final class AdvancedAllocationContractsTest extends TestCase
 
     public function testSpaceConflictsUseUtcHalfOpenIntervalsAndAuditedOverrides(): void
     {
-        $availability = $this->read('/admin/classes/spaceavailability.class.php');
+        $availability = $this->read('/admin/classes/spaceavailability.class.php')
+            . $this->read('/admin/classes/venueoccupancy.class.php');
         $form = $this->read('/admin/models/forms/event.xml');
         $install = $this->read('/admin/sql/install.mysql.utf8.sql');
 
@@ -43,7 +44,7 @@ final class AdvancedAllocationContractsTest extends TestCase
         self::assertStringContainsString("->where('e.end_utc > '", $availability);
         self::assertStringContainsString("->where('e.published <> -2')", $availability);
         self::assertStringContainsString("event_status <> ", $availability);
-        self::assertStringContainsString('$parentEventId > 0', $availability);
+        self::assertStringContainsString("parent_event_id", $availability);
         self::assertStringContainsString('COM_JEM_EVENT_SPACE_CONFLICT_REASON_REQUIRED', $availability);
         self::assertStringContainsString('#__jem_space_conflict_overrides', $availability);
         self::assertStringContainsString('name="space_conflict_override"', $form);

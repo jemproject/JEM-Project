@@ -27,8 +27,9 @@ abstract class JemControllerForm extends FormController
         $data = $this->input->post->get('jform', [], 'array');
         $model = $this->getModel();
         $estimate = $this->input->post->getInt('jem_occurrence_estimate', 0) === 1;
-        $method = $estimate ? 'previewOccurrenceEnd' : 'previewRecurrenceChange';
-        if (!method_exists($model, $method) || !($estimate && empty($data['id'])
+        $venuePreview = $this->input->post->getInt('jem_venue_preview', 0) === 1;
+        $method = $venuePreview ? 'previewVenueOccupancy' : ($estimate ? 'previewOccurrenceEnd' : 'previewRecurrenceChange');
+        if (!method_exists($model, $method) || !(($estimate || $venuePreview) && empty($data['id'])
             ? $this->allowAdd($data) : $this->allowEdit($data, 'id'))) {
             throw new RuntimeException(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
@@ -70,9 +71,11 @@ abstract class JemControllerForm extends FormController
                 }
             }
 
-            echo new JsonResponse($estimate ? $model->previewOccurrenceEnd($data) : $model->previewRecurrenceChange($data));
+            echo new JsonResponse($model->$method($data));
         } catch (\Throwable $error) {
-            if ($estimate && !($error instanceof \InvalidArgumentException)) {
+            if ($venuePreview) {
+                $error = new RuntimeException(Text::_('COM_JEM_OCCUPANCY_UNKNOWN'));
+            } elseif ($estimate && !($error instanceof \InvalidArgumentException)) {
                 $error = new RuntimeException(Text::_('COM_JEM_RECURRENCE_COUNT_RULE'));
             }
             echo new JsonResponse($error);

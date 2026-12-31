@@ -57,12 +57,16 @@ final class SpaceRestoreTest extends TestCase
                 return $key;
             }
         };
+        require_once JEM_TEST_ROOT . '/site/classes/eventschedule.class.php';
         require_once JEM_TEST_ROOT . '/admin/tables/event.php';
         require_once JEM_TEST_ROOT . '/site/models/myevents.php';
         $this->sql("CREATE TEMPORARY TABLE #__jem_events (
             id INT PRIMARY KEY, title VARCHAR(40), published INT, created_by INT DEFAULT 7,
             checked_out INT DEFAULT 0, checked_out_time DATETIME, event_status VARCHAR(25),
             start_utc DATETIME, end_utc DATETIME, parent_event_id INT DEFAULT 0,
+            locid INT DEFAULT 1, dates DATE DEFAULT '2027-01-27', times TIME, enddates DATE, endtimes TIME,
+            timezone_mode VARCHAR(20), timezone VARCHAR(60), attribs TEXT, venue_snapshot TEXT,
+            registra INT DEFAULT 0, reservedplaces INT DEFAULT 0,
             datimage VARCHAR(30), fullimage VARCHAR(30), image_path VARCHAR(30)
         ) ENGINE=InnoDB");
         $this->sql('CREATE TEMPORARY TABLE #__jem_event_space_layouts (
@@ -76,6 +80,8 @@ final class SpaceRestoreTest extends TestCase
             (1,'Original',-2,'2027-01-27 18:00','2027-01-27 20:00'),
             (2,'Replacement',1,'2027-01-27 19:00','2027-01-27 21:00'),
             (3,'Other',-2,'2027-01-27 18:00','2027-01-27 20:00')");
+        $this->sql('UPDATE #__jem_events SET times=TIME(start_utc), endtimes=TIME(end_utc)');
+        $this->sql('CREATE TEMPORARY TABLE #__jem_register (event INT, status INT, waiting INT, reserved_assigned INT)');
         $this->sql('INSERT INTO #__jem_event_space_layouts VALUES (1,1),(2,1),(3,2)');
     }
 
@@ -139,10 +145,19 @@ final class SpaceRestoreTest extends TestCase
     }
 
     #[DataProvider('writers')]
-    public function testTouchingIntervalsAndNoRoomAreAllowed(bool $frontend): void
+    public function testMissingRoomUsesTheVenueOnRestore(bool $frontend): void
     {
-        $this->sql("UPDATE #__jem_events SET start_utc='2027-01-27 20:00' WHERE id=2");
         $this->sql('DELETE FROM #__jem_event_space_layouts WHERE event_id=3');
+        self::assertFalse($this->change($frontend, [3], 1));
+        self::assertSame([-2, 1, -2], $this->states());
+    }
+
+    #[DataProvider('writers')]
+    public function testTouchingIntervalsAndNoVenueAreAllowed(bool $frontend): void
+    {
+        $this->sql("UPDATE #__jem_events SET start_utc='2027-01-27 20:00', times='20:00' WHERE id=2");
+        $this->sql('DELETE FROM #__jem_event_space_layouts WHERE event_id=3');
+        $this->sql('UPDATE #__jem_events SET locid=0 WHERE id=3');
         self::assertTrue($this->change($frontend, [1, 3], 1));
         self::assertSame([1, 1, 1], $this->states());
     }
@@ -162,14 +177,16 @@ final class SpaceRestoreTest extends TestCase
     public function testEditorCanStillAuditAnAuthorisedOverrideButRestoringCannot(): void
     {
         require_once JEM_TEST_ROOT . '/admin/classes/spaceavailability.class.php';
-        $event = ['start_utc' => '2027-01-27 18:00:00', 'end_utc' => '2027-01-27 20:00:00'];
+        $event = ['locid' => 1, 'dates' => '2027-01-27', 'times' => '18:00', 'endtimes' => '20:00'];
         $context = ['physical_active' => true, 'assignments' => [['venue_space_id' => 1]]];
         $this->db->transactionStart();
         try {
+            SpaceRestoreIdentity::$allowOverlap = true;
             $audit = JemSpaceAvailabilityService::assertAvailable($event, $context, 1, true, 'Shared session', true);
             self::assertCount(1, $audit);
             self::assertSame(2, $audit[0]['conflicting_event_id']);
             self::assertSame('Shared session', $audit[0]['reason']);
+            SpaceRestoreIdentity::$allowOverlap = false;
             self::assertFalse($this->change(false, [1], 1));
             self::assertSame([-2, 1, -2], $this->states());
         } finally {
@@ -263,14 +280,16 @@ final class SpaceRestoreIdentity
         return new \Joomla\Registry\Registry();
     }
 
-    public static function setEventUtcDates(object $event): void
+    public static bool $allowOverlap = false;
+
+    public static function getEventTimeZoneName(object $event): string
     {
-        // The editor fixture passes already resolved UTC dates.
+        return 'UTC';
     }
 
     public static function config(): object
     {
-        return (object) [];
+        return (object) ['allow_event_overlap' => self::$allowOverlap];
     }
 
     public static function getUser(): self

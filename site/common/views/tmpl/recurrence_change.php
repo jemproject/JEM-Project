@@ -15,6 +15,9 @@ Factory::getApplication()->getDocument()->getWebAssetManager()->registerAndUseSc
 Text::script('COM_JEM_RECURRENCE_CHANGE_REVIEW');
 Text::script('COM_JEM_RECURRENCE_COUNT_LOADING');
 Text::script('COM_JEM_RECURRENCE_COUNT_RULE');
+Text::script('COM_JEM_OCCUPANCY_CHECKING');
+Text::script('COM_JEM_OCCUPANCY_UNKNOWN');
+Text::script('COM_JEM_OCCUPANCY_FREE');
 ?>
 <input type="hidden" name="jem_recurrence_event_id" value="<?php echo (int) $this->item->id; ?>">
 <input type="hidden" name="jem_recurrence_choice" value="">

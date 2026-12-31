@@ -931,6 +931,133 @@ class JemModelEvent extends JemModelAdmin
         return JemSeriesInheritance::submission($data, $stored, $parent);
     }
 
+    /** Both editors use the same rules as save. Return only the submitting editor's own dates. */
+    public function previewVenueOccupancy(array $data): array
+    {
+        $app = Factory::getApplication();
+        $post = $app->input->post;
+        $stored = [];
+        if (!empty($data['id'])) {
+            $table = $this->getTable();
+            if (!$table->load((int) $data['id'])) {
+                throw new RuntimeException(Text::_('COM_JEM_EVENT_ERROR_EVENT_NOT_FOUND'));
+            }
+            $stored = $table->getProperties();
+        }
+        $candidate = array_replace($stored, $data);
+        unset($candidate['rooms']);
+        $candidate['attribs'] = $stored['attribs'] ?? [];
+        $candidate['venue_snapshot'] = $stored['venue_snapshot'] ?? null;
+        $candidate['recurrence_first_id'] = $stored['recurrence_first_id'] ?? 0;
+        $candidate['series_id'] = $stored['series_id'] ?? 0;
+        $candidate['id'] = (int) ($stored['id'] ?? 0);
+        if (!$this->normaliseEventDates($candidate)) {
+            throw new InvalidArgumentException(Text::_('COM_JEM_OCCUPANCY_UNKNOWN'));
+        }
+        foreach (['start' => 'times', 'end' => 'endtimes'] as $prefix => $field) {
+            $candidate[$field] = JemEventSchedule::editorTime(
+                $post->getString($prefix . 'hours', ''), $post->getString($prefix . 'minutes', '')
+            );
+        }
+        JemEventSchedule::mergeSubmission($candidate, $stored ? (object) $stored : null);
+        $previous = JemRecurrenceExclusions::fromAttribs($stored['attribs'] ?? '');
+        $selected = JemRecurrenceExclusions::normalise($data['recurrence_exclusions'] ?? $previous);
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        if (array_diff($selected, $previous)) {
+            $options = JemRecurrenceExclusions::options($db, $app->getIdentity()->getAuthorisedViewLevels());
+            if (array_diff($selected, $previous, array_keys($options))) {
+                throw new InvalidArgumentException(Text::_('COM_JEM_RECURRENCE_EXCLUDE_INVALID'));
+            }
+        }
+        $candidate['recurrence_number'] = $post->getInt('recurrence_number', 0);
+        $candidate['recurrence_byday'] = $post->getString('recurrence_byday', '');
+        $candidate['recurrence_bylastday'] = $post->getString('recurrence_bylastday', '');
+        $type = (int) ($candidate['recurrence_type'] ?? 0);
+        if ($type === 2 && $post->exists('recurrence_weekly_days')) {
+            $candidate['recurrence_byday'] = JemRecurrenceValidator::encodeWeeklyDays($post->getString('recurrence_weekly_days'));
+        }
+        if ($type >= 1 && $type <= 6) {
+            JemRecurrenceCount::prepare($candidate, $stored);
+        }
+        $schedule = $type === 7 && (empty($stored['series_id']) || $post->getCmd('custom_series_scope') !== 'occurrence')
+            ? JemEventSeriesSchedule::parse($post->get('custom_schedule_json', '', 'raw'), false, 249) : [];
+        $context = null;
+        if ($app->isClient('administrator') && isset($data['venue_allocation_mode'])) {
+            $context = ['assignments' => []];
+            if ($data['venue_allocation_mode'] !== 'none') {
+                $saved = ($data['venue_configuration_key'] ?? '') === 'saved';
+                if ($saved && !empty($stored['venue_snapshot'])) {
+                    $context = null;
+                } else {
+                    $ids = json_decode((string) ($data['venue_assignment_ids'] ?? '[]'), true);
+                    $snapshot = JemVenueCapacityService::buildEventSnapshot((int) $candidate['locid'], $ids ?: null);
+                    foreach ($snapshot['spaces'] as $space) {
+                        $context['assignments'][] = ['venue_space_id' => $space['id']];
+                    }
+                }
+            }
+        }
+        $result = $this->reviewVenueSchedule($candidate, $context, $selected, $schedule, false);
+        return ['status' => $result['status'], 'message' => $result['message']];
+    }
+
+    private function reviewVenueSchedule(
+        array $event,
+        ?array $context,
+        array $excluded,
+        array $custom,
+        bool $lock,
+        bool $replace = false,
+        bool $delete = false
+    ): array {
+        if (empty($event['locid']) || empty($event['dates'])) {
+            return ['status' => 'unknown', 'message' => ''];
+        }
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $id = (int) ($event['id'] ?? 0);
+        $replaced = [];
+        $rows = [$event];
+        if ($custom) {
+            $members = !empty($event['series_id']) ? $db->setQuery('SELECT id FROM #__jem_events WHERE series_id = '
+                . (int) $event['series_id'])->loadColumn() : [];
+            foreach ($custom as $row) {
+                $copy = $event;
+                $copy['id'] = in_array($row['event_id'], $members) ? (int) $row['event_id'] : 0;
+                JemEventSeriesSchedule::apply($copy, $row);
+                $rows[] = $copy;
+            }
+        } elseif (!empty($event['recurrence_type']) && empty($event['recurrence_first_id'])) {
+            $rows = JemRecurrenceCount::sessions($event, JemRecurrenceExclusions::loadRows($db, $excluded));
+            if ($id) {
+                $children = $db->setQuery('SELECT id, dates, enddates, times, endtimes, inherit, attribs, '
+                    . 'published, event_status, registra, reservedplaces FROM #__jem_events'
+                    . ' WHERE recurrence_first_id = ' . $id)->loadAssocList();
+                if ($replace) {
+                    $replaced = $delete ? array_column($children, 'id') : [];
+                } else {
+                    // Stored sessions can be customised or precede the count cursor. Do not invent
+                    // a replacement for removed dates, or let a projected date hide a real booking.
+                    $last = $children ? max(array_column($children, 'dates')) : '';
+                    foreach ($rows as $index => $session) {
+                        if ($index && $session['dates'] <= $last) {
+                            unset($rows[$index]);
+                        }
+                    }
+                    foreach ($children as $child) {
+                        $policy = JemSeriesInheritance::policy($child);
+                        if (!$policy['inherit'] || in_array('venue', $policy['overrides'], true)) {
+                            continue;
+                        }
+                        $child['registra'] = $event['registra'] ?? $child['registra'];
+                        $rows[] = $child + $event;
+                    }
+                }
+            }
+        }
+
+        return JemVenueOccupancy::review($rows, $context, $lock, $replaced);
+    }
+
     /** Read-only estimate for both event editors, using the same exclusions as an actual save. */
     public function previewOccurrenceEnd(array $data): array
     {
@@ -2018,6 +2145,8 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             }
         }
 
+        $checkVenue = !empty($data['locid'] ?? $seriesSourceBefore['locid'] ?? null)
+            && !empty($data['dates'] ?? $seriesSourceBefore['dates'] ?? null);
         $finderCommitted = false;
         $seriesDb = null;
         $seriesTransactionActive = false;
@@ -2030,7 +2159,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             $seriesDb = Factory::getContainer()->get('DatabaseDriver');
             $seriesDb->transactionStart();
             $seriesTransactionActive = true;
-        } elseif (!empty($pricingContext['active']) || $routeChanges || $routeCopySource > 0) {
+        } elseif ($checkVenue || !empty($pricingContext['active']) || $routeChanges || $routeCopySource > 0) {
             $pricingDb = Factory::getContainer()->get('DatabaseDriver');
             $pricingDb->transactionStart();
             $pricingTransactionActive = true;
@@ -2040,6 +2169,51 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         JemFinderDeferral::begin();
 
         try {
+        $occupancy = null;
+        if ($checkVenue) {
+            $candidate = array_replace($seriesSourceBefore, $data);
+            unset($candidate['rooms']);
+            $candidate['recurrence_number'] = $recurrencenumber;
+            $candidate['recurrence_byday'] = $recurrencebyday;
+            $candidate['recurrence_bylastday'] = $recurrencebylastday;
+            if ($task === 'save2copy' || $recurrencePlan['required']) {
+                $candidate['recurrence_first_id'] = 0;
+            }
+            if ($task === 'save2copy') {
+                $candidate['id'] = 0;
+            }
+            if (!$usesOccurrenceTimes && !$scheduleTimes) {
+                foreach (['start' => 'times', 'end' => 'endtimes'] as $prefix => $field) {
+                    if ($jinput->exists($prefix . 'hours')) {
+                        $candidate[$field] = JemEventSchedule::editorTime(
+                            $jinput->getString($prefix . 'hours', ''), $jinput->getString($prefix . 'minutes', '')
+                        );
+                    }
+                }
+            }
+            if (!$backend && !empty($candidate['id'])) {
+                // A reduced frontend form cannot replace the saved room selection.
+                $candidate['venue_snapshot'] = $seriesSourceBefore['venue_snapshot'] ?? null;
+                if (!empty($seriesSourceBefore['venue_allocation_mode'])
+                    && $seriesSourceBefore['venue_allocation_mode'] !== 'none') {
+                    if ((int) $candidate['locid'] !== (int) $seriesSourceBefore['locid']) {
+                        throw new RuntimeException(Text::_('COM_JEM_EVENT_PRICING_ERROR_RELOAD_REQUIRED'));
+                    }
+                    $pricingContext = JemEventPricingCapacityService::storedRoomContext($seriesSourceBefore);
+                }
+            }
+            $occupancy = $this->reviewVenueSchedule(
+                $candidate,
+                $pricingContext,
+                $exclusions,
+                $customSeriesCreate || $customSeriesScope !== 'occurrence' ? $customSchedule : [],
+                true,
+                $recurrencePlan['required'],
+                $jinput->post->getCmd('jem_recurrence_choice', '') === 'delete'
+            );
+            JemVenueOccupancy::enforce($occupancy);
+        }
+
         $seriesChanges = null;
         if ($seriesTransactionActive && !$new && $task !== 'save2copy' && !$recurrencePlan['required']
             && ($customSeriesIsRoot || (!$isInitialEvent && empty($data['recurrence_first_id'])))) {
@@ -2489,6 +2663,9 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
         }
 
         if ($saved) {
+            if (($occupancy['status'] ?? '') === 'warn') {
+                $app->enqueueMessage($occupancy['message'], 'warning');
+            }
             if (JemOnlineMeeting::settings($data) !== JemOnlineMeeting::settings($seriesSourceBefore)) {
                 // Discard pages which may still contain the formerly public joining URL.
                 $this->cleanCache('page');
@@ -2557,7 +2734,7 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             if ($pricingTransactionActive) {
                 $pricingDb->transactionRollback();
                 $pricingTransactionActive = false;
-                $this->setError(($routeChanges || $routeCopySource > 0) && $error instanceof InvalidArgumentException
+                $this->setError($error instanceof JemOccupancyConflict || (($routeChanges || $routeCopySource > 0) && $error instanceof InvalidArgumentException)
                     ? $error->getMessage() : Text::sprintf('COM_JEM_EVENT_VENUE_CAPACITY_SAVE_FAILED', $error->getMessage()));
             }
             return false;
@@ -2636,18 +2813,16 @@ require_once JPATH_SITE . '/components/com_jem/classes/seriesinheritance.class.p
             foreach ($physicalFields as $field) {
                 $update->$field = $source->$field ?? null;
             }
-            $db->updateObject('#__jem_events', $update, 'id', true);
-            JemEventPricingCapacityService::saveChildren($occurrenceId, $context, false);
-
-            $occurrence->load($occurrenceId);
             $overrides = JemSpaceAvailabilityService::assertAvailable(
-                $occurrence->getProperties(),
+                array_replace($occurrence->getProperties(), (array) $update),
                 $context,
                 $occurrenceId,
                 $override,
                 $reason,
                 $authorisedOverride
             );
+            $db->updateObject('#__jem_events', $update, 'id', true);
+            JemEventPricingCapacityService::saveChildren($occurrenceId, $context, false);
             JemSpaceAvailabilityService::saveOverrides($occurrenceId, $overrides);
             JemEventPricingCapacityService::assertProgrammeAllocation($occurrenceId);
         }

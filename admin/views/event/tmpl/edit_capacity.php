@@ -24,7 +24,8 @@ if (!is_array($selectedAssignmentIds)) {
     $selectedAssignmentIds = array();
 }
 $allocationMode = (string) ($this->item->venue_allocation_mode ?? 'none');
-$canOverrideConflict = Factory::getApplication()->getIdentity()->authorise('core.admin', 'com_jem');
+$canOverrideConflict = !empty(JemHelper::config()->allow_event_overlap)
+    && Factory::getApplication()->getIdentity()->authorise('core.admin', 'com_jem');
 ?>
 
 <div class="jem-event-capacity" data-capacity-ready="<?php echo $capacityReady ? 1 : 0; ?>">
