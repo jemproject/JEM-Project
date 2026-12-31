@@ -11,6 +11,7 @@ require_once __DIR__ . '/money.class.php';
 require_once __DIR__ . '/taxpolicy.class.php';
 require_once __DIR__ . '/taxcalculation.class.php';
 require_once __DIR__ . '/taxcalculator.class.php';
+require_once __DIR__ . '/relocationpolicy.class.php';
 
 /** Reduce immutable admission lines without buying again at today's prices. */
 final class JemPricedCancellation
@@ -142,8 +143,13 @@ final class JemPricedCancellation
         foreach ($fields as $field => $lineField) {
             $totals[$field] = JemMoney::fromDecimal((string) $registration->$field, $currency);
         }
+        $quantities = [];
+        foreach ($admissions as $number => $admission) {
+            $quantities[(int) ($admission->event_price_id ?? 0)] = (int) $admission->quantity - ($cancelled[$number] ?? 0);
+        }
+        $adjustments = JemRelocationPolicy::remainingAdjustments($items, $quantities);
         $lines = [];
-        foreach ($items as $source) {
+        foreach ($items as $index => $source) {
             $line = clone $source;
             $removed = $line->line_kind === 'admission' ? ($cancelled[(int) $line->line_number] ?? 0) : 0;
             if ($line->line_kind === 'management_fee') {
@@ -169,11 +175,19 @@ final class JemPricedCancellation
                 foreach (['line_net' => 'lineNet', 'line_tax' => 'lineTax', 'line_gross' => 'lineGross'] as $field => $property) {
                     $line->$field = $calculation ? $calculation->$property->decimal() : '0.00';
                 }
+            }
+            if ($source->line_kind === 'relocation_adjustment') {
+                $line = $adjustments[$index] ?? null;
+            }
+            if ($removed > 0 || $source->line_kind === 'relocation_adjustment') {
                 foreach ($fields as $field => $lineField) {
                     $totals[$field] = $totals[$field]
                         ->minus(JemMoney::fromDecimal((string) $source->$lineField, $currency))
-                        ->plus(JemMoney::fromDecimal((string) $line->$lineField, $currency));
+                        ->plus(JemMoney::fromDecimal($line->$lineField ?? '0.00', $currency));
                 }
+            }
+            if (!$line) {
+                continue;
             }
             if ($line->line_kind === 'management_fee') {
                 foreach (['net', 'tax', 'gross'] as $part) {

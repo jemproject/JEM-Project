@@ -5,6 +5,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Database\DatabaseFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
@@ -310,6 +311,147 @@ final class RegistrationRelocationTransactionTest extends TestCase
         $quote = $priced->quote(7, [['event_price_id' => 2, 'quantity' => 2]], JemPricingQuoteContext::fromIdentity($this->owner, 1, 41));
         self::assertSame('10.00', $quote['grand_total']);
         self::assertCount(2, $priced->quoteItems($quote));
+    }
+
+    public static function adjustedOrders(): iterable
+    {
+        foreach (['advanced', 'ticketing'] as $profile) {
+            yield "$profile cancel one of two upgrades" => [$profile, 2, null, '25.00', 2500];
+            yield "$profile cancel two of three upgrades" => [$profile, 3, null, '25.00', 5000];
+            yield "$profile agreement with refundable fees" => [$profile, 2, true, '52.00', 5200];
+            yield "$profile agreement with retained fees" => [$profile, 2, false, '54.00', 5000];
+        }
+    }
+
+    #[DataProvider('adjustedOrders')]
+    public function testCancellationAfterRelocation(
+        string $profile,
+        int $count,
+        ?bool $refundable,
+        string $total,
+        int $refund
+    ): void {
+        $this->db->setQuery('UPDATE #__jem_config SET value=' . $this->db->quote($profile)
+            . " WHERE keyname='operating_profile'")->execute();
+        self::assertSame($profile, JemFeaturePolicy::current()->getProfile());
+        $this->adjustedOrder($count, $refundable);
+        $after = $this->cancelPlaces($count - 1);
+        self::assertSame($total, $after->grand_total);
+        self::assertSame(1, (int) $after->places);
+        self::assertSame('refund_pending', $after->payment_state);
+        $desk = new JemTicketService($this->db);
+        $payment = $desk->lookup($after->reference, 7, $this->actor)['payment'];
+        self::assertSame($refund, $payment['refund']);
+        self::assertSame(0, $payment['due']);
+        (new JemRegistrationService($this->db))->cancelByIds([41], 7, ['actorId' => 99, 'source' => 'test']);
+        $cancelled = $desk->lookup($after->reference, 7, $this->actor)['payment'];
+        self::assertSame($payment['paid'] - ($refundable === false ? 400 : 0), $cancelled['refund']);
+        self::assertSame(0, $cancelled['due']);
+        self::assertSame(1, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_ticket_operations')->loadResult());
+    }
+
+    public function testSecondRelocationBackToOriginalTariff(): void
+    {
+        $this->adjustedOrder(2);
+        $result = $this->relocateTo([1 => 2]);
+        self::assertSame('50.00', $result->after->grand_total);
+        self::assertSame(0, $result->snapshot['financial']['refund']);
+        self::assertSame('paid', $result->after->payment_state);
+        $desk = new JemTicketService($this->db);
+        self::assertSame(0, $desk->lookup($result->after->reference, 7, $this->actor)['payment']['refund']);
+        $writer = new JemRegistrationService($this->db);
+        self::assertCount(1, $writer->commercialItems(41, 3));
+        self::assertCount(2, $writer->commercialItems(41, 2));
+    }
+
+    public function testExtraAdmissionDoesNotAcquirePartOfThePromotion(): void
+    {
+        $this->adjustedOrder(2);
+        self::assertSame('100.00', $this->relocateTo([2 => 3])->after->grand_total);
+        self::assertSame('50.00', $this->cancelPlaces(1)->grand_total);
+        self::assertSame('25.00', $this->cancelPlaces(1)->grand_total);
+    }
+
+    public function testPartialReturnAndNewUpgradeDoNotRestoreAReleasedDiscount(): void
+    {
+        $this->adjustedOrder(2);
+        self::assertSame('50.00', $this->relocateTo([1 => 1, 2 => 1])->after->grand_total);
+        $second = $this->relocateTo([2 => 2]);
+        self::assertSame('75.00', $second->after->grand_total);
+        self::assertSame(2500, $second->snapshot['financial']['due']);
+    }
+
+    /** A paid upgrade, or a paid downgrade with a per-ticket fee and an accepted agreement. */
+    private function adjustedOrder(int $count, ?bool $refundable = null): void
+    {
+        $this->priced();
+        require_once JEM_TEST_ROOT . '/tests/Support/cancellation_window_methods.php';
+        $helper = new class {
+            use JemCancellationWindowFixtureMethods;
+        };
+        class_alias($helper::class, 'JemHelper');
+        Factory::$config = new Joomla\Registry\Registry(['offset' => 'UTC']);
+        $this->db->setQuery("ALTER TABLE #__users ADD name VARCHAR(120) DEFAULT 'Customer'")->execute();
+        $this->db->setQuery('UPDATE #__jem_events SET unregistra=1 WHERE id=7')->execute();
+        $unit = $refundable === null ? 25 : 50;
+        $destination = $refundable === null ? 50 : 25;
+        $subtotal = $unit * $count;
+        $fee = $refundable === null ? 0 : 2 * $count;
+        $total = ($subtotal + $fee) . '.00';
+        $this->db->setQuery("UPDATE #__jem_event_prices SET amount=IF(id=1,$unit,$destination)")->execute();
+        $this->db->setQuery("UPDATE #__jem_register SET places=$count, payment_state='unpaid', subtotal_net=$total,"
+            . " grand_total=$total, management_fee_net=$fee, management_fee_gross=$fee WHERE id=41")->execute();
+        $this->db->setQuery("UPDATE #__jem_register_capacity_allocations SET quantity=$count WHERE register_id=41")->execute();
+        $this->db->setQuery("UPDATE #__jem_register_items SET quantity=$count, unit_net=$unit, unit_gross=$unit,"
+            . " line_net=$subtotal, line_gross=$subtotal WHERE register_id=41")->execute();
+        if ($fee) {
+            $this->insert('register_items', [
+                'register_id' => 41, 'registration_revision' => 1, 'line_number' => 2,
+                'line_kind' => 'management_fee', 'item_code' => 'management_fee', 'item_name' => 'Fee',
+                'quantity' => $count, 'currency' => 'EUR', 'unit_net' => '2.00', 'unit_gross' => '2.00',
+                'line_net' => $fee, 'line_gross' => $fee, 'tax_type' => 'exempt', 'tax_rate' => '0.00',
+                'condition_snapshot' => json_encode(['refundable' => $refundable], JSON_THROW_ON_ERROR),
+            ]);
+        }
+        $desk = new JemTicketService($this->db);
+        $reference = $this->row()->reference;
+        $ticket = $desk->lookup($reference, 7, $this->actor);
+        $desk->execute('payment', [
+            'reference' => $reference, 'event_id' => 7, 'version' => $ticket['version'],
+            'operation' => JemRegistrationIdentity::generateOperationReference(),
+            'amount' => $total, 'currency' => 'EUR', 'method' => 'cash',
+        ], $this->actor);
+        $result = $this->relocateTo([2 => $count], $fee ? 'agreement' : 'promotion');
+        self::assertSame($total, $result->after->grand_total);
+    }
+
+    private function relocateTo(array $admissions, string $choice = 'standard'): object
+    {
+        $service = new JemRegistrationRelocation($this->db);
+        $input = ['admissions' => $admissions, 'reason' => 'Change of area', 'choice' => $choice, 'accepted' => true];
+        $review = $service->preview(41, $input, $this->actor);
+        return $service->confirm(41, $input, $this->actor, $review['fingerprint'], JemRegistrationIdentity::generateOperationReference());
+    }
+
+    private function cancelPlaces(int $quantity): object
+    {
+        require_once JEM_TEST_ROOT . '/site/classes/pricedcancellation.class.php';
+        require_once JEM_TEST_ROOT . '/site/classes/registrationcancellation.class.php';
+        $writer = new JemRegistrationService($this->db);
+        $before = $this->row();
+        $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=7')->loadObject();
+        $areas = $writer->capacityOptions(7, 41)->current;
+        $commercial = JemPricedCancellation::reduce($before, JemPricedCancellation::items($this->db, $before),
+            $quantity, [], [], $areas);
+        $change = JemRegistrationCancellation::reduce($event, $before, $quantity, $commercial['cancelledAreas'], $areas);
+        $row = (object) (['id' => 41, 'event' => 7, 'uid' => 15, 'places' => $change['places'],
+            'status' => $change['status']] + $commercial['fields']);
+        return $writer->saveMany([$row], [
+            'requireExisting' => true, 'cancellationWrite' => true, 'expectedRevisions' => [7 => (int) $before->revision],
+            'capacityAllocationsByEvent' => [7 => $change['allocations']],
+            'commercialLinesByEvent' => [7 => $commercial['lines']],
+            'source' => 'site.event.registration_response', 'actorId' => 15,
+        ])[0]->after;
     }
 
     public function testPaidReductionCreatesPendingRefundNotARefundPayment(): void

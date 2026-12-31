@@ -350,18 +350,13 @@ final class JemRegistrationRelocation
                 continue;
             }
             $line = $group['line'];
-            $calculation = JemTaxCalculator::calculate(JemMoney::fromMinorUnits($amount, $quote['currency']),
-                new JemTaxPolicy($line['tax_type'], $line['tax_rate'], true), 1);
-            $sign = $adjustment < 0 ? -1 : 1;
             $item = (object) ['line_kind' => 'relocation_adjustment', 'quantity' => 1,
                 'item_code' => $reason, 'item_name' => 'Relocation adjustment', 'currency' => $quote['currency'],
                 'price_includes_tax' => 1, 'tax_type' => $line['tax_type'], 'tax_rate' => $line['tax_rate'],
                 'tax_code' => $line['tax_code'], 'tax_name' => $line['tax_name']];
-            foreach (['net', 'tax', 'gross'] as $part) {
-                $property = 'line' . ucfirst($part);
-                $value = JemMoney::fromMinorUnits($sign * $calculation->$property->minorUnits(), $quote['currency']);
-                $item->{'unit_' . $part} = $item->{'line_' . $part} = $value->decimal();
-                $totalKey = ['net' => 'subtotal_net', 'tax' => 'tax_total', 'gross' => 'grand_total'][$part];
+            $item = JemRelocationPolicy::adjustmentLine($item, $adjustment < 0 ? -$amount : $amount);
+            foreach (['net' => 'subtotal_net', 'tax' => 'tax_total', 'gross' => 'grand_total'] as $part => $totalKey) {
+                $value = JemMoney::fromDecimal($item->{'line_' . $part}, $quote['currency']);
                 $quote[$totalKey] = JemMoney::fromDecimal($quote[$totalKey], $quote['currency'])->plus($value)->decimal();
             }
             $quote['adjustment_items'][] = $item;

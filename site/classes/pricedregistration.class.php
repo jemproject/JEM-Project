@@ -11,6 +11,7 @@ require_once __DIR__ . '/money.class.php';
 require_once __DIR__ . '/pricingquote.class.php';
 require_once __DIR__ . '/registrationservice.class.php';
 require_once __DIR__ . '/registrationtransition.class.php';
+require_once __DIR__ . '/relocationpolicy.class.php';
 
 /**
  * Point 4F registration-order lifecycle.
@@ -427,15 +428,12 @@ final class JemPricedRegistrationService
         }
         unset($line);
 
-        // A relocation agreement is an explicit fixed order adjustment, not a payment.
-        // Preserve its snapshot on later edits; never silently charge a waived supplement again.
-        foreach ($stored as $item) {
-            if ($item->line_kind === 'relocation_adjustment') {
-                $quote['adjustment_items'][] = $item;
-                $subtotal = $subtotal->plus(JemMoney::fromDecimal($item->line_net, $currency));
-                $taxTotal = $taxTotal->plus(JemMoney::fromDecimal($item->line_tax, $currency));
-                $grandTotal = $grandTotal->plus(JemMoney::fromDecimal($item->line_gross, $currency));
-            }
+        $quantities = array_column($quote['lines'], 'quantity', 'event_price_id');
+        foreach (JemRelocationPolicy::remainingAdjustments($stored, $quantities) as $item) {
+            $quote['adjustment_items'][] = $item;
+            $subtotal = $subtotal->plus(JemMoney::fromDecimal($item->line_net, $currency));
+            $taxTotal = $taxTotal->plus(JemMoney::fromDecimal($item->line_tax, $currency));
+            $grandTotal = $grandTotal->plus(JemMoney::fromDecimal($item->line_gross, $currency));
         }
         if (min($subtotal->minorUnits(), $taxTotal->minorUnits(), $grandTotal->minorUnits()) < 0) {
             throw new DomainException('COM_JEM_RELOCATION_AMOUNT_INVALID');
