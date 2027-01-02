@@ -94,5 +94,6 @@ final class InvitationPolicyTest extends TestCase
         self::assertSame('0.00', $free['grand_total']);
         self::assertSame('0.00', $free['lines'][0]['line_gross']);
         self::assertSame('12.10', $free['lines'][0]['conditions']['invitation_original_unit_gross']);
+        self::assertSame($free, JemInvitationPolicy::complimentary($free));
     }
 }

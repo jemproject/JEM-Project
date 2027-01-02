@@ -8,6 +8,7 @@
 defined('_JEXEC') or die;
 
 require_once __DIR__ . '/money.class.php';
+require_once __DIR__ . '/invitationpolicy.class.php';
 require_once __DIR__ . '/pricingquote.class.php';
 require_once __DIR__ . '/registrationservice.class.php';
 require_once __DIR__ . '/registrationtransition.class.php';
@@ -284,7 +285,7 @@ final class JemPricedRegistrationService
         $after->management_fee_tax = $quote['management_fee_tax'];
         $after->management_fee_gross = $quote['management_fee_gross'];
         $after->grand_total = (string) $quote['grand_total'];
-        $after->payment_state = null;
+        $after->payment_state = !empty($before->invitation_free) && $after->grand_total === '0.00' ? 'free' : null;
         $after->external_payment_reference = null;
         $after->price_locked_at = is_object($before)
             && $oldStatus !== JemRegistrationTransition::NOT_ATTENDING
@@ -447,6 +448,11 @@ final class JemPricedRegistrationService
         $quote['subtotal_net'] = $subtotal->decimal();
         $quote['tax_total'] = $taxTotal->decimal();
         $quote['grand_total'] = $grandTotal->decimal();
+
+        // The invitation covers the whole allocation, including replacement ticket types and fees.
+        if (!empty($registration->invitation_free)) {
+            return JemInvitationPolicy::complimentary($quote);
+        }
 
         // Existing places keep their original fee policy, including reservations created without a fee.
         $delta = (int) $quote['quantity'] - (int) $registration->places;

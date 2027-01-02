@@ -34,6 +34,7 @@ final class FrontendOrderTransactionTest extends TestCase
             public static function config(): object { return (object) ["showfroregistra" => 1]; }
             public static function isEventPublishedNow($event): bool { return true; }
             public static function isEventRegistrationOpen($event): bool { return true; }
+            public static function getEventRegistrationWindowState($event): string { return "open"; }
         }');
         Factory::$config = new Joomla\Registry\Registry(['offset' => 'UTC']);
         require_once JEM_TEST_ROOT . '/site/classes/frontendorder.class.php';
@@ -226,11 +227,8 @@ final class FrontendOrderTransactionTest extends TestCase
         yield 'paid order' => [false, 'Paid at the desk', true];
     }
 
-    /** Run the attendee models against isolated rows, with the same operator and buyer as the order. */
-    #[DataProvider('attendeeEdits')]
-    public function testAttendeeSaveKeepsSeatPricesAndCancellationValue(bool $frontend, string $comment, bool $paid): void
+    private function bootAttendeeEditor(): void
     {
-        [$event, $booking] = $this->mixedSeatOrder();
         require_once JEM_TEST_ROOT . '/tests/Support/recurrence_source_stream.php';
         stream_wrapper_register('jemrecurrence', RecurrenceSourceStream::class);
         define('JPATH_SITE', 'jemrecurrence://site');
@@ -241,6 +239,11 @@ final class FrontendOrderTransactionTest extends TestCase
             {
                 return $id ? Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($id)
                     : Factory::getApplication()->getIdentity();
+            }
+
+            public static function getDispatcher(): object
+            {
+                return Factory::getApplication()->getDispatcher();
             }
         };
         class_alias($identity::class, 'JemFactory');
@@ -263,7 +266,25 @@ final class FrontendOrderTransactionTest extends TestCase
             {
                 throw new RuntimeException($message);
             }
+
+            public function getDispatcher(): object
+            {
+                return $this;
+            }
+
+            public function triggerEvent(string $name, array $arguments): array
+            {
+                return [$name === 'onJemInvitationNotification'];
+            }
         };
+    }
+
+    /** Run the attendee models against isolated rows, with the same operator and buyer as the order. */
+    #[DataProvider('attendeeEdits')]
+    public function testAttendeeSaveKeepsSeatPricesAndCancellationValue(bool $frontend, string $comment, bool $paid): void
+    {
+        [$event, $booking] = $this->mixedSeatOrder();
+        $this->bootAttendeeEditor();
         $desk = new JemTicketService($this->db);
         $before = $desk->lookup($booking->reference, 7, $this->actor);
         $references = array_column($before['seats'], 'reference', 'id');
@@ -1117,6 +1138,155 @@ final class FrontendOrderTransactionTest extends TestCase
         self::assertSame(1, (int) $row->waiting);
         self::assertSame(3, (int) $row->places);
         self::assertSame('36.00', $row->grand_total);
+    }
+
+    /** Issue and accept a real invitation on the fixture connection, without loading mail plugins. */
+    private function acceptedInvitation(string $kind, bool $free, bool $numbered = false): object
+    {
+        $this->bootAttendeeEditor();
+        $this->db->setQuery("UPDATE #__jem_config SET value='advanced' WHERE keyname='operating_profile'")->execute();
+        $event = $this->feeEvent($numbered);
+        if ($numbered) {
+            $snapshot = json_decode($event->venue_snapshot, true, 512, JSON_THROW_ON_ERROR);
+            $snapshot['seating']['reserved'] = [1, 2, 3, 4];
+            $this->db->setQuery('UPDATE #__jem_events SET venue_snapshot='
+                . $this->db->quote(json_encode($snapshot, JSON_THROW_ON_ERROR)) . ' WHERE id=7')->execute();
+        }
+        $this->deskFixture();
+        $this->db->setQuery("ALTER TABLE #__users ADD name VARCHAR(120) DEFAULT 'Customer'")->execute();
+        $this->db->setQuery("UPDATE #__jem_events SET reservedplaces=4 WHERE id=7")->execute();
+        $this->db->setQuery("UPDATE #__jem_event_prices SET name='Standard', amount=25 WHERE id=1")->execute();
+        $this->db->setQuery("UPDATE #__jem_event_prices SET name='Reduced', amount=18 WHERE id=3")->execute();
+        $this->db->setQuery('CREATE TEMPORARY TABLE #__jem_notifications (registration_id INT,
+            notification_type VARCHAR(64), state VARCHAR(32), cancelled_at DATETIME, modified DATETIME)')->execute();
+        (new ReflectionProperty(Joomla\CMS\Plugin\PluginHelper::class, 'plugins'))->setValue(null, []);
+        require_once JEM_TEST_ROOT . '/site/classes/invitationservice.class.php';
+        $invitations = new JemInvitationService($this->db);
+        $input = ['event_id' => 7, 'users' => [15], 'quantity' => 2, 'price' => 'price-1',
+            'kind' => $kind, 'free' => (int) $free];
+        $preview = $invitations->compose($input, $this->actor);
+        $invitations->compose($input + ['fingerprint' => $preview['fingerprint']], $this->actor, true);
+        $id = (int) $this->db->setQuery('SELECT id FROM #__jem_register WHERE event=7 AND uid=15')->loadResult();
+        $review = $invitations->respondOwned($id, $this->owner, true, true);
+        $rows = $invitations->respondOwned($id, $this->owner, true, false, JemInvitationService::responseFingerprint($review));
+        self::assertSame($free ? '0.00' : '54.00', $rows[0]->grand_total);
+        return $rows[0];
+    }
+
+    public static function invitationEdits(): iterable
+    {
+        yield 'guaranteed mixed' => ['reserved', true, [1 => 1, 3 => 1], '0.00'];
+        yield 'open mixed' => ['open', true, [1 => 1, 3 => 1], '0.00'];
+        yield 'replace both' => ['reserved', true, [3 => 2], '0.00'];
+        yield 'unchanged' => ['reserved', true, [1 => 2], '0.00'];
+        yield 'regular priced invitation' => ['reserved', false, [1 => 1, 3 => 1], '47.00'];
+        yield 'open priced invitation' => ['open', false, [3 => 2], '40.00'];
+        yield 'numbered seats' => ['reserved', true, [1 => 1, 3 => 1], '0.00', true];
+    }
+
+    private function editInvitation(object $booking, array $prices, bool $frontend = false): object|false
+    {
+        $model = (new ReflectionClass($frontend ? JemModelEditattendee::class : JemModelAttendee::class))
+            ->newInstanceWithoutConstructor();
+        $model->setDatabase($this->db);
+        $model->setId((int) $booking->id);
+        $result = $model->store([
+            'id' => $booking->id, 'event' => 7, 'uid' => 15, 'revision' => $booking->revision,
+            'status' => 1, 'places' => array_sum($prices), 'admissions' => $prices,
+        ]);
+        if ($result === false) {
+            self::assertSame('COM_JEM_ATTENDEE_INVITATION_FIXED', $model->getError());
+        }
+        return $result;
+    }
+
+    #[DataProvider('invitationEdits')]
+    public function testInvitationTicketChanges(
+        string $kind,
+        bool $free,
+        array $prices,
+        string $total,
+        bool $numbered = false
+    ): void {
+        $booking = $this->acceptedInvitation($kind, $free, $numbered);
+        $saved = $this->editInvitation($booking, $prices);
+        self::assertIsObject($saved);
+        $ticket = (new JemTicketService($this->db))->lookup($booking->reference, 7, $this->actor);
+        self::assertSame($total, $ticket['total']);
+        self::assertSame(JemTicketPolicy::cents($total), $ticket['payment']['due']);
+        self::assertSame(0, $ticket['payment']['refund']);
+        self::assertSame($total, $saved->grand_total);
+        self::assertSame($booking->reference, $saved->reference);
+        self::assertSame(2, (int) $saved->places);
+        self::assertSame($kind, $saved->invitation_kind);
+        self::assertSame($free, (bool) $saved->invitation_free);
+        self::assertSame($free ? '0.00' : '4.00', $saved->management_fee_gross);
+        if ($numbered) {
+            self::assertSame(['Standard', 'Reduced'], array_column($ticket['seats'], 'ticket_type'));
+            self::assertSame(['0.00', '0.00'], array_column($ticket['seats'], 'price'));
+        }
+        if ($free) {
+            self::assertSame('free', $ticket['payment']['state']);
+            self::assertSame('free', $saved->payment_state);
+            self::assertSame('0.00', $saved->tax_total);
+            $items = (new JemRegistrationService($this->db))->commercialItems((int) $saved->id, (int) $saved->revision);
+            self::assertCount(count($prices), $items);
+            foreach ($items as $item) {
+                self::assertSame($prices[(int) $item->event_price_id], (int) $item->quantity);
+                self::assertSame('0.00', $item->line_gross);
+                $snapshot = json_decode($item->condition_snapshot, true, 512, JSON_THROW_ON_ERROR);
+                self::assertSame((int) $item->event_price_id === 1 ? '25.00' : '18.00',
+                    $snapshot['conditions']['invitation_original_unit_gross']);
+            }
+        }
+    }
+
+    public function testComplimentaryInvitationKeepsItsOriginalPricesAfterMultipleEdits(): void
+    {
+        $booking = $this->acceptedInvitation('reserved', true);
+        $this->db->setQuery('UPDATE #__jem_event_prices SET amount=30 WHERE id=1')->execute();
+        foreach ([[1 => 1, 3 => 1], [1 => 1, 3 => 1], [3 => 2]] as $prices) {
+            $booking = $this->editInvitation($booking, $prices);
+            self::assertIsObject($booking);
+            self::assertSame('0.00', $booking->grand_total);
+            $items = (new JemRegistrationService($this->db))->commercialItems((int) $booking->id, (int) $booking->revision);
+            foreach ($items as $item) {
+                $snapshot = json_decode($item->condition_snapshot, true, 512, JSON_THROW_ON_ERROR);
+                self::assertSame((int) $item->event_price_id === 1 ? '25.00' : '18.00',
+                    $snapshot['conditions']['invitation_original_unit_gross']);
+            }
+            $this->db->setQuery('UPDATE #__jem_event_prices SET amount=22 WHERE id=3')->execute();
+        }
+    }
+
+    public function testComplimentaryInvitationCannotExceedTheInvitedQuantity(): void
+    {
+        $booking = $this->acceptedInvitation('reserved', true);
+        $service = new JemPricedRegistrationService($this->db);
+        $context = JemPricingQuoteContext::fromIdentity($this->owner, 1, (int) $booking->id);
+        $selection = [['event_price_id' => 3, 'quantity' => 3]];
+        try {
+            $quote = $service->quote(7, $selection, $context);
+            $service->confirm(7, $selection, $context, $quote['quote_fingerprint'],
+                JemRegistrationIdentity::generateOperationReference(), [], ['expectedRevision' => $booking->revision]);
+            self::fail('A two-place invitation must not provide a third ticket.');
+        } catch (DomainException $error) {
+            self::assertSame('COM_JEM_INV_QUANTITY_FIXED', $error->getMessage());
+        }
+        $stored = $this->db->setQuery('SELECT * FROM #__jem_register WHERE event=7 AND uid=15')->loadObject();
+        self::assertSame(2, (int) $stored->places);
+        self::assertSame((int) $booking->revision, (int) $stored->revision);
+    }
+
+    public function testComplimentaryInvitationFrontendStillRequiresTheAgreedSelection(): void
+    {
+        $booking = $this->acceptedInvitation('reserved', true);
+        define('JPATH_BASE', getenv('JEM_TEST_JOOMLA_ROOT'));
+        Factory::$language = $this->createStub(Joomla\CMS\Language\Language::class);
+        Factory::$language->method('_')->willReturnArgument(0);
+        self::assertFalse($this->editInvitation($booking, [1 => 1, 3 => 1], true));
+        $saved = $this->editInvitation($booking, [1 => 2], true);
+        self::assertSame('0.00', $saved->grand_total);
     }
 
     public function testComplimentaryInvitationWaivesFeeToo(): void

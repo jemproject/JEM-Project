@@ -85,7 +85,8 @@ final class JemInvitationPolicy
     public static function complimentary(array $quote): array
     {
         foreach ($quote['lines'] as &$line) {
-            $line['conditions']['invitation_original_unit_gross'] = $line['unit_gross'];
+            // A retained line is already free. Keep its original price across later edits.
+            $line['conditions']['invitation_original_unit_gross'] ??= $line['unit_gross'];
             foreach (['unit_net', 'unit_tax', 'unit_gross', 'line_net', 'line_tax', 'line_gross'] as $name) {
                 $line[$name] = '0.00';
             }
