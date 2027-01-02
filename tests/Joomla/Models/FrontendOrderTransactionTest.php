@@ -248,6 +248,8 @@ final class FrontendOrderTransactionTest extends TestCase
         };
         class_alias($identity::class, 'JemFactory');
         Factory::$application = new class ($this->actor) {
+            public array $invitationNotices = [];
+
             public function __construct(private object $actor)
             {
             }
@@ -274,6 +276,9 @@ final class FrontendOrderTransactionTest extends TestCase
 
             public function triggerEvent(string $name, array $arguments): array
             {
+                if ($name === 'onJemInvitationNotification') {
+                    $this->invitationNotices[] = $arguments[2];
+                }
                 return [$name === 'onJemInvitationNotification'];
             }
         };
@@ -1140,8 +1145,8 @@ final class FrontendOrderTransactionTest extends TestCase
         self::assertSame('36.00', $row->grand_total);
     }
 
-    /** Issue and accept a real invitation on the fixture connection, without loading mail plugins. */
-    private function acceptedInvitation(string $kind, bool $free, bool $numbered = false): object
+    /** Use isolated invitation tables and record notifications without loading mail plugins. */
+    private function invitationFixture(bool $numbered = false): JemInvitationService
     {
         $this->bootAttendeeEditor();
         $this->db->setQuery("UPDATE #__jem_config SET value='advanced' WHERE keyname='operating_profile'")->execute();
@@ -1161,7 +1166,152 @@ final class FrontendOrderTransactionTest extends TestCase
             notification_type VARCHAR(64), state VARCHAR(32), cancelled_at DATETIME, modified DATETIME)')->execute();
         (new ReflectionProperty(Joomla\CMS\Plugin\PluginHelper::class, 'plugins'))->setValue(null, []);
         require_once JEM_TEST_ROOT . '/site/classes/invitationservice.class.php';
-        $invitations = new JemInvitationService($this->db);
+        return new JemInvitationService($this->db);
+    }
+
+    private function openInvitationFixture(string $mode): JemInvitationService
+    {
+        $service = $this->invitationFixture();
+        if ($mode !== 'price') {
+            $capacity = $mode === 'area' ? 'areas' : 'classic';
+            $this->db->setQuery("UPDATE #__jem_events SET pricing_mode='classic', capacity_mode='$capacity' WHERE id=7")->execute();
+            $this->db->setQuery('DELETE FROM #__jem_event_prices')->execute();
+        }
+        return $service;
+    }
+
+    public static function invalidOpenSelections(): iterable
+    {
+        foreach (['price', 'area'] as $mode) {
+            yield "$mode missing" => [$mode, '', false];
+            yield "$mode missing on complimentary invitation" => [$mode, '', true];
+            yield "$mode unknown" => [$mode, $mode === 'price' ? 'other' : 'area:99', false];
+        }
+    }
+
+    #[DataProvider('invalidOpenSelections')]
+    public function testOpenInvitationRejectsInvalidSelectionBeforeWriting(string $mode, string $value, bool $free): void
+    {
+        $service = $this->openInvitationFixture($mode);
+        $input = ['event_id' => 7, 'users' => [15], 'kind' => 'open', 'quantity' => 2,
+            'free' => (int) $free, $mode => $value, 'fingerprint' => str_repeat('a', 64)];
+        foreach ([false, true] as $send) {
+            try {
+                $service->compose($input, $this->actor, $send);
+                self::fail('An invitation with no usable selection must not reach the recipient.');
+            } catch (DomainException $error) {
+                self::assertSame('COM_JEM_INV_SELECT_' . strtoupper($mode), $error->getMessage());
+            }
+        }
+        foreach (['register', 'register_history', 'register_capacity_allocations', 'register_items'] as $table) {
+            self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_' . $table)->loadResult());
+        }
+        self::assertSame([], Factory::getApplication()->invitationNotices);
+    }
+
+    public static function openSelections(): iterable
+    {
+        yield 'priced area comes from the ticket' => ['price', ['price' => 'price-1']];
+        yield 'area only' => ['area', ['area' => 'area:1']];
+        yield 'legacy numeric area' => ['area', ['area' => '1']];
+        yield 'ordinary event' => ['classic', []];
+    }
+
+    #[DataProvider('openSelections')]
+    public function testOpenInvitationDefersAllocationUntilAcceptance(string $mode, array $selection): void
+    {
+        $service = $this->openInvitationFixture($mode);
+        $input = ['event_id' => 7, 'users' => [15], 'kind' => 'open', 'quantity' => 2] + $selection;
+        $review = $service->compose($input, $this->actor);
+        $service->compose($input + ['fingerprint' => $review['fingerprint']], $this->actor, true);
+        $pending = $this->db->setQuery('SELECT * FROM #__jem_register WHERE event=7')->loadObject();
+        self::assertSame(0, (int) $pending->status);
+        self::assertSame(0, (int) $pending->reserved_assigned);
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register_capacity_allocations')->loadResult());
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register_items')->loadResult());
+        $confirmed = $service->respondOwned((int) $pending->id, $this->owner, true);
+        self::assertSame(1, (int) $confirmed[0]->status);
+        self::assertSame(2, (int) $confirmed[0]->places);
+        self::assertSame(['invitation', 'accepted'], Factory::getApplication()->invitationNotices);
+    }
+
+    private function addInvitationOccurrence(): object
+    {
+        $event = $this->db->setQuery('SELECT * FROM #__jem_events WHERE id=7')->loadObject();
+        $event->id = 8;
+        $event->dates = '2099-12-02';
+        $event->recurrence_first_id = 7;
+        $this->db->insertObject('#__jem_events', $event);
+        $this->db->setQuery('INSERT INTO #__jem_cats_event_relations VALUES (8,1)')->execute();
+        return $event;
+    }
+
+    public function testOpenInvitationRechecksEverySeriesDateBeforeSending(): void
+    {
+        $service = $this->openInvitationFixture('price');
+        $this->addInvitationOccurrence();
+        $this->insert('event_prices', ['id' => 4, 'event_id' => 8, 'code' => 'price-1',
+            'name' => 'Standard', 'amount' => '25.00', 'tax_rate_id' => 1]);
+        $input = ['event_id' => 7, 'scope' => 'series', 'users' => [15], 'kind' => 'open', 'price' => 'price-1'];
+        $preview = $service->compose($input, $this->actor);
+        self::assertSame(2, $preview['dates']);
+        $this->db->setQuery('UPDATE #__jem_event_prices SET published=0 WHERE event_id=8')->execute();
+        try {
+            $service->compose($input + ['fingerprint' => $preview['fingerprint']], $this->actor, true);
+            self::fail('A withdrawn price on the second date must stop the complete invitation.');
+        } catch (DomainException $error) {
+            self::assertSame('COM_JEM_INV_SELECT_PRICE', $error->getMessage());
+        }
+        self::assertSame([], Factory::getApplication()->invitationNotices);
+        self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register')->loadResult());
+    }
+
+    public function testOpenInvitationPropagatesOnlyToDatesWithTheSelectedArea(): void
+    {
+        $service = $this->openInvitationFixture('area');
+        $input = ['event_id' => 7, 'scope' => 'series', 'users' => [15], 'kind' => 'open', 'area' => 'area:1'];
+        $preview = $service->compose($input, $this->actor);
+        $service->compose($input + ['fingerprint' => $preview['fingerprint']], $this->actor, true);
+        $target = $this->addInvitationOccurrence();
+        $snapshot = json_decode($target->venue_snapshot, true);
+        foreach ([0, 1] as $published) {
+            $snapshot['spaces'][0]['capacity_areas'][0]['published'] = $published;
+            $this->db->transactionStart();
+            $this->db->setQuery('UPDATE #__jem_events SET venue_snapshot=' . $this->db->quote(json_encode($snapshot))
+                . ' WHERE id=8')->execute();
+            $service->propagate(7, 8);
+            $this->db->transactionCommit();
+            self::assertSame($published, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register WHERE event=8')->loadResult());
+            self::assertCount(1 + $published, Factory::getApplication()->invitationNotices);
+            self::assertSame(0, (int) $this->db->setQuery('SELECT COUNT(*) FROM #__jem_register_capacity_allocations')->loadResult());
+        }
+    }
+
+    public function testOpenInvitationCannotResendAWithdrawnAreaButCanBeRevoked(): void
+    {
+        $service = $this->openInvitationFixture('area');
+        $input = ['event_id' => 7, 'users' => [15], 'kind' => 'open', 'area' => 'area:1'];
+        $preview = $service->compose($input, $this->actor);
+        $service->compose($input + ['fingerprint' => $preview['fingerprint']], $this->actor, true);
+        $row = $this->db->setQuery('SELECT * FROM #__jem_register WHERE event=7')->loadObject();
+        $snapshot = json_decode($this->db->setQuery('SELECT venue_snapshot FROM #__jem_events WHERE id=7')->loadResult(), true);
+        $snapshot['spaces'][0]['capacity_areas'][0]['published'] = 0;
+        $this->db->setQuery('UPDATE #__jem_events SET venue_snapshot=' . $this->db->quote(json_encode($snapshot)))->execute();
+        try {
+            $service->manage((int) $row->id, $this->actor, false);
+            self::fail('A withdrawn area must not be sent again.');
+        } catch (DomainException $error) {
+            self::assertSame('COM_JEM_INV_SELECT_AREA', $error->getMessage());
+        }
+        self::assertSame(['invitation'], Factory::getApplication()->invitationNotices);
+        self::assertSame($row->invitation_token_hash, $this->db->setQuery('SELECT invitation_token_hash FROM #__jem_register')->loadResult());
+        $service->manage((int) $row->id, $this->actor, true);
+        self::assertSame(1, (int) $this->db->setQuery('SELECT invitation_revoked FROM #__jem_register')->loadResult());
+    }
+
+    private function acceptedInvitation(string $kind, bool $free, bool $numbered = false): object
+    {
+        $invitations = $this->invitationFixture($numbered);
         $input = ['event_id' => 7, 'users' => [15], 'quantity' => 2, 'price' => 'price-1',
             'kind' => $kind, 'free' => (int) $free];
         $preview = $invitations->compose($input, $this->actor);

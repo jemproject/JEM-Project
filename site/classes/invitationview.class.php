@@ -53,14 +53,15 @@ trait JemInvitationView
         $seriesUsers = $id ? $recipientAccess->filterUsers($users, array_keys($service->dates($id, 'series'))) : [];
         $assigned = array_sum(array_map(static fn ($row) => (int) $row->reserved_assigned, $rows));
         $confirmed = array_sum(array_map(static fn ($row) => (int) $row->reserved_confirmed, $rows));
+        $priced = $id && ($event->pricing_mode ?? 'classic') !== 'classic';
         $this->invitationData = [
             'events' => $events, 'event' => $event, 'form' => $form, 'rows' => $rows,
             'unavailable' => $event ? $service->availabilityMessage($event) : '',
             'users' => $users,
             'series_users' => array_map(static fn ($user) => (int) $user->id, $seriesUsers),
             'groups' => $actor->authorise('jem.invitations.bulk', 'com_jem') ? $db->setQuery('SELECT id,title FROM #__usergroups ORDER BY lft')->loadObjectList() : [],
-            'prices' => $id ? $db->setQuery('SELECT code,name,amount FROM #__jem_event_prices WHERE published=1 AND event_id=' . $id . ' ORDER BY ordering,id')->loadObjectList() : [],
-            'areas' => $id ? (new JemRegistrationService($db))->capacityOptions($id)->options : [],
+            'prices' => $priced ? $db->setQuery('SELECT code,name,amount FROM #__jem_event_prices WHERE published=1 AND event_id=' . $id . ' ORDER BY ordering,id')->loadObjectList() : [],
+            'areas' => $id && !$priced ? (new JemRegistrationService($db))->capacityOptions($id)->options : [],
             'canFree' => $id && $service->can($actor, $id, 'free'),
             'report' => $app->getSession()->get($key . '.report'),
             'reviewed' => (bool) $app->getSession()->get($key . '.fingerprint'),

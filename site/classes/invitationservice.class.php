@@ -219,6 +219,13 @@ final class JemInvitationService
                         'COM_JEM_EVENT_REGISTRATION_EVENT_MESSAGE', (int) $id, Text::_($message)
                     ));
                 }
+                // Check once per locked occurrence, before writing or notifying any recipient.
+                if ($kind === 'open') {
+                    $error = $this->openSelectionError($events[$id], $input);
+                    if ($error !== '') {
+                        throw new DomainException($error);
+                    }
+                }
             }
             $recipientAccess = new JemInvitationAccess($this->db);
             foreach ($resolved['recipients'] as $holder) {
@@ -348,6 +355,48 @@ final class JemInvitationService
         }
     }
 
+    /** A series shares price codes, but each occurrence owns its published price IDs. */
+    private function admissionPriceId(int $eventId, string $code): int
+    {
+        if (trim($code) === '') {
+            return 0;
+        }
+
+        return (int) $this->db->setQuery('SELECT id FROM #__jem_event_prices WHERE event_id=' . $eventId
+            . ' AND code=' . $this->db->quote($code) . ' AND published=1')->loadResult();
+    }
+
+    /** Open invitations need a usable selection. Availability and charges are decided on acceptance. */
+    private function openSelectionError(object $event, array $terms): string
+    {
+        if (($event->pricing_mode ?? 'classic') !== 'classic') {
+            return $this->admissionPriceId((int) $event->id, (string) ($terms['price'] ?? ''))
+                ? '' : 'COM_JEM_INV_SELECT_PRICE';
+        }
+        if (($event->capacity_mode ?? '') !== 'areas') {
+            return '';
+        }
+
+        $key = (string) ($terms['area'] ?? '');
+        if ($key === '') {
+            return 'COM_JEM_INV_SELECT_AREA';
+        }
+        if (ctype_digit($key)) {
+            $key = 'area:' . $key;
+        }
+        $areas = (new JemRegistrationService($this->db))->capacityOptions((int) $event->id);
+        return in_array($key, array_column($areas->options, 'key'), true) ? '' : 'COM_JEM_INV_SELECT_AREA';
+    }
+
+    private function storedSelectionError(object $event, object $invitation): string
+    {
+        if (($invitation->invitation_kind ?? '') !== 'open') {
+            return '';
+        }
+        $terms = json_decode((string) ($invitation->invitation_terms ?? ''), true);
+        return $this->openSelectionError($event, (array) $terms);
+    }
+
     /**
      * Apply authoritative pricing and physical allocations before the shared writer.
      * @param object|null $before Previous registration. @param object $row Proposed registration.
@@ -375,8 +424,7 @@ final class JemInvitationService
         }
         if ((int) $row->status >= 0 && ($row->invitation_kind === 'reserved' || (int) $row->status === 1)) {
             if (($event->pricing_mode ?? 'classic') !== 'classic') {
-                $price = $this->db->setQuery('SELECT id FROM #__jem_event_prices WHERE event_id=' . (int) $event->id
-                    . ' AND code=' . $this->db->quote((string) ($terms['price'] ?? '')) . ' AND published=1')->loadResult();
+                $price = $this->admissionPriceId((int) $event->id, (string) ($terms['price'] ?? ''));
                 if (!$price) {
                     throw new DomainException('COM_JEM_INV_SELECT_PRICE');
                 }
@@ -592,6 +640,10 @@ final class JemInvitationService
                     if ($before->uid && (new JemInvitationAccess($this->db))->message((int) $before->event, (int) $before->uid) !== '') {
                         throw new DomainException(JemInvitationAccess::NO_ACCESS);
                     }
+                    $error = $this->storedSelectionError($event, $before);
+                    if ($error !== '') {
+                        throw new DomainException($error);
+                    }
                 }
                 $results[] = (new JemRegistrationService($this->db))->saveLocked($before, $after, [
                     'invitationWrite' => true, 'invitationResponse' => true, 'actorId' => (int) $actor->id,
@@ -674,6 +726,10 @@ final class JemInvitationService
                 $identity = '(guest_email=' . $email . ' OR uid IN (SELECT id FROM #__users WHERE LOWER(email)=' . $email . '))';
             }
             if ($this->db->setQuery('SELECT COUNT(*) FROM #__jem_register WHERE event=' . $targetId . ' AND ' . $identity)->loadResult()) {
+                continue;
+            }
+            if ($this->storedSelectionError($target, $original) !== '') {
+                // A stale invitation must not prevent generation of the new occurrence.
                 continue;
             }
             $row = (object) array_intersect_key((array) $original, array_flip(array_keys(JemInvitationSchema::columns())));

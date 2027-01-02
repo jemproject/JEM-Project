@@ -83,7 +83,7 @@ $selected = static fn ($value, $current) => (string) $value === (string) $curren
                 <input id="inv-quantity" name="invitation[quantity]" class="form-control" type="number" min="1" required value="<?php echo (int) ($form['quantity'] ?? 1); ?>">
                 <?php if ($data['prices']) : ?>
                     <label for="inv-price"><?php echo $label('PRICE'); ?></label>
-                    <select id="inv-price" name="invitation[price]" class="form-select">
+                    <select id="inv-price" name="invitation[price]" class="form-select" required>
                         <option value=""><?php echo $label('SELECT_PRICE'); ?></option>
                         <?php foreach ($data['prices'] as $price) : ?>
                             <option value="<?php echo $escape($price->code); ?>"<?php echo $selected($price->code, $form['price'] ?? ''); ?>><?php echo $escape($price->name . ' — ' . $price->amount . ' ' . $data['event']->currency); ?></option>
@@ -91,7 +91,7 @@ $selected = static fn ($value, $current) => (string) $value === (string) $curren
                     </select>
                 <?php elseif ($data['areas']) : ?>
                     <label for="inv-area"><?php echo $label('AREA'); ?></label>
-                    <select id="inv-area" name="invitation[area]" class="form-select">
+                    <select id="inv-area" name="invitation[area]" class="form-select" required>
                         <option value=""><?php echo $label('SELECT_AREA'); ?></option>
                         <?php foreach ($data['areas'] as $area) : ?>
                             <option value="<?php echo $escape($area['key']); ?>"<?php echo $selected($area['key'], $form['area'] ?? ''); ?>><?php echo $escape($area['space_name'] . ' / ' . $area['area_name']); ?></option>
